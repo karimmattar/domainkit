@@ -60,6 +60,7 @@ class CommandRoute:
         dependencies: Sequence[params.Depends] = (),
         before_rules: Sequence[params.Depends] = (),
         body_limit_per_request: bool = False,
+        require_if_match: bool | None = None,
     ) -> None:
         """Check the command against what gives its fields.
 
@@ -67,8 +68,14 @@ class CommandRoute:
             TypeError: The body has fields the command lacks, or the
                 command needs fields nothing gives; or the route acts on a
                 tenants' collection without naming its action
-                (``reach.named_action``).
+                (``reach.named_action``); or ``require_if_match`` is
+                given to a route on the collection, which reads none, or
+                is no bool.
         """
+        if require_if_match is not None and not isinstance(require_if_match, bool):
+            raise TypeError(
+                f"require_if_match is True, False or None, not {require_if_match!r}."
+            )
         names = {field.name for field in dataclasses.fields(command)}
         self.router = router
         self.command = command
@@ -76,6 +83,12 @@ class CommandRoute:
         self.retry = retry
         """Run the service again when its transaction loses a race (``run``)."""
         self.detail = router.lookup in names
+        if require_if_match is not None and not self.detail:
+            raise TypeError(
+                f"{command.__name__} acts on the collection, which has no version: "
+                "require_if_match is for a command on one aggregate "
+                f"(with {router.lookup})."
+            )
         reach.named_action(
             router, f"/{{{router.lookup}}}{path}" if self.detail else path, action
         )
@@ -114,6 +127,7 @@ class CommandRoute:
             body_limit_per_request=body_limit_per_request,
             dependencies=tuple(dependencies),
             before_rules=tuple(before_rules),
+            require_if_match=require_if_match,
         )
         self.twin = AuthorizationRoute.of(self)
         """``POST <path>/authorization``, if a rule asks for an authorization."""
@@ -163,7 +177,10 @@ class CommandRoute:
 
             async def run(uow: "UnitOfWork | Joined") -> object:
                 return await reach.conditionally(
-                    router, context, lambda: self.service(built, uow)
+                    router,
+                    context,
+                    lambda: self.service(built, uow),
+                    required=self.spec.require_if_match,
                 )
 
             result = await reach.on_one(router, context, self.rules, self.objects, run)
@@ -182,7 +199,10 @@ class CommandRoute:
 
         async def run(uow: "UnitOfWork | Joined") -> object:
             return await reach.conditionally(
-                self.router, context, lambda: self.service(built, uow)
+                self.router,
+                context,
+                lambda: self.service(built, uow),
+                required=self.spec.require_if_match,
             )
 
         return await reach.on_one(self.router, context, self.rules, self.objects, run)

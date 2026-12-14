@@ -926,6 +926,29 @@ Around it:
   database, else now, alone. Say so once, where the action is declared,
   with `spent_in_code(action)` (since 2.5): `check` then knows something
   spends it.
+- **`spent_authorization(action)`** gives the service the authorization
+  it spends (*new in 2.11*), as `provide` gives it the caller: a proof of
+  the act to keep with what it changes, such as a party's consent. Its
+  `id`, the `device_id` of the phone that approved it, the device's key
+  (`algorithm`, `public_key`), what it signed (`signed`, over the act's
+  `digest`), its `signature` and `signed_at`, and the `methods` that
+  confirmed it. Call it in a decorated service or use case, or after
+  `spend_authorization`; elsewhere (a task, a test, another route) it is
+  `None`.
+
+  ```python
+  from domainkit.contrib.auth.actions import requires_authorization, spent_authorization
+
+
+  @requires_authorization(CONSENT)
+  async def consent(command: Consent, uow: ContractsUnitOfWork) -> Party:
+      spent = spent_authorization(CONSENT)
+      async with uow:
+          party = await uow.parties.get(command.party_id)
+          party.consent(authorization_id=spent.id, device_id=spent.device_id)
+          await uow.commit()
+      return party
+  ```
 - **An authorization the rule accepted that no service spent** is voided
   when a response that succeeded starts, and logged on the security log
   (`auth.authorization_unspent`, with the route). Under `DEBUG` and in

@@ -485,6 +485,7 @@ products.command_route(DeleteProduct, service=delete_product, method="DELETE")
 | `retry` | `None` | `Retry()`: run the service again, whole, when its transaction loses a race. |
 | `dependencies` | `()` | FastAPI dependencies of the route's own, such as a limit, `Depends(Throttle("50/day"))`. They run after the route's rules, so a request the rules refuse is not counted; but before the route reaches the aggregate (`404`, and `403` from a rule on it) and reads the body (`422`) and `If-Match` (`412`), so one refused there is. Its [twin](#authorizations-for-one-act) runs none of them. *New in 2.5.* |
 | `before_rules` | `()` | FastAPI dependencies that run before the route's rules, after its body is read and parsed ([Dependencies before the rules](#dependencies-before-the-rules)). Its twin runs them too. *New in 2.8.* |
+| `require_if_match` | `None`: the resource's | `True`: this route, on one aggregate, needs `If-Match` naming a version (`428` without), among routes that need none; `False`: it needs none where the resource requires it ([versions](#versions-and-conditional-requests)). A command on the collection takes neither (`TypeError`). *New in 2.11.* |
 
 **Body limits.** `body_limit=` holds the route's bodies to that many
 bytes, above or below `MAX_REQUEST_BODY_SIZE`, as they arrive.
@@ -1280,6 +1281,13 @@ get different tags.
 - **`ResourceRouter(..., require_if_match=True)`** refuses writes to one
   aggregate that send no `If-Match`, or `If-Match: *`, which names no
   version: `428 precondition_required` (`PreconditionRequired`).
+- **`command_route(..., require_if_match=True)`** asks it of one route
+  alone (*new in 2.11*): a consent that must name the version of the
+  record it was given, on a resource whose other routes need none.
+  `require_if_match=False` lets one route go without, where the resource
+  requires it; an `If-Match` it is sent still holds its write. Its
+  [twin](#authorizations-for-one-act) asks it as the action says
+  (`Action(require_if_match=True)`).
 - **`ResourceRouter(..., last_modified="updated_at")`** names a datetime
   field. Reading one aggregate then sends `Last-Modified`, and
   `If-Modified-Since` with that date, or a later one, answers `304`, to

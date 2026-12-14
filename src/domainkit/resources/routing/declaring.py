@@ -161,7 +161,7 @@ def _endpoint(
 
     endpoint.__name__ = endpoint.__qualname__ = name
     endpoint.__doc__ = spec.summary
-    if spec.detail and spec.writes and router.require_if_match:
+    if spec.detail and spec.writes and spec.requires_if_match(router.require_if_match):
         setattr(endpoint, REQUIRED_HEADERS, ("If-Match",))
     endpoint.__signature__ = inspect.Signature(parameters)  # type: ignore[attr-defined]
     return endpoint
@@ -231,7 +231,7 @@ def _headers(
                 "if_match",
                 "If-Match",
                 "Required: the ETag of the version you change; 412 if it changed since."
-                if router.require_if_match
+                if spec.requires_if_match(router.require_if_match)
                 else "The ETag of the version you change; 412 if it changed since.",
             )
         )
@@ -290,7 +290,7 @@ def _responses(
         codes += [status.HTTP_409_CONFLICT, status.HTTP_422_UNPROCESSABLE_CONTENT]
     if spec.writes and spec.detail:
         codes.append(status.HTTP_412_PRECONDITION_FAILED)
-        if router.require_if_match:
+        if spec.requires_if_match(router.require_if_match):
             codes.append(status.HTTP_428_PRECONDITION_REQUIRED)
     elif spec.conditional and spec.detail:
         codes.append(status.HTTP_412_PRECONDITION_FAILED)

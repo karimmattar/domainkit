@@ -567,6 +567,104 @@ def test_resources_may_require_if_match(
     assert header["description"].startswith("Required:")
 
 
+def test_one_command_route_may_require_if_match(
+    store: InMemoryGadgets, use_auth: UseAuth
+) -> None:
+    """``command_route(require_if_match=True)``, the resource's others not (A17).
+
+    A person's consent must name the party's version it read; the
+    resource's other routes must not. ``If-Match`` was asked of a whole
+    resource, or of an act, never of one route.
+    """
+    use_auth()
+    resource = gadgets(store)
+    resource.command_route(
+        RenameGadget,
+        service=rename,
+        body=RenameIn,
+        path="/rename",
+        require_if_match=True,
+    )
+    resource.command_route(RenameGadget, service=rename, body=RenameIn, path="/retitle")
+    client = client_of(resource)
+    gadget = next(iter(store.items.values()))
+    url = f"{LOCATION}{gadget.id}"
+
+    refused = client.post(f"{url}/rename", json={"name": "x"}, headers=as_("changer"))
+    blind = client.post(
+        f"{url}/rename", json={"name": "x"}, headers=as_("changer", **{"If-Match": "*"})
+    )
+    retitled = client.post(f"{url}/retitle", json={"name": "y"}, headers=as_("changer"))
+    renamed = client.post(
+        f"{url}/rename",
+        json={"name": "z"},
+        headers=as_("changer", **{"If-Match": '"1"'}),
+    )
+    paths = client.get("/openapi.json").json()["paths"]
+
+    assert (refused.status_code, refused.json()["code"]) == (
+        428,
+        "precondition_required",
+    )
+    assert blind.status_code == 428
+    assert retitled.status_code == 200
+    assert (renamed.status_code, gadget.name) == (200, "z")
+    required = paths["/gadgets/{gadget_id}/rename"]["post"]
+    optional = paths["/gadgets/{gadget_id}/retitle"]["post"]
+    assert "428" in required["responses"]
+    assert "428" not in optional["responses"]
+    [header] = [each for each in required["parameters"] if each["name"] == "If-Match"]
+    assert header["description"].startswith("Required:")
+
+
+def test_a_command_route_may_need_no_if_match_where_the_resource_requires_it(
+    store: InMemoryGadgets, use_auth: UseAuth
+) -> None:
+    """``require_if_match=False``: none needed; one sent still holds the write."""
+    use_auth()
+    resource = gadgets(store, require_if_match=True, crud=True, writable=ALL_FIELDS)
+    resource.command_route(
+        RenameGadget,
+        service=rename,
+        body=RenameIn,
+        path="/rename",
+        require_if_match=False,
+    )
+    client = client_of(resource)
+    gadget = next(iter(store.items.values()))
+    url = f"{LOCATION}{gadget.id}"
+
+    renamed = client.post(f"{url}/rename", json={"name": "x"}, headers=as_("changer"))
+    stale = client.post(
+        f"{url}/rename",
+        json={"name": "y"},
+        headers=as_("changer", **{"If-Match": '"0"'}),
+    )
+    patched = client.patch(url, json={"stock": 9}, headers=as_("changer"))
+
+    assert renamed.status_code == 200
+    assert stale.status_code == 412
+    assert patched.status_code == 428
+    assert gadget.name == "x"
+
+
+def test_only_a_command_on_one_item_may_require_if_match(
+    store: InMemoryGadgets,
+) -> None:
+    """The collection has no version to name; the option is a bool."""
+    resource = gadgets(store)
+
+    with pytest.raises(TypeError, match="acts on the collection"):
+        resource.command_route(MakeGadget, service=make, require_if_match=True)
+    with pytest.raises(TypeError, match="require_if_match is True, False or None"):
+        resource.command_route(
+            RenameGadget,
+            service=rename,
+            body=RenameIn,
+            require_if_match="yes",  # type: ignore[arg-type]
+        )
+
+
 def test_services_that_never_load_the_item_cannot_take_if_match(
     store: InMemoryGadgets, use_auth: UseAuth
 ) -> None:

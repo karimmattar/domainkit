@@ -4,7 +4,8 @@ Two acts: renaming oneself, on auth's database (spent with the act), and
 archiving a note, kept in memory (spent before the act). Each route asks
 ``StepUp(for_=...)``; each has a twin that asks for an authorization, as a
 project writes for a plain route. ``FAILURES`` makes the next acts fail
-before they commit; ``BARRIER`` holds two acts until both are there.
+before they commit; ``BARRIER`` holds two acts until both are there;
+``SPENT`` keeps the authorization each rename was given.
 """
 
 import asyncio
@@ -17,11 +18,13 @@ from pydantic import BaseModel
 from domainkit.contrib.auth import AuthenticatedUser, AuthUnitOfWork, StepUp, UserId
 from domainkit.contrib.auth.actions import (
     Action,
+    ActionAuthorization,
     ActionAuthorizationOut,
     Shown,
     request_action_authorization,
     requires_authorization,
     spend_authorization,
+    spent_authorization,
 )
 from domainkit.contrib.auth.actions import router as actions_router
 from domainkit.contrib.auth.api import router as auth_router
@@ -30,7 +33,7 @@ from domainkit.ddd import Command, UnitOfWork
 from domainkit.http.access import AsksAuthorization, Require
 from domainkit.resources.routing.reach import Joined
 
-__all__ = ["ARCHIVE", "RENAME", "router"]
+__all__ = ["ARCHIVE", "RENAME", "SPENT", "router"]
 
 
 class Rename(Command):
@@ -79,6 +82,8 @@ ARCHIVED: list[UUID] = []
 """The notes archived."""
 BARRIER: list[asyncio.Barrier] = []
 """A barrier the acts wait at before they commit, if one is set."""
+SPENT: list[ActionAuthorization | None] = []
+"""The authorization each rename was given (``spent_authorization``)."""
 
 
 async def _hold() -> None:
@@ -95,6 +100,7 @@ async def _hold() -> None:
 
 async def rename_unspent(command: Rename, uow: Any) -> str:  # noqa: ANN401 - a uow.
     """Rename the user, spending nothing: a service left undecorated."""
+    SPENT.append(spent_authorization(RENAME))
     async with uow:
         user = await uow.users.get(UserId(command.user_id))
         user.first_name = command.first_name

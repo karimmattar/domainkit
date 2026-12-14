@@ -562,6 +562,7 @@ class ResourceRouter(APIRouter):
         retry: Retry | None = None,
         dependencies: Sequence[params.Depends] = (),
         before_rules: Sequence[params.Depends] = (),
+        require_if_match: bool | None = None,
     ) -> None:
         """Add a route that runs ``command`` through ``service(command, uow)``.
 
@@ -604,6 +605,13 @@ class ResourceRouter(APIRouter):
         that counts acts alone skips a twin's request
         (``asking_authorization``).
 
+        ``require_if_match`` (since 2.11) says whether this route, on one
+        aggregate, needs ``If-Match`` (``428 precondition_required``
+        without), whatever the resource says: ``True`` for one command
+        that must name the version it read, among routes that need not;
+        ``False`` for one that needs none on a resource that requires it.
+        None: as the resource says (``ResourceRouter(require_if_match=)``).
+
         ``retry`` runs the service again, whole, when its transaction loses
         a race (``UnitOfWork.run``): the check that the caller may reach the
         aggregate and ``If-Match`` are made again with it, in its new
@@ -613,7 +621,8 @@ class ResourceRouter(APIRouter):
 
         Raises:
             TypeError: The body has fields the command lacks, or the
-                command needs fields nothing gives.
+                command needs fields nothing gives; or ``require_if_match``
+                is given to a command on the collection.
         """
         CommandRoute(
             self,
@@ -633,6 +642,7 @@ class ResourceRouter(APIRouter):
             retry=retry,
             dependencies=dependencies,
             before_rules=before_rules,
+            require_if_match=require_if_match,
         ).declare()
 
     def use_case(

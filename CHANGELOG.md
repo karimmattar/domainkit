@@ -19,6 +19,20 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   shows one too ([Typed text](docs/auth/actions.md), ADR 0180's amendment
   of 2026-12-14) (user report A17).
 
+- `command_route(..., require_if_match=True)` asks `If-Match` of one
+  command route on one aggregate (`428 precondition_required` without,
+  and OpenAPI says so), on a resource whose other routes need none;
+  `False` lets one route go without where the resource requires it. It
+  was asked of a whole resource or of an act, never of one route
+  ([Versions](docs/resources.md#versions-and-conditional-requests)) (user
+  report A17).
+- `spent_authorization(action)` (`domainkit.contrib.auth.actions`) gives
+  a decorated service or use case the authorization its act spends: its
+  id, the phone that approved it, the device's key, what it signed and
+  its signature, as the rule read them. A use case read the
+  `Action-Authorization` header itself for the id, and knew nothing of
+  the device ([The act spends it](docs/auth/actions.md#the-act-spends-it))
+  (user report A17).
 - `ProviderSmsBackend`, `ProviderOptions`, `shared_client`, `reached` and
   `json_of` (`domainkit.contrib.notifications.sms`) are public: the base
   the built-in SMS adapters share, for a provider of a project's own. Its
