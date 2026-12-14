@@ -215,6 +215,7 @@ Domain-driven design building blocks ("seedwork").
 - `Range`: `Annotated` metadata: a number from `min` to `max`, both included.
 - `ReadOnlyError`: A read-only unit of work was asked to commit.
 - `Reference`: The id of another aggregate, which is referenced by id only (`Reference[XId]`).
+- `Referenced`: The aggregate a `Reference` field names meets `criteria`.
 - `Repository`: Load and store aggregates of one type; subclasses implement `_` methods.
 - `Retry`: How `UnitOfWork.run` runs its work again when the transaction lost a race.
 - `RowLock`: Lock the rows a query returns until the transaction ends (`FOR UPDATE`).
@@ -230,6 +231,7 @@ Domain-driven design building blocks ("seedwork").
 - `UnitOfWork`: Transaction boundary; subclasses expose repositories as attributes.
 - `UnknownField`: A query names a field the class does not have.
 - `Unset`: The type of `UNSET`: a field the request left out, as opposed to None.
+- `Unversioned`: `Annotated` metadata: a change of the field alone leaves the version.
 - `UseCase`: A use case: its command, and how to run it in a unit of work.
 - `ValueObject`: Immutable value defined only by its attributes; equal values are equal.
 - `event_bus`: Process-wide bus used by units of work unless they are given another.
@@ -267,6 +269,7 @@ Queries over aggregates: criteria, ordering, and specifications.
 - `Measure`: What `repository.aggregate` works out over the aggregates selected.
 - `Min`: The smallest value of a field whose values sort.
 - `Ordering`: Sort by one field of the aggregate itself.
+- `Referenced`: The aggregate a `Reference` field names meets `criteria`.
 - `RowLock`: Lock the rows a query returns until the transaction ends (`FOR UPDATE`).
 - `Selection`: Which aggregates to load, in which order, and how many.
 - `Specification`: A named business rule about aggregates, for Python and for queries.

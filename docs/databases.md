@@ -599,6 +599,39 @@ fail. To make them wait their turn instead, load the aggregate with
 In memory, the version stays where you set it: the database bumps it, not
 the aggregate.
 
+### Fields that leave the version
+
+*New in 2.11.* The version moves with every stored change, and a
+resource's `ETag` carries it, so every reader sees a change of any field.
+A field that some readers are never shown can still tell them it
+changed: a company that reads a request sees its tag move when the
+request is tied to the account its person proved. Mark such a field
+`Unversioned`:
+
+```python
+from typing import Annotated
+from uuid import UUID
+
+from domainkit.ddd import AggregateRoot, Unversioned
+
+
+class EmploymentRequest(AggregateRoot[RequestId]):
+    title: str
+    delivered_to: Annotated[UUID | None, Unversioned()] = None
+```
+
+- A write that changes `Unversioned` fields and no other column keeps the
+  version; one that changes another column too bumps it as ever. So does
+  `update_rows`.
+- The write still checks the version it read: a stale copy is refused
+  with `ConcurrentUpdate`, whichever fields it changed. Two writers of
+  `Unversioned` fields alone do not refuse each other: the last one wins.
+- Only a field of one column can be marked: money and encrypted fields
+  raise `ImproperlyConfigured`, and so does a mapping that passes its
+  own `version_id_generator` or `inherits`.
+- A change of child entities alone never moved the version (their rows are
+  not the aggregate's).
+
 ## Exact amounts
 
 Hold money in the domain as `Money` ([money.md](money.md)): an exact

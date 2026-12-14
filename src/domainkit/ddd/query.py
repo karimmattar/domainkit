@@ -10,8 +10,10 @@ A repository answers queries built from field expressions::
 
 Conditions compose with ``&``, ``|``, and ``~``. A dotted name reaches into
 child entities: ``F("lines.sku") == "A-1"`` holds when some line has that
-sku. ``Specification`` names a rule, so the domain can test an aggregate
-against it and a repository can find the aggregates that meet it.
+sku. ``Referenced`` reaches the aggregate a ``Reference`` field names:
+``Referenced("contract_id", Contract, F("status") == "sent")``.
+``Specification`` names a rule, so the domain can test an aggregate against
+it and a repository can find the aggregates that meet it.
 
 Every repository evaluates a query the same way; the in-memory one in
 Python, the SQL one in the database:
@@ -41,12 +43,21 @@ query messages, a different thing.
 import dataclasses
 import re
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, ClassVar, Final, NoReturn, Self, cast
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    ClassVar,
+    Final,
+    NoReturn,
+    Protocol,
+    Self,
+    cast,
+)
 
 from domainkit.ddd.fields import (
     FieldInfo,
@@ -72,6 +83,7 @@ __all__ = [
     "Measure",
     "Min",
     "Ordering",
+    "Referenced",
     "RowLock",
     "Selection",
     "Specification",
@@ -406,6 +418,108 @@ class Within(Criteria):
         """The criteria's conditions, named from the model."""
         for each in self.criteria.conditions():
             yield Condition(f"{self.relation}.{each.field}", each.lookup, each.value)
+
+
+class Stored(Protocol):
+    """What ``Referenced`` reads in memory: an ``InMemoryRepository``."""
+
+    @property
+    def items(self) -> Mapping[Any, Any]:
+        """The stored aggregates, by id."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class Referenced(Criteria):
+    """The aggregate a ``Reference`` field names meets ``criteria``.
+
+    ``Referenced("contract_id", Contract, F("status") == "sent")`` holds for
+    a party whose contract is still sent: a condition on another
+    aggregate's fields, in the query that pages this one's. In SQL it is
+    one ``EXISTS`` on the referenced aggregate's table. In memory it reads
+    the aggregates it is given: ``among=`` an ``InMemoryRepository`` (or
+    its ``items``). *New in 2.11.*
+
+    A reference to no aggregate meets nothing, and ``~`` negates exactly.
+    A soft-deleted aggregate is not reached, nor one of another tenant, as
+    a read of its repository would not reach it.
+    """
+
+    field: str
+    """The ``Reference`` field; a dotted name reaches one of a child entity."""
+    model: type
+    """The aggregate it references."""
+    criteria: "Criteria | Specification[Any]"
+    """The criteria, on the referenced aggregate's fields."""
+    among: "Stored | Mapping[Any, Any] | None" = dataclasses.field(
+        default=None, compare=False, repr=False
+    )
+    """In memory: the referenced aggregates (an ``InMemoryRepository``)."""
+    path: tuple[FieldInfo, ...] = dataclasses.field(
+        default=(), compare=False, repr=False
+    )
+    """The field the name resolved to, once bound."""
+    bound: "Criteria | None" = dataclasses.field(
+        default=None, compare=False, repr=False
+    )
+    """The criteria bound to ``model``, with its reads' scope, once bound."""
+
+    def bind(self, model: type) -> Criteria:
+        """Resolve the field, and bind the criteria to the referenced aggregate.
+
+        Raises:
+            UnknownField: The field, or one the criteria name, is no field.
+            InvalidQuery: The field is not a ``Reference``, or the
+                referenced class has no ``id`` of the field's type.
+        """
+        prefix, _, leaf = self.field.rpartition(".")
+        if prefix:
+            inner = Referenced(leaf, self.model, self.criteria, self.among)
+            return Within(prefix, inner).bind(model)
+        path = resolve(model, self.field)
+        info = path[-1]
+        if not info.reference:
+            raise InvalidQuery(
+                f"{model.__name__}.{self.field} is not a Reference to an aggregate."
+            )
+        target = fields_of(self.model).get(ID)
+        if target is None or (
+            None not in (target.kind, info.kind) and target.kind is not info.kind
+        ):
+            raise InvalidQuery(
+                f"{model.__name__}.{self.field} cannot name a {self.model.__name__}: "
+                "the ids differ in type."
+            )
+        from domainkit.ddd.repository import read_scope
+
+        scoped = cast("Criteria", read_scope(self.model, as_criteria(self.criteria)))
+        bound = scoped.bind(self.model)
+        return dataclasses.replace(self, path=path, bound=bound)
+
+    def evaluate(self, candidate: object) -> bool:
+        """Whether the aggregate referenced is among those given, and meets them.
+
+        Raises:
+            InvalidQuery: It is not bound, or no aggregates were given to read.
+        """
+        if self.bound is None:
+            raise InvalidQuery("Bind the criteria to a class before evaluating them.")
+        if self.among is None:
+            raise InvalidQuery(
+                "Referenced evaluates in memory against the aggregates it is "
+                "given (among=the InMemoryRepository); the database checks it "
+                "in SQL."
+            )
+        value = getattr(candidate, self.path[-1].name)
+        if value is None:
+            return False
+        stored = self.among if isinstance(self.among, Mapping) else self.among.items
+        found = stored.get(value)
+        return found is not None and self.bound.evaluate(found)
+
+    def conditions(self) -> Iterator[Condition]:
+        """No condition on the model's own fields: they are another aggregate's."""
+        return iter(())
 
 
 def _relations(model: type, name: str) -> tuple[FieldInfo, ...]:

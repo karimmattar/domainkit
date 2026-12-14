@@ -650,23 +650,10 @@ class Repository[AggregateT: AggregateRoot[Any], IdT: Hashable](ABC):
     def _scope(
         self, criteria: CriteriaLike | None, *, include_deleted: bool
     ) -> Criteria | None:
-        """``criteria`` bound to the aggregate, as every read sees it.
-
-        Soft-deleted aggregates are left out, and a ``TenantOwned`` one's
-        rows are the current tenant's only.
-        """
+        """``criteria`` bound to the aggregate, as every read sees it."""
         model = self.aggregate_type
-        parts = [] if criteria is None else [as_criteria(criteria)]
-        if issubclass(model, SoftDeletable) and not include_deleted:
-            parts.append(F(DELETED_AT).isnull())
-        if issubclass(model, TenantOwned) and (owner := row_tenant()) is not None:
-            parts.append(F(TENANT_ID_FIELD) == owner)
-        if not parts:
-            return None
-        joined = parts[0]
-        for part in parts[1:]:
-            joined &= part
-        return joined.bind(model)
+        scoped = read_scope(model, criteria, include_deleted=include_deleted)
+        return None if scoped is None else scoped.bind(model)
 
     def _ordered(self, query: Selection) -> Selection:
         """``query``, in the aggregate's ``Meta.ordering`` if it names none."""
@@ -837,6 +824,27 @@ def default_ordering(model: type) -> tuple[Ordering, ...]:
             f"('-placed_at',), not {declared!r}."
         )
     return tuple(as_ordering(each).bind(model) for each in declared)
+
+
+def read_scope(
+    model: type, criteria: CriteriaLike | None = None, *, include_deleted: bool = False
+) -> Criteria | None:
+    """``criteria`` and what every read of ``model`` adds, unbound.
+
+    Soft-deleted aggregates are left out, and a ``TenantOwned`` one's rows
+    are the current tenant's only. None if nothing is asked.
+    """
+    parts = [] if criteria is None else [as_criteria(criteria)]
+    if issubclass(model, SoftDeletable) and not include_deleted:
+        parts.append(F(DELETED_AT).isnull())
+    if issubclass(model, TenantOwned) and (owner := row_tenant()) is not None:
+        parts.append(F(TENANT_ID_FIELD) == owner)
+    if not parts:
+        return None
+    joined = parts[0]
+    for part in parts[1:]:
+        joined &= part
+    return joined
 
 
 def _is_deleted(aggregate: object) -> bool:

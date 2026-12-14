@@ -242,8 +242,10 @@ Responses in the caller's language, and dates in the business's time zone.
 Numbers and dates written as each language writes them.
 
 - `ARABIC`: CLDR's `ar`: Arabic-Indic digits, Arabic month names, and RLM marks.
+- `LocaleFormats`: How one language writes numbers and dates (an abridged CLDR locale).
 - `date_format`: A date, or the local date of an aware datetime: `Oct 19, 2026`.
 - `datetime_format`: An aware datetime in the current zone: `Oct 19, 2026, 3:04 PM`.
+- `get_formats`: The formats of `language` (default: the active language).
 - `number_format`: `value` with the language's digits and separators (`1,234.5` in English).
 - `register_formats`: Write numbers and dates of `language` with `formats` from now on.
 - `time_format`: A time, or the local time of an aware datetime: `3:04 PM`.

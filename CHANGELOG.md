@@ -149,6 +149,26 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   opened is not kept in plaintext for a day
   ([Answers no key keeps](docs/contrib/idempotency.md#answers-no-key-keeps))
   (user report D2).
+- `date_format(value, skeleton=...)` and `pattern=` (and `time_format`'s):
+  a date by one of CLDR's skeletons, ordered as the language orders it
+  (`yMMMM`: `March 2021`, `مارس ٢٠٢١`; `EEEE`: the weekday alone), or by
+  a pattern of the caller's (`d/M/y`) in the language's digits and names.
+  `get_formats` and `LocaleFormats` are public, and
+  `LocaleFormats.skeletons` holds CLDR's `en` and `ar` skeletons
+  ([Numbers and dates](docs/i18n.md#numbers-and-dates)) (user report D2).
+- `Referenced(field, model, criteria)` (`domainkit.ddd`): a condition on
+  the aggregate a `Reference` field names, in the query that reads this
+  one's, one `EXISTS` in SQL. A page of parties whose contract is still
+  sent no longer fills with those of contracts that ended. The
+  in-memory repository reads the aggregates it is given (`among=`)
+  ([A condition on a referenced aggregate](docs/queries.md#a-condition-on-a-referenced-aggregate))
+  (user report D2).
+- `Unversioned` (`domainkit.ddd`): a field whose change alone leaves the
+  aggregate's version, and so every reader's `ETag`, as it was; the write
+  still checks the version it read. A request tied to the account that
+  proved its address no longer tells the company that reads it so
+  ([Fields that leave the version](docs/databases.md#fields-that-leave-the-version))
+  (user report D2).
 
 ### Changed
 

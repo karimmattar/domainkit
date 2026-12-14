@@ -45,6 +45,7 @@ from domainkit.ddd.fields import (
     Sensitive,
     Unique,
     UnknownField,
+    Unversioned,
 )
 from domainkit.ddd.markers import URL, Email, IPAddress, IPAddressFormat, Slug
 from domainkit.ddd.messages import UNSET, Command, Query, Unset, fingerprint
@@ -60,6 +61,7 @@ from domainkit.ddd.query import (
     Measure,
     Min,
     Ordering,
+    Referenced,
     RowLock,
     Selection,
     Specification,
@@ -138,6 +140,7 @@ __all__ = [
     "Range",
     "ReadOnlyError",
     "Reference",
+    "Referenced",
     "Repository",
     "Retry",
     "RowLock",
@@ -153,6 +156,7 @@ __all__ = [
     "UnitOfWork",
     "UnknownField",
     "Unset",
+    "Unversioned",
     "UseCase",
     "ValueObject",
     "event_bus",

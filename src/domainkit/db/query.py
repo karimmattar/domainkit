@@ -1,7 +1,8 @@
 """Compile domain queries (``domainkit.ddd.query``) to SQLAlchemy expressions.
 
 Field names resolve only to the mapped columns of the aggregate's class, and
-dotted names only through its mapped relationships (``EXISTS``). Values are
+dotted names only through its mapped relationships (``EXISTS``), as
+``Referenced`` reaches the table of the aggregate a reference names. Values are
 always bound parameters, typed by their column, so an ``ExactDecimal`` stays
 exact and a value object is stored through its column type.
 
@@ -31,8 +32,10 @@ from typing import TYPE_CHECKING, Any, Final, cast
 from sqlalchemy import (
     ColumnElement,
     String,
+    Table,
     and_,
     bindparam,
+    exists,
     func,
     literal,
     not_,
@@ -44,6 +47,7 @@ from sqlalchemy.sql import operators
 from sqlalchemy.sql.elements import UnaryExpression
 from sqlalchemy.sql.expression import type_coerce
 from sqlalchemy.sql.schema import Column
+from sqlalchemy.sql.util import ClauseAdapter
 
 from domainkit.db.encrypted import EncryptedType
 from domainkit.db.encrypted import lookup as lookup_
@@ -51,6 +55,7 @@ from domainkit.db.money import money_columns
 from domainkit.ddd.fields import MONEY_PARTS, InvalidQuery, UnknownField
 from domainkit.ddd.query import (
     CASE_FOLDED,
+    ID,
     ORDERING_LOOKUPS,
     And,
     Condition,
@@ -59,6 +64,7 @@ from domainkit.ddd.query import (
     Not,
     Or,
     Ordering,
+    Referenced,
     Within,
 )
 
@@ -130,6 +136,8 @@ def compile_criteria(
         return not_(compile_criteria(criteria.part, model, dialect))
     if isinstance(criteria, Within):
         return _within(criteria.relation, criteria.criteria, mapper, dialect)
+    if isinstance(criteria, Referenced):
+        return _referenced(criteria, mapper, dialect)
     compiler = _COMPILERS.get(type(criteria))
     if compiler is not None:
         return compiler(criteria, model, dialect)
@@ -236,6 +244,29 @@ def _within(
         head,
         lambda child: compile_criteria(criteria, child.class_, dialect),
     )
+
+
+def _referenced(
+    criteria: Referenced, mapper: Mapper[Any], dialect: str
+) -> ColumnElement[bool]:
+    """``EXISTS`` the referenced aggregate's row, meeting the criteria.
+
+    The referenced table is aliased, so a reference to the model's own
+    table compares two of its rows.
+
+    Raises:
+        InvalidQuery: The criteria are not bound.
+    """
+    if criteria.bound is None:
+        raise InvalidQuery("Bind the criteria to a class before compiling them.")
+    target = mapper_of(criteria.model)
+    table = cast("Table", target.local_table)
+    alias = table.alias()
+    adapter = ClauseAdapter(alias)
+    inner = adapter.traverse(compile_criteria(criteria.bound, criteria.model, dialect))
+    identifier = adapter.traverse(column_of(target, ID))
+    reference = column_of(mapper, criteria.field)
+    return exists().where(identifier == reference, inner)
 
 
 def _through(

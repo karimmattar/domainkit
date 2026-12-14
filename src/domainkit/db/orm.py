@@ -37,16 +37,24 @@ the mapping says ``versioned=False`` (an aggregate written by one writer
 only, or read-only).
 """
 
-from typing import Any, Final
+from typing import Any, Final, cast
 
-from sqlalchemy import MetaData, Table, event
+from sqlalchemy import Column, MetaData, Table, event
 from sqlalchemy import inspect as sa_inspect
-from sqlalchemy.orm import InstanceState, RelationshipProperty, registry, relationship
+from sqlalchemy.orm import (
+    InstanceState,
+    Mapper,
+    RelationshipProperty,
+    registry,
+    relationship,
+)
 
 from domainkit.db.encrypted import index_properties, watch
 from domainkit.db.money import guard_money, money_properties
 from domainkit.ddd import AggregateRoot
+from domainkit.ddd.fields import fields_of
 from domainkit.exceptions import ImproperlyConfigured
+from domainkit.money import Money
 
 VERSION: Final = "version"
 """The column that holds an aggregate's version (``AggregateRoot.version``)."""
@@ -102,8 +110,10 @@ def map_imperatively(
     """
     if sa_inspect(class_, raiseerr=False) is not None:
         return
+    unversioned: frozenset[str] = frozenset()
     if issubclass(class_, AggregateRoot) and versioned:
         _version_aggregate(class_, table, options)
+        unversioned = _unversioned(class_, options)
     given = dict(options.get("properties") or {})
     if money := money_properties(table, given):
         options["properties"] = {**given, **money}
@@ -118,6 +128,8 @@ def map_imperatively(
         # so an aggregate never lazy-loads it after a commit.
         options.setdefault("eager_defaults", True)
     mapper_registry.map_imperatively(class_, table, **options)
+    if unversioned:
+        _version_by_hand(class_, unversioned)
     if money:
         guard_money(class_, table, money)
     if computed:
@@ -163,6 +175,75 @@ def _version_aggregate(class_: type, table: Table, options: dict[str, Any]) -> N
             "locking on purpose."
         )
     options["version_id_col"] = table.c[VERSION]
+
+
+def _unversioned(class_: type, options: dict[str, Any]) -> frozenset[str]:
+    """The aggregate's ``Unversioned`` fields; with any, its version is bumped by hand.
+
+    Raises:
+        ImproperlyConfigured: One is money or encrypted (more than one
+            column), or the mapping names its own version generator or
+            inherits its base's version.
+    """
+    names = unversioned_names(class_)
+    if not names:
+        return names
+    where = f"{class_.__module__}.{class_.__qualname__}"
+    for name in sorted(names):
+        info = fields_of(class_)[name]
+        if info.kind is Money or info.encrypted:
+            raise ImproperlyConfigured(
+                f"{where}.{name} is Unversioned, but it is stored in more than "
+                "one column: only a field of one column can be."
+            )
+    if options.get("inherits") is not None or "version_id_generator" in options:
+        raise ImproperlyConfigured(
+            f"{where} has Unversioned fields, so domainkit counts its version: "
+            "map it without inherits= and version_id_generator=."
+        )
+    options["version_id_generator"] = False
+    return names
+
+
+def _version_by_hand(class_: type, unversioned: frozenset[str]) -> None:
+    """Start the version at 1, and bump it before an UPDATE of a versioned column.
+
+    SQLAlchemy still checks the version in each UPDATE's ``WHERE``; it no
+    longer bumps it (``version_id_generator=False``), so an UPDATE of
+    ``Unversioned`` columns alone leaves it. Registered before the
+    encrypted columns are sealed, which sets them on every UPDATE.
+
+    Raises:
+        ImproperlyConfigured: An ``Unversioned`` field is not a mapped column.
+    """
+    mapper: Mapper[Any] = sa_inspect(class_, raiseerr=True)
+    columns = set(mapper.column_attrs.keys())
+    if missing := sorted(unversioned - columns):
+        raise ImproperlyConfigured(
+            f"{class_.__module__}.{class_.__qualname__}: Unversioned "
+            f"{', '.join(missing)} is not a column of its table."
+        )
+    version_column = cast("Column[Any]", mapper.version_id_col)
+    version = mapper.get_property_by_column(version_column).key
+    watched = tuple(sorted(columns - unversioned - {version}))
+
+    def first(mapper: Any, connection: Any, target: object) -> None:  # noqa: ANN401
+        setattr(target, version, 1)  # As SQLAlchemy's own counter starts.
+
+    def bump(mapper: Any, connection: Any, target: object) -> None:  # noqa: ANN401
+        state: InstanceState[Any] = sa_inspect(target, raiseerr=True)
+        if any(state.attrs[key].history.has_changes() for key in watched):
+            setattr(target, version, getattr(target, version) + 1)
+
+    event.listen(class_, "before_insert", first)
+    event.listen(class_, "before_update", bump)
+
+
+def unversioned_names(model: type) -> frozenset[str]:
+    """The fields of ``model`` whose change alone leaves its version."""
+    return frozenset(
+        info.name for info in fields_of(model).values() if not info.versioned
+    )
 
 
 def _raise_on_lazy_loads(prop: RelationshipProperty[Any]) -> None:

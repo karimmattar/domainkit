@@ -1301,6 +1301,11 @@ the representation sent: `ETag: W/"3-5d41402abc4b2a76"`. Two callers who
 see different fields of one version (see [field policies](#field-policies))
 get different tags.
 
+A field that a reader is not shown still moves the version it is tagged
+with when it changes. Mark one `Unversioned` (*new in 2.11*): its change
+alone leaves the version, and so every reader's tag
+([Fields that leave the version](databases.md#fields-that-leave-the-version)).
+
 - **`If-None-Match`** with the tag answers `304 Not Modified`, without a
   body, while the tag is current. Tags are compared weakly, as
   `@cache_page` compares its own: `"x"` and `W/"x"` match, and `*`

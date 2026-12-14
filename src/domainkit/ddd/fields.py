@@ -207,6 +207,21 @@ class Generated:
 
 
 @dataclass(frozen=True, slots=True)
+class Unversioned:
+    """``Annotated`` metadata: a change of the field alone leaves the version.
+
+    An aggregate's ``version`` counts its stored changes, and a resource's
+    ``ETag`` carries it, so every reader sees a change of any field. A
+    field a reader is never shown (whom a request was delivered to) is
+    marked ``Annotated[UUID | None, Unversioned()]``: a write that changes
+    it and no other column keeps the version, so no reader's tag moves.
+    The write still checks the version, so a stale copy is refused as
+    ever. A field of one column only: not money, nor encrypted.
+    *New in 2.11.*
+    """
+
+
+@dataclass(frozen=True, slots=True)
 class AggregateReference:
     """``Annotated`` metadata: the field holds another aggregate's id."""
 
@@ -241,6 +256,11 @@ class FieldInfo:
         if self.kind is not None and issubclass(self.kind, Entity):
             return self.kind
         return None
+
+    @property
+    def versioned(self) -> bool:
+        """Whether a change of the field moves the version (not ``Unversioned``)."""
+        return self.marker(Unversioned) is None
 
     @property
     def reference(self) -> bool:
