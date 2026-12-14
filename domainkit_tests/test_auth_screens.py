@@ -831,8 +831,9 @@ def test_digits_are_a_number_to_call_only_where_asked_without_numbers() -> None:
     """A licence's number is no number to call; a word that asks for one makes it one.
 
     ``numbers=False`` reads digits as an amount or a code is read: a
-    number to call with a plus sign, a bracket, or beside a word that asks
-    for a call, as a person reads it (user report A17).
+    number to call with a plus sign, or beside a word that asks for a
+    call, as a person reads it (user report A17). Since 2.11 a bracket
+    marks a call only after a plus sign.
     """
     licences = ("No. 123 456 789", "File 2026/0045", "Licence 1234567")
     calls = (
@@ -842,7 +843,7 @@ def test_digits_are_a_number_to_call_only_where_asked_without_numbers() -> None:
         "\u260e 1234567",
         "\u0627\u062a\u0635\u0644 1234567",
         "+1 555 010 0100",
-        "(555) 010-0100",
+        "Call (555) 010-0100",
     )
     links = ("evil.com", "ann@example.com", "203.0.113.7", "tel:+15550100")
 
@@ -854,6 +855,119 @@ def test_digits_are_a_number_to_call_only_where_asked_without_numbers() -> None:
     assert not holds_link(coded)
     assert shows_link(coded)
     assert not shows_link(coded, numbers=False)
+
+
+def test_a_bracket_marks_a_call_only_after_a_plus_without_numbers() -> None:
+    """A landline's area code, a year or an amount in brackets is a file's number.
+
+    ``numbers=False`` read a round bracket as the mark of a number to
+    call, so ``(02) 2345 6789`` was refused where ``0100 123 4567`` passed
+    (user report A17). Since 2.11 a bracket marks one only after a plus
+    sign; with ``numbers``, digits in brackets are a number to call as
+    ever.
+    """
+    bracketed = ("(02) 2345 6789", "No. (2026) 0045678", "Amount (1234567)")
+    calls = ("+20 (2) 2345 6789", "+(20) 2 2345 6789", "Call (02) 2345 6789")
+
+    assert not any(holds_link(text, numbers=False) for text in bracketed)
+    assert not any(shows_link(text, numbers=False) for text in bracketed)
+    assert all(holds_link(text, numbers=False) for text in calls)
+    assert all(map(holds_link, bracketed))
+    assert not holds_link("0100 123 4567", numbers=False)
+
+
+@pytest.mark.parametrize(
+    "plus", ["\u2795", "\u2795\ufe0f", "\u02d6", "\u271a", "\U0001f7a6", "\u16ed"]
+)
+def test_a_heavy_plus_sign_reads_as_a_plus(plus: str) -> None:
+    """A phone's keyboard offers ``\u2795`` among its emoji; NFKC leaves it as is.
+
+    Read as a plus, before a number and in a scheme (user report A17), as
+    the small, superscript and full-width ones NFKC folds are.
+    """
+    assert holds_link(f"{plus}20 100 123 4567", numbers=False)
+    assert holds_link(f"tel:{plus}201001234567", numbers=False)
+    assert holds_link("\uff0b20 100 123 4567", numbers=False)
+    assert not holds_link(f"{plus} 2 more items", numbers=False)
+
+
+def test_an_address_ends_at_a_middle_dot() -> None:
+    """A phone's linker stops at a middle dot, and links the address before it.
+
+    Read as a dot alone, ``10.0.0.1\u00b75`` was five numbers, no address
+    (user report A17); since 2.11 a middle dot, and each dot that only looks
+    like one, also ends an address. An ideographic full stop, a label
+    separator, still joins one; a name with a middle dot is read as before.
+    """
+    ended = (
+        "10.0.0.1\u00b75",
+        "Renew at 1.2.3.4\u00b75",
+        "10.0.0.1\u2022x",
+        "see 10.0.0.1\u30fb2",
+        "10\u30020\u30020\u30021",
+    )
+
+    assert all(map(holds_link, ended))
+    assert all(holds_link(text, numbers=False) for text in ended)
+    assert holds_link("evil.com\u00b7xy")
+    assert not holds_link("1.2.3\u00b7456")
+    assert not holds_link("col\u00b7legi 2.5")
+
+
+SPACED_PROSE: Final = (
+    "Missing page 2 . co-signer absent",
+    "item 3 . co-owner",
+    "item 3 . re-issued copy",
+    "Part 2 . in-house review",
+    "Step 4 . de-registered",
+    "Note 1 . co-op shares",
+)
+"""A note that numbers its items with a spaced dot, before a word that starts
+with a two-letter top-level domain and a hyphen."""
+
+
+def test_a_spaced_name_ends_at_its_domain_only_at_its_end() -> None:
+    """``2 . co-signer`` is prose; ``2.co-signer`` and ``evil . com`` are links.
+
+    Since 2.10 a top-level domain ends a name before a hyphen, which in a
+    name a spaced dot joined read ``page 2 . co-signer`` as a link (user
+    report A17). Since 2.11 such a name ends at its top-level domain only
+    whole; a name written whole, or joined otherwise, as before.
+    """
+    linked = (
+        "2.co-signer",
+        "evil . com",
+        "evil . com . xy",
+        "evil .com.xy",
+        "evil . x.com-login",
+        "evil.com-login . xy",
+        "evil (dot) com-login",
+    )
+
+    assert not any(map(holds_link, SPACED_PROSE))
+    assert not any(map(shows_link, SPACED_PROSE))
+    assert all(map(holds_link, linked))
+
+
+def test_a_cut_may_be_read_with_the_spaced_readings() -> None:
+    """``spaced_cut=True`` reads ``… evil. com…`` as the link a reader takes it for.
+
+    A typed note cut at ``evil. com…`` passed ``shows_link``, which reads a
+    cut without the spaced readings (user report A17). The option reads it
+    with them, at the cost of prose a line cuts so.
+    """
+    note = (
+        "Your licence lapses at noon today: renew it online at evil. "
+        "commercial-registry desk"
+    )
+    prose = "Reviewed, approved. com".rjust(63, "x") + "mercial terms apply"
+
+    assert fitted(note).endswith("evil. com…")
+    assert not shows_link(note)
+    assert shows_link(note, spaced_cut=True)
+    assert not shows_link(prose)
+    assert shows_link(prose, spaced_cut=True)
+    assert not shows_link("Approved, see notes", spaced_cut=True)
 
 
 GROUP_ID: Final = UUID("12345678-1234-5678-1234-567812341234")

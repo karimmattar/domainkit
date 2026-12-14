@@ -10,6 +10,44 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ## [Unreleased]
 
+### Added
+
+- `shows_link(text, length, *, spaced_cut=True)`
+  (`domainkit.contrib.auth.screens`) reads a screen's cut with the spaced
+  readings too, as a reader may: a note a line cuts at `… evil. com…`
+  shows a link. Off by default, as prose a line cuts so (`Ltd. com…`)
+  shows one too ([Typed text](docs/auth/actions.md), ADR 0180's amendment
+  of 2026-12-14) (user report A17).
+
+### Changed
+
+- `holds_link(text, numbers=False)` and `shows_link`'s read a round
+  bracket as the mark of a number to call only after a plus sign
+  (`+20 (2) 2345 6789`): a landline's area code, a year or an amount in
+  brackets (`(02) 2345 6789`, `No. (2026) 0045678`, `Amount (1234567)`)
+  is no number to call there, as a bare local number was not. With
+  `numbers` (the default), brackets mark a call as before (ADR 0180's
+  amendment of 2026-12-14) (user report A17).
+
+### Fixed
+
+- `holds_link` reads a name a spaced dot joins as ending at its top-level
+  domain only whole: `Missing page 2 . co-signer`, `item 3 . co-owner`
+  and `Part 2 . in-house review` hold no link, as in 2.9, where 2.10 read
+  `2.co-signer`. A name written whole ends before a hyphen as in 2.10
+  (`evil.com-login`) (user report A17).
+
+### Security
+
+- `holds_link` reads a heavy plus sign (`➕`, U+2795), the modifier letter
+  plus, the runic cross and the Greek crosses that look like a plus as a
+  plus (`PLUSES`), as it reads the full-width one: `➕20 100 123 4567` holds
+  a number to call with `numbers=False` (user report A17).
+- `holds_link` reads an address as ending at a middle dot, or a bullet or
+  any dot that only looks like one (`ENDS`), as a phone's linker ends it:
+  `10.0.0.1·5` and `Renew at 1.2.3.4·5` hold `10.0.0.1` and `1.2.3.4`,
+  where 2.10 read five numbers and no address (user report A17).
+
 ## [2.10.0] - 2026-11-23
 
 2.10 closes the user reports left open after 2.9 (A26, A17, D2, S3, S4,

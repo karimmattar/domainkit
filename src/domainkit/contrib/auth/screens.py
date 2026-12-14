@@ -107,6 +107,24 @@ DOTS: Final = str.maketrans(
 )
 """Characters read as a full stop, once in NFKC: UTS #46's label separators,
 the dots UTS #39 says look like one, and the middle dots, a bullet among them."""
+ENDS: Final = str.maketrans(
+    {code: "." if chr(code) == "\u3002" else " " for code in DOTS}
+)
+"""``DOTS`` read as the end of an address (since 2.11): an ideographic full
+stop, UTS #46's label separator, as a dot; the middle dots and the others
+that only look like one, as a space. A phone's linker stops at a middle dot,
+and links ``10.0.0.1`` in ``10.0.0.1\u00b75``."""
+PLUSES: Final = str.maketrans(
+    dict.fromkeys(
+        "\u02d6\u16ed\u271a\u2795\U0001f7a1\U0001f7a2\U0001f7a3\U0001f7a4"
+        "\U0001f7a5\U0001f7a6",
+        "+",
+    )
+)
+"""Characters read as a plus sign, once in NFKC (since 2.11): the heavy plus
+sign a phone's keyboard offers among its emoji (``\u2795``), the modifier
+letter, the runic cross, and the Greek crosses that look like one. NFKC
+folds the small, superscript, subscript and full-width ones already."""
 ZERO_DOT: Final = re.compile("(?<=[^\\W\\d_])(\\s*)[\u0660\u06f0](?=\\s*[^\\W\\d_])")
 """An Arabic-Indic zero, which looks like a dot, between two letters; since
 2.10, with white space on either side too (``evil \u0660 com``), so that
@@ -332,13 +350,20 @@ def holds_link(text: str, *, numbers: bool = True) -> bool:
     ``Q3 report``, and ``readers`` hold none. Since 2.10, a top-level
     domain ends a name where a linker ends a word, before a dot or a
     hyphen, as at the name's end: ``evil.com.xy`` and ``evil.com-login``
-    hold ``evil.com``.
+    hold ``evil.com``. Since 2.11, a name a spaced dot joins ends at its
+    top-level domain only at its end: ``page 2 . co-signer`` holds none,
+    where ``2.co-signer`` and ``evil . com`` hold one. Since 2.11, an
+    address ends at a middle dot (``10.0.0.1\u00b75``), as a phone's linker
+    ends it, and a heavy plus sign (``\u2795``) reads as a plus.
 
     ``numbers=False`` (since 2.10), for text whose digits are a licence's
     or a file's number (``No. 123 456 789``): seven digits or more are
-    read as a number to call only as an amount or a code is, with a plus
-    sign, a bracket, or beside a word that asks for a call (``call``,
-    ``tel``, ``WhatsApp``, their Arabic words, a receiver's sign).
+    read as a number to call only with a plus sign, or beside a word that
+    asks for a call (``call``, ``tel``, ``WhatsApp``, their Arabic words, a
+    receiver's sign). Since 2.11, a round bracket marks no call there but
+    after a plus sign (``+20 (2) 2345 6789``): a landline's area code
+    (``(02) 2345 6789``), a year (``No. (2026) 0045678``) or an amount
+    (``(1234567)``) in brackets is no number to call.
 
     Since 2.10, a text longer than ``READ_AT_MOST`` (10,000) characters,
     as given or as a person reads it, holds one, unread: reading it takes
@@ -354,7 +379,13 @@ def holds_link(text: str, *, numbers: bool = True) -> bool:
     return _holds_link(text, spaced=True, numbers=numbers)
 
 
-def shows_link(text: str, length: int = LINE_LENGTH, *, numbers: bool = True) -> bool:
+def shows_link(
+    text: str,
+    length: int = LINE_LENGTH,
+    *,
+    numbers: bool = True,
+    spaced_cut: bool = False,
+) -> bool:
     """Whether a screen that shows ``text`` on a line shows a link (since 2.10).
 
     Read as ``laid_out`` reads a ``Typed`` text: whole, as typed
@@ -365,9 +396,14 @@ def shows_link(text: str, length: int = LINE_LENGTH, *, numbers: bool = True) ->
     cut to ``evil.co…`` holds one. For stored text a screen shows, which
     no one typed for the act: a name, a title, a note. ``numbers`` as for
     ``holds_link``; a text longer than ``READ_AT_MOST`` shows one.
+
+    ``spaced_cut=True`` (since 2.11) reads the cut with the spaced readings
+    too, as a person may: ``… renew at evil. commercial-registry`` cut to
+    ``… renew at evil. com…`` shows one. Its cost: prose whose line a
+    screen cuts so (``Ltd. com…``) shows one too, and is reworded.
     """
     return holds_link(text, numbers=numbers) or _holds_link(
-        fitted(text, length), spaced=False, numbers=numbers
+        fitted(text, length), spaced=spaced_cut, numbers=numbers
     )
 
 
@@ -383,19 +419,35 @@ def _holds_link(text: str, *, spaced: bool, numbers: bool = True) -> bool:
     seen = _as_read(text)
     if len(seen) > READ_AT_MOST:
         return True
-    plain = seen
-    for pattern, meant in SPACED if spaced else ():
-        plain = pattern.sub(meant, plain)
-    plain = WHITE_SPACE.sub(" ", plain.casefold())
-    for pattern, meant in DEFANGED:
-        plain = pattern.sub(meant, plain)
+    plain = _plain(seen)
+    joined = _plain(seen, spaced=True) if spaced else plain
+    readings = dict.fromkeys((plain, joined))
+    if seen != (ended := _as_read(text, dots=ENDS)):
+        readings[_plain(ended, spaced=spaced)] = None
     return bool(
-        SCHEME.search(plain)
-        or ADDRESS.search(plain)
-        or any(_is_ipv4(found[1]) for found in IPV4.finditer(plain))
+        any(SCHEME.search(each) or ADDRESS.search(each) for each in readings)
+        or any(
+            _is_ipv4(found[1]) for each in readings for found in IPV4.finditer(each)
+        )
         or any(_is_domain(labels) for labels in _names(plain))
+        or any(_is_domain(labels, hyphen=False) for labels in _names(joined))
         or _calls(seen, numbers=numbers)
     )
+
+
+def _plain(seen: str, *, spaced: bool = False) -> str:
+    """``seen``, as ``_as_read`` gives it, in one case, its names written plain.
+
+    Names spaced out joined first (``SPACED``) with ``spaced``; then white
+    space as one space, case folded, and names written not to be links
+    read as the link they spell (``DEFANGED``).
+    """
+    for pattern, meant in SPACED if spaced else ():
+        seen = pattern.sub(meant, seen)
+    plain = WHITE_SPACE.sub(" ", seen.casefold())
+    for pattern, meant in DEFANGED:
+        plain = pattern.sub(meant, plain)
+    return plain
 
 
 def check_typed(text: str) -> None:
@@ -512,10 +564,14 @@ def _check_by_hooks(text: str) -> None:
         hook.call(str(text))
 
 
-def _as_read(text: str) -> str:
-    """``text`` as a person reads it, for ``holds_link``: see there; case kept."""
+def _as_read(text: str, *, dots: dict[int, str] = DOTS) -> str:
+    """``text`` as a person reads it, for ``holds_link``: see there; case kept.
+
+    ``dots`` reads the characters that look like a dot: as one (``DOTS``),
+    or a middle dot as a space (``ENDS``, for an address).
+    """
     plain = IGNORED.sub("", unicodedata.normalize("NFKC", text))
-    return ZERO_DOT.sub(r"\1.", plain.translate(DOTS))
+    return ZERO_DOT.sub(r"\1.", plain.translate(dots).translate(PLUSES))
 
 
 def _is_ipv4(text: str) -> bool:
@@ -541,27 +597,30 @@ def _names(text: str) -> Iterator[list[str]]:
             labels = []
 
 
-def _is_domain(labels: list[str]) -> bool:
+def _is_domain(labels: list[str], *, hyphen: bool = True) -> bool:
     """Whether ``labels`` name a host: ``www`` first, or a top-level domain after it.
 
     A top-level domain ends a name where a linker ends a word: at the
     name's end, or before a dot or a hyphen (since 2.10). ``evil.com.xy``
     and ``evil.com-login`` name ``evil.com``, as a phone links them; an
-    underscore joins a word (``evil.com_login``).
+    underscore joins a word (``evil.com_login``). Without ``hyphen``, for a
+    name a spaced dot joined (since 2.11), a label ends a name only whole:
+    ``2 . co-signer`` is prose, which no linker joins.
     """
     named = [each for each in (label.strip("-_") for label in labels) if each]
     return len(named) > 1 and (
-        "www" in _latin(named[0]) or any(_ends_a_name(label) for label in named[1:])
+        "www" in _latin(named[0])
+        or any(_ends_a_name(label, hyphen=hyphen) for label in named[1:])
     )
 
 
-def _ends_a_name(label: str) -> bool:
+def _ends_a_name(label: str, *, hyphen: bool = True) -> bool:
     """Whether ``label`` is a top-level domain, or starts with one before a hyphen.
 
-    ``com-login`` does; so does an IDN's A-label, whole (``xn--p1ai``): no
-    other top-level domain holds a hyphen.
+    ``com-login`` does, with ``hyphen``; so does an IDN's A-label, whole
+    (``xn--p1ai``): no other top-level domain holds a hyphen.
     """
-    head = label.partition("-")[0]
+    head = label.partition("-")[0] if hyphen else label
     return _is_top_level(head) or ("--" in label and _is_top_level(label))
 
 
@@ -612,15 +671,17 @@ def _calls(text: str, *, numbers: bool = True) -> bool:
     When unsure, it does. Not a date; nor an amount or a code, but where
     the number holds a plus sign or a bracket, or the text a word that
     asks for a call (``DIALING``): see ``_amount`` and ``_code``. Without
-    ``numbers``, no number but such a one.
+    ``numbers``, no number but such a one, and a bracket marks none but
+    after a plus sign (since 2.11): ``(02) 2345 6789`` is a licence's.
     """
     dialing = _dialing(text)
     text = DATE.sub(_date_or_digits, text)
+    marks = "+()" if numbers else "+"
     for found in DIGITS.finditer(text):
         number = found[0]
         if sum(each.isdigit() for each in number) < CALLABLE_DIGITS:
             continue
-        if dialing or any(each in number for each in "+()"):
+        if dialing or any(each in number for each in marks):
             return True
         if numbers and not (
             _amount(number, text, found.start(), found.end())

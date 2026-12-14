@@ -1,6 +1,6 @@
 # 0180. Refuse links a person typed for a screen, and a reason past a line
 
-- Status: Accepted; amended 2026-11-18 and 2026-11-23 (at the end)
+- Status: Accepted; amended 2026-11-18, 2026-11-23 and 2026-12-14 (at the end)
 - Date: 2026-11-17
 - Amends: [0173](0173-show-an-act-whole-or-refuse-it.md)
 
@@ -391,3 +391,66 @@ stop or `dot` (`a dot in the name`, `on the dot at nine`, `vs. net`), and
     <https://android.googlesource.com/platform/frameworks/base/+/master/core/java/android/util/Patterns.java>
 12. RFC 1035, *Domain names: implementation and specification*, 2.3.4
     (labels of 63 octets or less): <https://www.rfc-editor.org/rfc/rfc1035#section-2.3.4>
+
+## Amendment (2026-12-14): brackets, a heavy plus, an address's end, a spaced name's end, a cut read spaced
+
+The project that runs an identity service read 2.10 (user report A17,
+re-read on 2.10.0) and found five readings that go against what a
+reader sees:
+
+- **A round bracket without a plus sign.** `numbers=False` read a
+  bracket as the mark of a number to call: a landline's area code
+  (`(02) 2345 6789`), a reference that brackets its year (`No. (2026)
+  0045678`), and an amount (`Amount (1234567)`) were refused, where a
+  bare local number passed.
+- **A heavy plus sign** (`➕`, U+2795), which NFKC leaves as it is and a
+  phone's keyboard offers among its emoji, was read as no plus.
+- **An address before a middle dot** (`10.0.0.1·5`): the middle dot was
+  read as a dot, which made five numbers and no address, where a phone's
+  linker stops at the middle dot and links `10.0.0.1`.
+- **A name a spaced dot joins, before a hyphen.** Since 2.10 a top-level
+  domain ends a name before a hyphen; joined by a spaced dot, `page 2 .
+  co-signer` read `2.co-signer`, a link, though no linker joins across
+  spaces, and a note numbering its items so is common.
+- **A cut read without the spaced readings.** On purpose (`approved.
+  com…` is prose), but a typed note cut at `… evil. com…` passed, which a
+  reader takes for `evil.com`; the project read such cuts itself.
+
+### Decision
+
+- **With `numbers=False`, a bracket marks a call only after a plus
+  sign** (`+20 (2) 2345 6789`); a word that asks for a call still makes
+  any number one. With `numbers` (the default) brackets mark a call as
+  before.
+- **`PLUSES`**: the heavy plus sign, the modifier letter plus, the runic
+  cross and the Greek crosses that look like a plus are read as one,
+  after NFKC (which folds the small, superscript, subscript and
+  full-width ones), everywhere `holds_link` reads a plus.
+- **An address ends at a middle dot**: addresses, schemes and at signs
+  are also read in a reading where each of `DOTS` but the ideographic
+  full stop (UTS #46's label separator) is a space (`ENDS`). Names are
+  read as before: `evil.com·xy` holds `evil.com`.
+- **A name joined by a spaced dot ends at its top-level domain only
+  whole**: names are read twice, as written (a top-level domain ends one
+  before a hyphen, as since 2.10) and with the spaced readings, where a
+  label counts only whole. Every name written whole is read as before;
+  `2 . co-signer` and `evil . com-login` hold none.
+- **`shows_link(text, length, *, numbers=True, spaced_cut=False)`**:
+  `spaced_cut=True` reads the cut with the spaced readings too, for a
+  project that takes the cost of prose a line cuts so (`Ltd. com…`,
+  reworded).
+
+### Consequences
+
+- **Behaviour changes**: with `numbers=False`, text with digits in round
+  brackets and no plus sign, nor a word that asks for a call, now passes;
+  an address before a middle dot, and a number after a heavy plus sign,
+  are refused where 2.10 passed them; a note whose spaced dot comes
+  before a word that starts with a top-level domain and a hyphen passes.
+  Every other reading is unchanged: names, addresses and schemes are
+  read in more readings, never fewer, but the spaced reading's hyphen.
+- **Speed**: names are read in two readings where one was, and a text
+  with a middle dot is read once more for addresses: still linear in its
+  length, under `READ_AT_MOST`.
+- **New names**: `spaced_cut` on `shows_link`; `ENDS` and `PLUSES`.
+

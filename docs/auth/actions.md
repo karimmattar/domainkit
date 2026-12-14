@@ -380,12 +380,24 @@ AUTH = {"ADMIN_ACTION": True, "AUTHORIZATIONS": {"TYPED_LINKS": "refused"}}
   Reading the cut with them makes prose a name: `approved. commercial`
   cut to `approved. com…`. A project hides or refuses a stored name, a
   title, or a note that `shows_link` says a screen would show as a link.
+  *New in 2.11*: `spaced_cut=True` reads the cut with the spaced readings
+  too, so that a note cut at `… evil. com…`, which a reader takes for
+  `evil.com`, shows one; prose a line cuts so (`Ltd. com…`) shows one as
+  well, and is reworded.
 - **`numbers=False`** (since 2.10), on `holds_link` and `shows_link`, for
   a field whose digits are a licence's or a file's number
   (`No. 123 456 789`, `2026/0045`): seven digits or more are a number to
-  call only as an amount or a code is, with a plus sign, a bracket, or
-  beside a word that asks for a call. Links and addresses are read as
-  ever.
+  call only with a plus sign, or beside a word that asks for a call.
+  *New in 2.11*: a round bracket marks a call there only after a plus
+  sign (`+20 (2) 2345 6789`): a landline's area code, a year or an amount
+  in brackets (`(02) 2345 6789`, `No. (2026) 0045678`) is no number to
+  call. Links and addresses are read as ever.
+- *New in 2.11*: a heavy plus sign (`➕`), which NFKC leaves as it is,
+  reads as a plus, as the full-width one does; an address ends at a
+  middle dot, as a phone's linker ends it (`10.0.0.1·5` holds
+  `10.0.0.1`); and a name a spaced dot joins ends at its top-level domain
+  only whole: `Missing page 2 . co-signer` holds none, `evil . com` and
+  `2.co-signer` hold one (ADR 0180's amendment of 2026-12-14).
 - **`on_typed_text`** runs a project's own check on each typed text, as
   typed, whatever the setting: raise to refuse the act. One text may be
   checked more than once (at a twin's two screens, then at the act), so a
