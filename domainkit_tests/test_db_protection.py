@@ -9,6 +9,7 @@ audit trail's did not (A28-ARCH-07). The ledger is never kept per tenant
 tenant's audit trail is checked in ``test_audit_tenants.py``.
 """
 
+from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -17,25 +18,33 @@ import pytest
 from sqlalchemy import Column, Integer, MetaData, Table
 from sqlalchemy.sql.elements import quoted_name
 
+from domainkit import setup
+from domainkit.apps import registry
+from domainkit.apps.hooks import on_startup
+from domainkit.checks import CheckFailed
 from domainkit.conf import override_settings
 from domainkit.contrib.accounting import protection as ledger
 from domainkit.contrib.accounting.tables import entries, postings
 from domainkit.contrib.audit import protection as trail
 from domainkit.contrib.audit.tables import audit_log
-from domainkit.db import connections
+from domainkit.db import connections, protection
+from domainkit.db.hooks import on_migrated
 from domainkit.db.protection import (
     MAX_TABLE_NAME,
     ROW_TRIGGER,
     TRUNCATE_TRIGGER,
     append_only_body,
+    append_only_problems,
     append_only_statements,
+    keep_append_only,
     migrate_command,
     missing_append_only,
     protect_append_only,
     trigger_names,
     unprotected,
 )
-from domainkit_tests.conftest import MakeDatabase
+from domainkit.exceptions import ImproperlyConfigured
+from domainkit_tests.conftest import ALPHA, MakeDatabase, start_domain
 from domainkit_tests.test_accounting import books  # noqa: F401 - the fixture.
 
 ENTRIES = "domainkit_accounting_entries_append_only"
@@ -348,3 +357,101 @@ def test_audits_protect_takes_a_projects_tables_as_2_8_did() -> None:
     assert trail.statements(audit_log) == append_only_statements(audit_log)
     with pytest.raises(ValueError, match="45 characters"):
         append_only_statements(long)
+
+
+PRICES = Table("price_history", MetaData(), Column("id", Integer, primary_key=True))
+"""A project's own append-only table."""
+
+
+@pytest.fixture
+def alpha() -> Iterator[None]:
+    """A loaded domain to keep a table for, its hooks dropped after."""
+    registry.clear()
+    with override_settings(INSTALLED_DOMAINS=[ALPHA]):
+        setup()
+        yield
+    registry.clear()
+
+
+@pytest.mark.anyio
+@pytest.mark.usefixtures("alpha")
+async def test_a_projects_table_is_protected_after_migrate_and_checked_at_start(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """``keep_append_only``: an ``on_migrated`` hook, and a check at startup (M1).
+
+    A project's append-only table got its triggers from
+    ``protect_append_only`` on ``on_migrated``, but no check at startup:
+    audit and accounting each wrote their own. Since 2.11 one call does
+    both, with the domain's label in the checks' ids.
+    """
+    made: list[tuple[str, list[str]]] = []
+    lacking = {"default": ["price_history_append_only"]}
+
+    async def protect(connection: object, tables: Any) -> list[str]:  # noqa: ANN401
+        made.append((str(connection), [table.name for table in tables]))
+        return []
+
+    async def missing(database: str, tables: Any) -> dict[str, list[str]]:  # noqa: ANN401
+        return lacking
+
+    monkeypatch.setattr(protection, "protect_append_only", protect)
+    monkeypatch.setattr(protection, "unprotected", missing)
+    before = len(on_startup.of("alpha"))
+    keep_append_only([PRICES], domain="alpha")
+    keep_append_only([PRICES], domain="alpha", database="other", required=False)
+    required, warned = on_startup.of("alpha")[before:]
+    owner: Any = "owner"
+    for hook in on_migrated.of("alpha"):
+        await hook.call(owner, "default")
+
+    assert made == [("owner", ["price_history"])]
+    await start_domain("alpha")  # Not deployed: nothing is asked.
+    with override_settings(ENVIRONMENT="production", ALLOWED_HOSTS=["a.example"]):
+        with pytest.raises(CheckFailed) as refused:
+            await required.call()
+        await warned.call()
+    assert [getattr(each, "id", None) for each in refused.value.messages] == [
+        "alpha.E001"
+    ]
+    assert "price_history in 'default' can be changed" in str(refused.value)
+    assert "manage.py migrate" in str(refused.value)
+    assert "alpha.W001" in caplog.text
+    lacking = {}
+    with override_settings(ENVIRONMENT="production", ALLOWED_HOSTS=["a.example"]):
+        await required.call()
+
+
+@pytest.mark.anyio
+async def test_a_database_that_does_not_answer_is_its_own_problem(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``<label>.E002``, naming the database and the error's kind."""
+
+    async def down(database: str, tables: Any) -> dict[str, list[str]]:  # noqa: ANN401
+        raise OSError("refused")
+
+    monkeypatch.setattr(protection, "unprotected", down)
+
+    (problem,) = await append_only_problems("prices", "default", [PRICES])
+
+    assert problem.id == "prices.E002"
+    assert str(problem) == (
+        "Could not check the append-only tables' triggers in 'default' (OSError)."
+    )
+
+
+@pytest.mark.usefixtures("alpha")
+def test_keeping_no_table_or_one_named_otherwise_is_refused() -> None:
+    """Refused where it is kept, on every database, before anything is registered."""
+    odd = Table("Prices", MetaData(), Column("id", Integer, primary_key=True))
+
+    before = on_startup.of("alpha")
+
+    with pytest.raises(ValueError, match="at least one table"):
+        keep_append_only([], domain="alpha")
+    with pytest.raises(ValueError, match="Prices"):
+        keep_append_only([odd], domain="alpha")
+    assert on_startup.of("alpha") == before
+    with pytest.raises(ImproperlyConfigured, match=r"DomainConfig\.ready\(\)"):
+        keep_append_only([PRICES])

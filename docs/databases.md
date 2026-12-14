@@ -1795,6 +1795,22 @@ from the name as it is.
 | `missing_append_only(connection, tables)` | The triggers that schema lacks, has disabled, or changed: a trigger counts only as made, enabled, with no `WHEN`, columns, or arguments, running its function with the same body. |
 | `unprotected(database, tables)` | The same for a database, by place: its own schema, and each tenant's schema that holds the first table (`TENANCY.SCHEMA_DATABASES`). |
 | `migrate_command(place)` | The command that makes a place's triggers: `migrate`, or `migrate --tenant <tenant>`. |
+| `keep_append_only(tables, *, database="default", required=True)` | *New in 2.11*: from a domain's `ready()`, both at once: the triggers made after each `migrate` of `database`, and a check at startup in staging and production, as the trail's and the ledger's: `<label>.E001` for a place that lacks them, `<label>.E002` for a database that did not answer; refused to start, or warned (`W001`, `W002`) with `required=False`. |
+| `append_only_problems(label, database, tables)` | *New in 2.11*: what `unprotected` finds, as those checks. |
+
+A domain keeps its own tables in one call:
+
+```python
+from domainkit.apps import DomainConfig
+from domainkit.db.protection import keep_append_only
+
+
+class PricesConfig(DomainConfig):
+    label = "prices"
+
+    def ready(self) -> None:
+        keep_append_only([price_history])
+```
 
 ## Digests
 

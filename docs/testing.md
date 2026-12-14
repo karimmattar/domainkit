@@ -446,6 +446,15 @@ Async tests run on AnyIO's pytest plugin, which comes with FastAPI, on its
 default asyncio backend: mark them with `pytest.mark.anyio`. The sync
 fixtures (`db`, `client`) work in them too.
 
+Each async test runs on an event loop of its own, and the database
+engines of a loop are its own. *New in 2.11*: once a test marked `anyio`
+and its fixtures are done, the plugin disposes its loop's engines
+(`connections.close_all()`, from a fixture every such test requests
+first, so torn down last). In 2.10 only `async_client`'s shutdown closed
+them: a test that opened units of work without it left its pool's
+connections open on the server, which on PostgreSQL added up past
+`max_connections`.
+
 ### What a client can do
 
 Each client has these methods besides HTTP's. Enter a client before you

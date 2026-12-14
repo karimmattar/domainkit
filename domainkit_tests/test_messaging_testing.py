@@ -10,7 +10,7 @@ import pytest
 
 from domainkit import clock
 from domainkit.conf import override_settings
-from domainkit.contrib.messaging import chain, enqueue, task
+from domainkit.contrib.messaging import RunLater, chain, enqueue, task
 from domainkit.contrib.messaging import outbox as outbox_module
 from domainkit.contrib.messaging import testing as kit
 from domainkit.contrib.messaging.tables import DEAD, DONE, messages
@@ -492,3 +492,46 @@ async def test_a_chains_next_step_is_seen_in_its_outbox(
     assert {(row["status"], row["locked_until"]) for row in rows.values()} == {
         (DONE, None)
     }
+
+
+CAP: list[str] = []
+"""What the capped task waits for: it runs once ``"freed"`` is here."""
+
+
+@task(name="tests.testing.capped")
+async def capped() -> None:
+    """Wait for a cap to free, as a daily cap's chunk does."""
+    if "freed" not in CAP:
+        raise RunLater(3600, "the cap is full")
+    ran.append("capped")
+
+
+@task(name="tests.testing.frees")
+async def frees() -> None:
+    """Free the cap."""
+    CAP.append("freed")
+
+
+@pytest.mark.usefixtures("tables")
+async def test_drain_stops_when_only_work_waiting_for_its_time_is_left() -> None:
+    """A task that asks to run later is left waiting, not run to ``max_rounds``.
+
+    With ``delayed``, every round made it due again, and the drain failed
+    with ``QueuedWorkFailed`` (user report M1). Since 2.11 a round whose
+    runs all wait is the last; work that runs beside them makes them due
+    again, for what it may free.
+    """
+    CAP.clear()
+    await enqueue(capped)
+
+    drained = await kit.drain(delayed=True, max_rounds=5)
+
+    assert (drained.ran, drained.waiting, drained.failures) == (1, 1, [])
+    (row,) = await outbox()
+    assert (row["status"], row["attempts"]) == ("pending", 0)
+    await enqueue(frees, delay=timedelta(minutes=1))
+    drained = await kit.drain(delayed=True, max_rounds=5)
+    assert drained.waiting == 0
+    assert drained.ran in {2, 3}  # In one round, or after the one that frees it.
+    assert ran[-1:] == ["capped"]
+    CAP.clear()

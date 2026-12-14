@@ -30,6 +30,17 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   id ([recipes/sms-backend.md](docs/recipes/sms-backend.md)) (user report
   N3).
 
+- `keep_append_only(tables, *, database, required)`
+  (`domainkit.db.protection`): from a domain's `ready()`, a project's
+  append-only tables get their triggers after each `migrate`, and a check
+  at startup in staging and production, as the audit trail's and the
+  ledger's: `<label>.E001` for a place that lacks them, `<label>.E002` for
+  a database that did not answer; `append_only_problems` gives them as
+  checks ([Append-only tables](docs/databases.md#append-only-tables))
+  (user report M1).
+- `Drained.waiting` (`domainkit.contrib.messaging.testing`): the messages
+  a `drain(delayed=True)` left waiting for their time (user report M1).
+
 ### Changed
 
 - `holds_link(text, numbers=False)` and `shows_link`'s read a round
@@ -42,6 +53,18 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ### Fixed
 
+- `drain(delayed=True)`, and `outbox.run_queued(delayed=True)`, end after
+  a round whose every run asked to run later (`RunLater`) or was held back
+  by its rate, leaving them waiting (`Drained.waiting`): 2.10 made them
+  due round after round, under a frozen clock that never frees them,
+  until `QueuedWorkFailed`. Work that runs beside them makes them due
+  again ([Testing](docs/contrib/messaging.md#testing)) (user report M1).
+- The test plugin disposes an async test's database engines on its loop
+  once the test and its fixtures are done: each async test runs on a loop
+  of its own, and one that opened units of work without `async_client`
+  left its pool's connections open on the server, past PostgreSQL's
+  `max_connections` over a run ([Testing](docs/testing.md)) (user report
+  M1).
 - `holds_link` reads a name a spaced dot joins as ending at its top-level
   domain only whole: `Missing page 2 . co-signer`, `item 3 . co-owner`
   and `Part 2 . in-house review` hold no link, as in 2.9, where 2.10 read

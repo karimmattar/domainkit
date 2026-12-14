@@ -133,7 +133,9 @@ Keep tables append-only in the database itself (PostgreSQL).
 - `ROW_TRIGGER`: `pg_trigger.tgtype` of `BEFORE UPDATE OR DELETE ... FOR EACH ROW`.
 - `TRUNCATE_TRIGGER`: `pg_trigger.tgtype` of `BEFORE TRUNCATE ... FOR EACH STATEMENT`.
 - `append_only_body`: The body of the triggers' function for `table`: refuse, whatever the change.
+- `append_only_problems`: What `unprotected` finds, as checks: `<label>.E001`, `E002` (since 2.11).
 - `append_only_statements`: The statements that protect `table`, and those that undo them.
+- `keep_append_only`: Keep `tables` append-only: made after `migrate`, checked at startup.
 - `migrate_command`: The command that makes the triggers of a place `unprotected` names.
 - `missing_append_only`: The triggers of `tables` the connection's schema lacks, disabled, or changed.
 - `protect_append_only`: Make the triggers of each of `tables` there is, afresh; the tables protected.
