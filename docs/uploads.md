@@ -1077,6 +1077,69 @@ django-cleanup, this removes a file once the change commits; unlike it,
 it checks the other rows first, as Active Storage's attachments keep a
 blob that another record holds.
 
+## Sealed files
+
+*New in 2.11.* A file that holds a person's data, a contract with their
+national ID or a payslip, outlives their erasure wherever it is stored in
+clear: in the bucket, its versions, and its backups. `SealedStorage` seals
+each file as it is saved, under the person's own key, the key
+[crypto-shredding](contrib/keys.md#erasing-a-person-crypto-shredding)
+destroys. Once `shred_subject` (or `manage.py privacy erase`) has run,
+no copy of the file opens again. It needs `domainkit.contrib.keys`.
+
+```python
+from domainkit.http.uploads import serve
+from domainkit.storage.sealed import SealedStorage
+
+storage = SealedStorage("contracts", subject=f"person:{person.id}")
+name = await storage.save(pdf, directory="signed", extension=".pdf")
+...
+return await serve(
+    SealedStorage("contracts"), contract.file_name, content_type="application/pdf"
+)
+```
+
+- `SealedStorage(storage, subject=...)` keeps its files in `storage` (an
+  alias or a `Storage`), sealed, under the names it gives them. It saves
+  for `subject` and opens any file it sealed, under the key that sealed
+  it: a `SealedStorage` without a subject serves, opens, and deletes, and
+  saves nothing.
+- The file is sealed in segments of 64 KiB, each authenticated on its own
+  (AES-256-GCM): it streams in and out a segment at a time, never whole
+  in memory, so `serve` answers it as it opens it, with its own length.
+  A segment changed, dropped or moved, a file cut short, or one renamed
+  or copied under another name, does not open: `DecryptionFailed`. A
+  file grows by 52 bytes, and 16 a segment.
+- A file whose subject was erased raises `FileShredded`, a `FileMissing`:
+  `serve` answers 404, as for a file deleted, and tells nothing of the
+  erasure. The sealed bytes stay until they are deleted.
+- The subject's key is read, and their first one made, in a transaction
+  of its own on `database` (`"default"`). Pass `connection=`, an
+  `AsyncConnection` in a transaction, to read it in the writer's own, as
+  an encrypted field's: a key made there goes if the transaction rolls
+  back. In a [tenant](tenancy.md)'s schema, pass the tenant's connection.
+- `url(name)` is `None`: a file a client would fetch itself is sealed.
+
+An upload is sealed as it is received, through the virus scan, when the
+route decides its storage per request from the aggregate it reached:
+
+```python
+router.upload_route(
+    AttachPayslip,
+    service=attach_payslip,
+    field="payslip",
+    types=[PDF],
+    max_size=5 * 1024 * 1024,
+    storage=lambda request, person: SealedStorage(
+        "employment", subject=f"person:{person.id}"
+    ),
+)
+```
+
+A value that is not a file, sealed for a person from async code, takes
+the key ring's `aseal` and `aopen`
+([From Python](contrib/keys.md#from-python)).
+
 ## Thumbnails
 
 `thumbnail` in `domainkit.storage.images` stores a scaled copy of a stored

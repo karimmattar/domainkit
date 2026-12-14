@@ -414,6 +414,14 @@ What object stores share: ranged reads, parts, presigned URLs.
 - `S3Storage`: Files in one bucket of S3, or of a store that speaks its API.
 - `WriteOnceIgnored`: The S3 store ignores `If-None-Match: *`: presigned uploads are refused.
 
+## `domainkit.storage.sealed`
+
+A storage that seals what it keeps under a person's key (crypto-shredding).
+
+- `SEGMENT`: Bytes of the file sealed in each segment; the last holds what is left.
+- `FileShredded`: The file's subject was erased: its key is gone, and it never opens again.
+- `SealedStorage`: `storage`'s files, sealed under `subject`'s key as they are saved.
+
 ## `domainkit.storage.scanning`
 
 Virus scanning of uploads, as they are stored.

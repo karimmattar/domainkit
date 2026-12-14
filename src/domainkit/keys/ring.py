@@ -32,7 +32,7 @@ import threading
 import uuid
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Final, Protocol
+from typing import TYPE_CHECKING, Final, Protocol
 from weakref import WeakKeyDictionary
 
 from sqlalchemy import Connection
@@ -50,6 +50,9 @@ from domainkit.keys import (
     _unb64,
 )
 from domainkit.signing import hkdf
+
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncConnection
 
 __all__ = [
     "Keyring",
@@ -314,6 +317,59 @@ class Keyring:
                 "column, or changed."
             )
         return opened
+
+    async def aseal(
+        self,
+        plaintext: bytes,
+        context: bytes,
+        *,
+        connection: "AsyncConnection | None" = None,
+        subject: str | None = None,
+    ) -> str:
+        """``seal`` from async code: a subject's key on ``connection`` (since 2.11).
+
+        The key is read, or made, on the async connection's transaction,
+        in SQLAlchemy's greenlet (``run_sync``), where the data keys load
+        if they have not: the event loop never waits on a call that blocks.
+        A value sealed under the current data key needs no connection.
+
+        Raises:
+            ImproperlyConfigured: A subject without a store or a connection.
+        """
+        if subject is None:
+            await self.load()
+            return self.seal(plaintext, context)
+        if connection is None:
+            raise ImproperlyConfigured(
+                "A value sealed for a subject is sealed and opened on a connection."
+            )
+        return await connection.run_sync(
+            lambda sync: self.seal(plaintext, context, connection=sync, subject=subject)
+        )
+
+    async def aopen(
+        self,
+        text: str,
+        context: bytes,
+        *,
+        connection: "AsyncConnection | None" = None,
+    ) -> bytes | None:
+        """``open`` from async code: a subject's key on ``connection`` (since 2.11).
+
+        None once the subject's key is destroyed.
+
+        Raises:
+            DecryptionFailed: As ``open``.
+            ImproperlyConfigured: A value sealed for a subject, without a
+                connection.
+        """
+        found = sealed_key(text)
+        if found is None or found[0] == DATA or connection is None:
+            await self.load()
+            return self.open(text, context)
+        return await connection.run_sync(
+            lambda sync: self.open(text, context, connection=sync)
+        )
 
     def _every(self, key_id: str) -> tuple[bytes, ...]:
         """The data key ``key_id``, then its alternates."""

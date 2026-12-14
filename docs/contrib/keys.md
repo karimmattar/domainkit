@@ -440,6 +440,10 @@ What remains:
 - **Evidence**: its keys hold an HMAC of the subject under
   `EVIDENCE.SUBJECT_KEY`, not the person's key. Keep personal data out of
   evidence ([evidence](evidence.md)).
+- **Files**: a file stored in clear stays in the bucket, its versions,
+  and its backups. *New in 2.11:* keep a person's files in a
+  `SealedStorage`, sealed under their key, so none opens again
+  ([sealed files](../uploads.md#sealed-files)).
 
 A transaction that read a person's key before the erasure may still
 write with it. What it writes reads as `None` afterwards.
@@ -503,6 +507,29 @@ then by wrapping key). Its `on_retired` counts what is still under a
 retired key, and `unreadable` the values that no key opens. A
 `Reencrypted` counts the `values`, `indexes`, and `subject_keys` it
 moved, and the values that `failed` to open.
+
+*New in 2.11.* To seal a value of your own for a person from async code,
+await the ring's `aseal` and `aopen` with the writer's `AsyncConnection`:
+the person's key is read, or made, in its transaction, inside
+SQLAlchemy's greenlet, where the data keys load if they have not.
+`aopen` gives `None` once the person was erased.
+
+```python
+from domainkit.keys.ring import keyring
+
+ring = keyring()
+connection = await uow.session.connection()
+sealed = await ring.aseal(
+    number.encode(),
+    b"contracts.national_id",
+    connection=connection,
+    subject=f"person:{person.id}",
+)
+opened = await ring.aopen(sealed, b"contracts.national_id", connection=connection)
+```
+
+The context (`b"contracts.national_id"`) is authenticated with the
+value: one sealed for another context does not open.
 
 `TableSubjectKeyStore` reads and adds subjects' keys in the connection's
 own transaction. Two writers that make a subject's first key at once both

@@ -112,6 +112,19 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   longer moves the words around it
   ([Arabic and other scripts](docs/documents.md#arabic-and-other-scripts))
   (user report U7).
+- `SealedStorage(storage, subject=...)` (`domainkit.storage.sealed`)
+  seals each file it saves under the subject's key, in segments of 64 KiB
+  each authenticated (AES-256-GCM), and opens it as it is read: it
+  streams both ways, `serve` answers it opened, and an `upload_route`
+  whose storage is decided per request stores the upload sealed as it is
+  scanned. Once the subject is erased, no copy of the file opens
+  (`FileShredded`, a 404). A file holding a person's data was sealed by
+  the project, whole in memory, or outlived the erasure in the bucket
+  and its backups ([Sealed files](docs/uploads.md#sealed-files)) (user
+  report U7).
+- `Keyring.aseal` and `Keyring.aopen` seal and open a value for a subject
+  from async code, on an `AsyncConnection`'s transaction
+  ([From Python](docs/contrib/keys.md#from-python)) (user report U7).
 
 ### Changed
 
