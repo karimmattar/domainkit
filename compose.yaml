@@ -85,7 +85,7 @@ services:
       retries: 30
 
   immudb:
-    image: codenotary/immudb:1.11.2@sha256:f2efcf6a3de73b31691e0afb8dfec972642aaf0699b93387d1ec6074aedb2953
+    image: codenotary/immudb:1.12.1@sha256:fadc7ceaf65bbc2eb9455a369f33ae371192bf1a4c84304ccfdbada97c5c1a80
     command:
       - --certificate=/certs/server.crt
       - --pkey=/certs/server.key
