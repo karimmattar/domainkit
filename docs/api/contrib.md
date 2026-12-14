@@ -631,6 +631,7 @@ Privacy requests and retention across installed domains (GDPR's rights).
 - `PersonalModel`: An aggregate of an installed domain with fields marked `Personal`.
 - `Policy`: A domain's `Retention`, resolved to a table and its dating column.
 - `Purged`: What `purge` did to one table on one database.
+- `Retained`: What of a person a domain keeps, while the rest of their data is erased.
 - `Retention`: How long rows of one table, or one aggregate's personal data, are kept.
 - `check_reason`: Return `reason` if it can go into the audit trail: one line, 1 to 255.
 - `check_subject`: Return `subject` if it can name someone, written as its id prints.

@@ -285,6 +285,13 @@ audit trail, such as `auth.user_permission_granted`. The username in
 a pseudonym of the user's id, which `audit forget <user id>` makes
 unlinkable (see [contrib.md](../contrib.md)).
 
+`UserDeleted` also carries the identifiers the user had proved (*new in
+2.11*): `email`, where `email_verified`, and `mobile_number`, where
+`mobile_number_verified`; `None` otherwise. A domain that keeps copies
+under the person's address or number, tied to no account (a contract
+addressed to them), finds them by these once the user is gone. They are
+personal data too, kept as the username is.
+
 Each event names who caused it in `actor`: the user, staff who changed
 them through the admin API, staff impersonating them
 (`actor.impersonating` is the user's id), an operator's command, or the

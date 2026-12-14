@@ -37,7 +37,7 @@ from .operations import (
     export_subject,
     purge,
 )
-from .retention import Retention
+from .retention import Retained, Retention
 
 __all__ = [
     "ErasureHeld",
@@ -45,6 +45,7 @@ __all__ = [
     "PersonalModel",
     "Policy",
     "Purged",
+    "Retained",
     "Retention",
     "check_reason",
     "check_subject",

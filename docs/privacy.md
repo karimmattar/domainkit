@@ -215,8 +215,23 @@ returns how many aggregates it changed. Erasure runs in this order:
 1. **The holds.** Every domain's `on_retain_subject` hook is asked
    whether the data must be kept for now
    ([What the law keeps](#what-the-law-keeps-holding-an-erasure)). One
-   answer holds the whole erasure, and nothing is erased.
-2. **The aggregates.** Each aggregate that holds data about the subject
+   sentence holds the whole erasure, and nothing is erased; a domain that
+   keeps only part of the person says what (`Retained`), and the rest goes
+   on.
+2. **The copies.** Every installed domain erases the copies it keeps
+   about the subject outside its aggregates, through its
+   `on_erase_subject` hooks: the domains that hold erasures first, then
+   the others. These are the numbers, identities, passkeys, devices, and
+   push tokens of `contrib.phones`, `contrib.identity`, and
+   `contrib.devices`, and the webhook deliveries, kept responses, and dead
+   outbox messages ([the table below](#what-erasure-reaches-and-when)).
+   Each domain that erased something is recorded, with counts only
+   (`privacy.copies_erased`). Since 2.11 every hook runs before the
+   aggregates' fields are erased, so a hook can still read the person's
+   address or number to find the copies it keeps under them (a document
+   addressed to them, tied to no account); 2.10 ran the hooks of the
+   domains that hold no erasure after them, when the address was blank.
+3. **The aggregates.** Each aggregate that holds data about the subject
    is loaded through a [unit of work](learning.md#words), and its marked
    fields are erased:
    - a field that may be `None` becomes `None`;
@@ -237,19 +252,11 @@ returns how many aggregates it changed. Erasure runs in this order:
                  self.born_on = date(self.born_on.year, 1, 1)  # keep the year
      ```
 
-3. **The event.** The unit of work commits with a `PersonalDataErased`
+4. **The event.** The unit of work commits with a `PersonalDataErased`
    event: the model, the aggregate's id, the fields' names (never their
    values), and the reason. So the version is raised (a concurrent change
    fails instead of being lost), the audit trail records it, and your
    handlers can react, for example to remove a search index entry.
-4. **The copies.** Every installed domain erases the copies it keeps
-   about the subject outside its aggregates, through its
-   `on_erase_subject` hooks. These are the numbers, identities, passkeys,
-   devices, and push tokens of `contrib.phones`, `contrib.identity`, and
-   `contrib.devices`, and the webhook deliveries, kept responses, and dead
-   outbox messages ([the table below](#what-erasure-reaches-and-when)).
-   Each domain that erased something is recorded, with counts only
-   (`privacy.copies_erased`).
 5. **The audit keys.** The subject's keys in the audit trail are
    forgotten, so their pseudonyms there can no longer be linked to them
    (`audit forget`), and the erasure itself is recorded, with the reason.
@@ -391,6 +398,32 @@ Error: Nothing was erased. Kept by lending: Has a loan still running: the contra
 - `ErasureHeld.held` maps each domain's label to its sentence.
 - The erasing hooks run only once every check let the erasure go on.
 
+A domain that must keep some of a person's records and may let the rest
+go answers what it keeps instead of a sentence (*new in 2.11*):
+`Retained(reason, aggregates)`. The erasure goes on: every other
+domain's data is erased, and the `Personal` fields of the aggregates it
+names, its own, stay. Its `on_erase_subject` hooks run as ever, and keep
+what it keeps. `privacy.erase` records each domain's sentence under
+`retained`. A sentence from any domain still holds the whole erasure.
+
+```python
+from domainkit.contrib.privacy import Retained
+
+
+async def retain_person(subject: str, reason: str) -> Retained | None:
+    if await contracts.signed_by(subject):
+        return Retained("Signed contracts are kept 15 years.", (Contract,))
+    return None
+```
+
+- `reason` is 1 to 255 printable characters, as a sentence is; a
+  `ValueError` otherwise.
+- An aggregate that is another domain's, or holds no `Personal` field,
+  raises `ImproperlyConfigured`: a domain keeps only its own.
+- Sealed fields of the aggregates it keeps (`Encrypted(subject=...)`)
+  are still shredded with the subject's keys, unless sealed under a key
+  of their own (a contract's): seal what you keep under such a key.
+
 A check and the erasure are two transactions, so what changed between
 them may hold the erasure after all. So the `on_erase_subject` hooks of
 the domains that hold erasures run first, before anything else is erased.
@@ -458,9 +491,11 @@ clinic.clinic_visits on default: would erase 3 row(s) from before 2025-10-19T12:
 Without `--dry-run`, it says `deleted` and `erased`. With no policy, it
 says `No domain declares a retention.`
 
-- `field` is a `UTCDateTime` or `Date` column. Rows older than `keep` go.
-- A `Retention` names a `table` or an `aggregate`, not both, and `keep`
-  is positive. `erase=True` needs an `aggregate`. Other policies raise
+- `field` is a `UTCDateTime` or `Date` column. Rows older than `keep` go;
+  without `keep`, those whose own end it holds is past
+  ([a span per row](#a-span-per-row-and-a-purge-of-the-domains-own)).
+- A `Retention` names a `table` or an `aggregate`, not both, and `keep`,
+  where given, is positive. `erase=True` needs an `aggregate`. Other policies raise
   `ValueError`.
 - A table's old rows are deleted 500 at a time, each batch in its own
   transaction, so a purge never holds a table for long.
@@ -481,9 +516,42 @@ says `No domain declares a retention.`
 - Each table and database purged is recorded in the audit trail
   (`privacy.purge`, with the rows and the cutoff).
 
+### A span per row, and a purge of the domain's own
+
+*New in 2.11.* A row's span may hang on how it ended: a contract
+completed is kept 15 years, one never signed 180 days. And purging one
+may be more than deleting its row: its key destroyed, a register told,
+its files let go. Without `keep`, `field` holds each row's own end,
+which the domain computes as the row ends, and the row goes once it is
+past. `purge` is the domain's own purge of one row, in place of deleting
+it:
+
+```python
+async def purge_contract(contract_id: UUID) -> None:
+    async with ContractsUnitOfWork() as uow:
+        contract = await uow.contracts.get(ContractId(contract_id))
+        await contract.purge(uow)  # Destroys its key, appends to its register.
+        await uow.commit()
+
+
+class ContractsConfig(DomainConfig):
+    retention = (
+        Retention(aggregate=Contract, field="purge_after", purge=purge_contract),
+    )
+```
+
+- `purge` is given each due row's primary key (a tuple, for a key of
+  several columns), and does what purging it takes, in its own
+  transactions. The keys are read 500 at a time, in order, each batch
+  after the last: a row it leaves is asked again on the next purge, not
+  in this one. The command says `purged` (`would purge`).
+- `purge` and `erase` do not go together (`ValueError`).
+- Without `keep`, a `Date` column's rows go from the day after the date
+  it holds, a `UTCDateTime`'s from the moment after.
+
 In code, `await purge(dry_run=False)` returns a list of `Purged`: each
 has `policy` (`<domain>.<table>`), `database`, `action` (`deleted`,
-`erased`, or `would delete`, `would erase`), `count`, `before`, and
+`erased`, `purged`, or `would delete`, `would erase`, `would purge`), `count`, `before`, and
 `refused` (why the database stopped it, or `None`).
 `retention_policies()` returns every domain's policies, resolved to
 tables, as `Policy` objects.

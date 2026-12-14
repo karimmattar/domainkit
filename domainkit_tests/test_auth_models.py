@@ -573,11 +573,40 @@ def test_deleting_records_who_went() -> None:
     group.delete()
 
     assert facts(user.pull_events()) == [
-        ("UserDeleted", {"user_id": user.id, "username": "alice"})
+        (
+            "UserDeleted",
+            {
+                "user_id": user.id,
+                "username": "alice",
+                "email": None,
+                "mobile_number": None,
+            },
+        )
     ]
     assert facts(group.pull_events()) == [
         ("GroupDeleted", {"group_id": group.id, "name": "crew"})
     ]
+
+
+def test_a_deleted_user_names_the_identifiers_it_proved() -> None:
+    """The address and number proved, for copies kept under them (user report R2).
+
+    An address never proved may be anyone's: it is left out.
+    """
+    proved = new_user(email="ann@example.com", mobile_number="+201001234567")
+    proved.email_verified = proved.mobile_number_verified = True
+    unproved = new_user(username="bob", email="bob@example.com")
+
+    proved.delete()
+    unproved.delete()
+
+    [(_, gone)] = facts(proved.pull_events())
+    [(_, other)] = facts(unproved.pull_events())
+    assert (gone["email"], gone["mobile_number"]) == (
+        "ann@example.com",
+        "+201001234567",
+    )
+    assert (other["email"], other["mobile_number"]) == (None, None)
 
 
 SERVED = (

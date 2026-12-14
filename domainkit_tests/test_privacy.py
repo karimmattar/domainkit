@@ -20,7 +20,12 @@ from sqlalchemy.types import TypeDecorator
 
 from domainkit import setup
 from domainkit.apps import registry
-from domainkit.apps.hooks import on_erase_subject, on_export_subject, on_retain_subject
+from domainkit.apps.hooks import (
+    hooks_kept,
+    on_erase_subject,
+    on_export_subject,
+    on_retain_subject,
+)
 from domainkit.clock import freeze_time
 from domainkit.conf import override_settings
 from domainkit.contrib.audit import record
@@ -30,6 +35,7 @@ from domainkit.contrib.audit.tables import audit_keys, audit_log
 from domainkit.contrib.privacy import (
     ErasureHeld,
     PersonalModel,
+    Retained,
     Retention,
     check_reason,
     check_subject,
@@ -785,20 +791,125 @@ def test_a_check_holds_the_whole_erasure_before_anything_is_erased(clinic: str) 
     assert erased == [str(BOB)]
 
 
+def test_a_domain_may_retain_part_of_a_person_and_let_the_rest_go(
+    clinic: str,
+) -> None:
+    """Visits kept, the rest of Ann erased, and the audit says why (user report R1).
+
+    A domain that must keep some of a person's records (a completed
+    contract) and may let the rest go had no partial hold: a sentence held
+    the whole erasure.
+    """
+    run_async(fill())
+    from domainkit_tests.sample_domains.patients.models import Visit
+
+    async def keep_visits(subject: str, reason: str) -> Retained | None:
+        return Retained("Visits are kept ten years.", (Visit,))
+
+    async def fine(subject: str, reason: str) -> str | None:
+        return None
+
+    on_retain_subject(keep_visits, domain="patients")
+    on_retain_subject(fine, domain="alpha")
+
+    erased = run_async(erase_subject(str(ANN), reason="ticket 8"))
+
+    assert erased == 6  # Of 8: Ann's two visits are kept.
+    visits = run_async(rows_of(tables.visits))
+    assert [(v["notes"], v["symptoms"]) for v in visits] == [
+        ("note 1", "cough 1"),
+        ("note 2", "cough 2"),
+        ("note 3", "cough 3"),
+    ]
+    patients = run_async(rows_of(tables.patients))
+    assert [(p["name"], p["email"]) for p in patients] == [("", None), ("Bob", None)]
+    (done,) = run_async(audited("privacy.erase"))
+    assert done["details"] == {
+        "aggregates": 6,
+        "reason": "ticket 8",
+        "retained": {"patients": "Visits are kept ten years."},
+    }
+
+
+def test_a_domain_retains_only_its_own_aggregates(clinic: str) -> None:
+    """Another domain's aggregate, or one without personal fields, is refused."""
+    from domainkit_tests.sample_domains.patients.models import Room, Visit
+
+    async def others(subject: str, reason: str) -> Retained:
+        return Retained("Kept.", (Visit,))
+
+    async def roomy(subject: str, reason: str) -> Retained:
+        return Retained("Kept.", (Room,))
+
+    for hook, domain, named in (
+        (others, "alpha", "Visit"),
+        (roomy, "patients", "Room"),
+    ):
+        with hooks_kept():
+            on_retain_subject(hook, domain=domain)
+            with pytest.raises(ImproperlyConfigured) as refused:
+                run_async(erase_subject("nobody"))
+        assert str(refused.value) == (
+            f"The on_retain_subject hook of {domain!r} retains {named}, which is "
+            f"no aggregate of {domain!r} with Personal fields: a domain keeps only "
+            "its own."
+        )
+    with pytest.raises(ValueError, match="1 to 255 printable characters"):
+        Retained("")
+    with pytest.raises(ValueError, match="the aggregates' classes"):
+        Retained("Kept.", ("Visit",))  # type: ignore[arg-type]
+
+
+def test_every_hook_erases_before_the_persons_fields_do(clinic: str) -> None:
+    """A hook still reads the address, to find copies under it (user report R2).
+
+    Holding domains' hooks first, then the others, then the fields.
+    """
+    run_async(fill())
+    read: list[tuple[str, object]] = []
+
+    async def email_of_ann() -> object:
+        async with connections.engine().connect() as connection:
+            found = await connection.execute(
+                select(tables.patients.c.email).where(tables.patients.c.id == ANN)
+            )
+            return found.scalar_one()
+
+    async def holding(subject: str, reason: str) -> dict[str, int]:
+        read.append(("alpha", await email_of_ann()))
+        return {}
+
+    async def copies(subject: str, reason: str) -> dict[str, int]:
+        read.append(("patients", await email_of_ann()))
+        return {}
+
+    async def fine(subject: str, reason: str) -> str | None:
+        return None
+
+    on_retain_subject(fine, domain="alpha")
+    on_erase_subject(copies, domain="patients")
+    on_erase_subject(holding, domain="alpha")
+
+    run_async(erase_subject(str(ANN)))
+
+    assert read == [("alpha", "ann@example.com"), ("patients", "ann@example.com")]
+    assert run_async(email_of_ann()) is None
+
+
 def test_a_check_that_answers_other_than_a_sentence_is_named(clinic: str) -> None:
     """A check answers a printable sentence, or None: anything else is refused."""
 
     async def counts(subject: str, reason: str) -> object:
         return {"accounts": 1}
 
-    on_retain_subject(counts, domain="alpha")  # type: ignore[arg-type]
+    on_retain_subject(counts, domain="alpha")
 
     with pytest.raises(ImproperlyConfigured) as refused:
         run_async(erase_subject("nobody"))
 
     assert str(refused.value) == (
         "The on_retain_subject hook of 'alpha' answered {'accounts': 1}: a sentence "
-        "of 1 to 255 printable characters, or None."
+        "of 1 to 255 printable characters, what it retains (Retained), or None."
     )
 
 
@@ -1003,6 +1114,80 @@ def test_retention_of_an_aggregate_deletes_its_old_rows(
         ("patients.patients_appointments", "deleted", 2)
     ]
     assert run_async(rows_of(tables.appointments)) == []
+
+
+def test_a_row_kept_until_its_own_date_is_purged_by_its_domain(
+    clinic: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without ``keep``, the column is each row's end; ``purge`` is the domain's own.
+
+    A contract's span hangs on how it ended, and purging one is more than
+    deleting its row (user report R1). The keys are read a batch at a time,
+    each after the last: a row the purge leaves is not asked again.
+    """
+    monkeypatch.setattr(operations, "BATCH_SIZE", 2)
+    purged: list[uuid.UUID] = []
+
+    async def purge_visit(visit_id: uuid.UUID) -> None:
+        purged.append(visit_id)
+        if visit_id.int == 3:
+            return  # Left, as a purge that cannot yet go on leaves it.
+        async with connections.engine().begin() as connection:
+            await connection.execute(
+                sa_delete(tables.visits).where(tables.visits.c.id == visit_id)
+            )
+
+    from domainkit_tests.sample_domains.patients.models import Visit
+
+    monkeypatch.setattr(
+        PatientsConfig,
+        "retention",
+        (
+            Retention(aggregate=Visit, field="visited_at", purge=purge_visit),
+            Retention(table="patients_daily_counts", field="day"),
+        ),
+    )
+
+    async def fill_ends() -> None:
+        await fill_old()  # Visits that ended 10 to 700 days ago.
+        await insert_rows(tables.visits, visit(6, days=-5))  # Ends in five days.
+        await insert_rows(  # Counts that end today, and the days before.
+            tables.daily_counts, {"day": NOW.date(), "ward": "c", "count": 1}
+        )
+
+    run_async(fill_ends())
+    previewed = run_async(purge(dry_run=True, now=NOW))
+    done = run_async(purge(now=NOW))
+
+    assert [(r.policy, r.action, r.count) for r in previewed] == [
+        ("patients.patients_visits", "would purge", 5),
+        ("patients.patients_daily_counts", "would delete", 8),
+    ]
+    assert [(r.policy, r.action, r.count, r.before) for r in done] == [
+        ("patients.patients_visits", "purged", 5, NOW),
+        ("patients.patients_daily_counts", "deleted", 8, NOW.date()),
+    ]
+    assert [each.int for each in purged] == [1, 2, 3, 4, 5]
+    assert [row["id"].int for row in run_async(rows_of(tables.visits))] == [3, 6]
+    days = {row["day"] for row in run_async(rows_of(tables.daily_counts))}
+    assert days == {NOW.date()}
+    (audited_purge, _) = run_async(audited("privacy.purge"))
+    assert audited_purge["details"]["operation"] == "purged"
+
+
+def test_a_purge_of_its_own_is_a_function_and_erases_nothing() -> None:
+    """``purge`` with ``erase``, or that cannot be called, is refused."""
+
+    async def purge_row(key: object) -> None:
+        """Purge nothing."""
+
+    with pytest.raises(ValueError, match="erases fields or purges rows, not both"):
+        Retention(aggregate=object, field="at", erase=True, purge=purge_row)
+    with pytest.raises(ValueError, match="purge is the domain's own purge of a row"):
+        Retention(table="t", field="at", purge="rows")  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="positive time"):
+        Retention(table="t", field="at", keep=timedelta(0))
+    assert Retention(table="t", field="ends_at").keep is None
 
 
 def test_refusals_stop_one_table_and_are_recorded(

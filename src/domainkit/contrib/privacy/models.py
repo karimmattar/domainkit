@@ -122,8 +122,12 @@ class Policy:
         return f"{self.domain}.{self.table.name}"
 
     def cutoff(self, now: datetime) -> datetime | date:
-        """The moment (or day, for a ``Date`` column) rows before it go."""
-        moment = now - self.retention.keep
+        """The moment (or day, for a ``Date`` column) rows before it go.
+
+        Without ``keep``, ``now``: the column holds each row's own end.
+        """
+        keep = self.retention.keep
+        moment = now if keep is None else now - keep
         return moment if isinstance(self.column.type, UTCDateTime) else moment.date()
 
     def aliases(self) -> tuple[str, ...]:

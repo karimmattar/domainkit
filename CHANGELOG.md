@@ -33,6 +33,23 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   `Action-Authorization` header itself for the id, and knew nothing of
   the device ([The act spends it](docs/auth/actions.md#the-act-spends-it))
   (user report A17).
+- `Retention` without `keep` (`domainkit.contrib.privacy`) reads each
+  row's own end from `field` (a contract's `purge_after`, computed as it
+  ends), and `Retention(..., purge=...)` has the domain's own function
+  purge each due row by its primary key (destroy its key, tell a
+  register, let its files go), in place of deleting it: `purged` in
+  `privacy purge` and `Purged.action`
+  ([A span per row](docs/privacy.md#a-span-per-row-and-a-purge-of-the-domains-own))
+  (user report R1).
+- An `on_retain_subject` hook may answer `Retained(reason, aggregates)`:
+  the domain keeps the `Personal` fields of its aggregates it names, and
+  the rest of the person's erasure goes on; `privacy.erase` records what
+  each domain retained. A sentence held the whole erasure, or none
+  ([What the law keeps](docs/privacy.md#what-the-law-keeps-holding-an-erasure))
+  (user report R1).
+- `UserDeleted` carries the identifiers the user had proved, `email` and
+  `mobile_number` (`None` where not proved), for copies kept under them
+  and tied to no account ([Users](docs/auth/users.md)) (user report R2).
 - `ProviderSmsBackend`, `ProviderOptions`, `shared_client`, `reached` and
   `json_of` (`domainkit.contrib.notifications.sms`) are public: the base
   the built-in SMS adapters share, for a provider of a project's own. Its
@@ -74,6 +91,13 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   ([Locks](docs/databases.md#locks)) (user report M1).
 
 ### Changed
+
+- `erase_subject` runs every domain's `on_erase_subject` hooks before it
+  erases the aggregates' `Personal` fields: those of the domains that
+  hold erasures first, as before, then the others, which 2.10 ran after
+  the fields were blank. A hook can read the person's address or number
+  still, to find the copies it keeps under them
+  ([Erasure](docs/privacy.md#erasure-privacy-erase)) (user report R2).
 
 - `holds_link(text, numbers=False)` and `shows_link`'s read a round
   bracket as the mark of a number to call only after a plus sign
