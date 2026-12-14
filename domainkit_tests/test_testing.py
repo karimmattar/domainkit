@@ -1227,17 +1227,27 @@ def test_an_async_tests_engines_are_disposed_once_it_is_done(
 
         def test_sync():
             connections.close_all.seen.append("sync ran")
-        """
+        """,
+        test_marked="""
+        import pytest
+        from domainkit.db import connections
+
+        pytestmark = pytest.mark.anyio
+
+        def test_sync_marked_by_its_module():
+            connections.close_all.seen.append("marked sync ran")
+        """,
     )
 
     result = pytester.runpytest_inprocess(
         "-p", "domainkit.testing", "-p", "no:randomly", "-p", "no:cov"
     )
 
-    result.assert_outcomes(passed=2)
+    result.assert_outcomes(passed=3)
     assert seen == [
         "test ran",
         "fixture torn down",
         "closed",
         "sync ran",
+        "marked sync ran",
     ]

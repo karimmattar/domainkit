@@ -267,6 +267,12 @@ msgstr ""
 msgid "No file has that name."
 msgstr ""
 
+msgid "The file is not one a SealedStorage sealed."
+msgstr ""
+
+msgid "The sealed file does not open: it was changed, cut short, or moved from another name."
+msgstr ""
+
 msgid "This was changed since you read it; read it again before changing it."
 msgstr ""
 

@@ -77,6 +77,7 @@ Each of these goes through a public reset, which a project's own fixtures
 may call too.
 """
 
+import inspect
 import os
 import sys
 from collections.abc import (
@@ -320,13 +321,14 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     So what it reaches are the databases ``database`` made, never the ones
     the settings name, whichever test runs first. An async test run by
     AnyIO gets ``_engines_closed`` first of all (since 2.11), so that it is
-    torn down last, on the test's loop.
+    torn down last, on the test's loop. A test that is not a coroutine
+    does not, though a module's ``pytestmark`` marks it ``anyio`` too.
     """
     for item in items:
         names = getattr(item, "fixturenames", None)
         if names is None:
             continue
-        if item.get_closest_marker("anyio") is not None and ENGINES_CLOSED not in names:
+        if _run_by_anyio(item) and ENGINES_CLOSED not in names:
             names.insert(0, ENGINES_CLOSED)
         if item.get_closest_marker(ALLOW_DATABASE_MARK) is None:
             continue
@@ -455,6 +457,14 @@ def reports_and_logs_written() -> Iterator[None]:
     yield
     flush_reports()
     flush_logs()
+
+
+def _run_by_anyio(item: pytest.Item) -> bool:
+    """Whether AnyIO runs ``item`` on a loop: a coroutine test marked ``anyio``."""
+    function = getattr(item, "obj", None)
+    return item.get_closest_marker("anyio") is not None and (
+        inspect.iscoroutinefunction(function) or inspect.isasyncgenfunction(function)
+    )
 
 
 @pytest.fixture(name=ENGINES_CLOSED)

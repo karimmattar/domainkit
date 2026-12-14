@@ -26,7 +26,7 @@ another name, does not open. 16 bytes a segment and 52 a file are added.
 import re
 import secrets
 from collections.abc import AsyncIterator, Callable
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Final
 
 from domainkit.encryption import DecryptionFailed
 from domainkit.storage.base import (
@@ -39,6 +39,7 @@ from domainkit.storage.base import (
 )
 
 if TYPE_CHECKING:
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     from sqlalchemy import Connection
     from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -274,12 +275,16 @@ async def _sealed(
     yield _seal_segment(cipher, number, bytes(pending), aad, last=True)
 
 
-def _cipher(key: bytes, header: bytes) -> Any:  # noqa: ANN401 - cryptography's AESGCM.
-    """AES-256-GCM under the file's key: the subject's, through the header's salt."""
-    from domainkit.keys import _aesgcm
+def _cipher(key: bytes, header: bytes) -> "AESGCM":
+    """AES-256-GCM under the file's key: the subject's, through the header's salt.
+
+    The key ring that gave the subject's key needs ``cryptography`` too.
+    """
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
     from domainkit.signing import hkdf
 
-    return _aesgcm()(hkdf(key, info=_INFO + header))
+    return AESGCM(hkdf(key, info=_INFO + header))
 
 
 def _nonce(number: int, *, last: bool) -> bytes:
@@ -294,7 +299,7 @@ def _nonce(number: int, *, last: bool) -> bytes:
 
 
 def _seal_segment(
-    cipher: Any,  # noqa: ANN401 - cryptography's AESGCM.
+    cipher: "AESGCM",
     number: int,
     data: bytes,
     aad: bytes,
@@ -306,7 +311,7 @@ def _seal_segment(
 
 
 def _open_segment(
-    cipher: Any,  # noqa: ANN401 - cryptography's AESGCM.
+    cipher: "AESGCM",
     number: int,
     data: bytes,
     aad: bytes,

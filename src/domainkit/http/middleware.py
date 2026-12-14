@@ -71,6 +71,7 @@ __all__ = [
     "RequestContextMiddleware",
     "SecurityHeadersMiddleware",
     "body_limit",
+    "decide_body_limit",
     "keeps_response",
     "response_unkept",
 ]

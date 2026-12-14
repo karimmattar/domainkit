@@ -44,6 +44,9 @@ BY_STARLETTE: Final = (400, 404, 405)
 """Statuses Starlette's and FastAPI's own errors answer with (``default_code``):
 an unparsable body, an unknown path, a method the path does not take."""
 ROOTS: Final = (DomainError, ServiceBusy, MoneyError, UpstreamError)
+NOT_ANSWERED: Final = frozenset({"NotificationFailed", "NotificationRefused"})
+"""Errors that keep a provider's code for the notification worker's log
+(``unreachable`` since 2.11): no request is answered with one."""
 STATUS_NAME: Final = re.compile(r"HTTP_([0-9]{3})_")
 
 pytestmark = pytest.mark.reads_own_source
@@ -94,6 +97,9 @@ def written(tree: ast.Module) -> Iterator[tuple[str, int | None]]:
 
     for node in ast.walk(tree):
         if isinstance(node, ast.Call):
+            callee = node.func
+            if getattr(callee, "id", getattr(callee, "attr", None)) in NOT_ANSWERED:
+                continue
             for keyword in node.keywords:
                 if keyword.arg == "code" and (found := code(keyword.value)):
                     given = {each.arg: each.value for each in node.keywords}
