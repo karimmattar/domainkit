@@ -426,9 +426,7 @@ def _holds_link(text: str, *, spaced: bool, numbers: bool = True) -> bool:
         readings[_plain(ended, spaced=spaced)] = None
     return bool(
         any(SCHEME.search(each) or ADDRESS.search(each) for each in readings)
-        or any(
-            _is_ipv4(found[1]) for each in readings for found in IPV4.finditer(each)
-        )
+        or any(_is_ipv4(found[1]) for each in readings for found in IPV4.finditer(each))
         or any(_is_domain(labels) for labels in _names(plain))
         or any(_is_domain(labels, hyphen=False) for labels in _names(joined))
         or _calls(seen, numbers=numbers)

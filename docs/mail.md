@@ -644,6 +644,20 @@ class GatewaySmsBackend(SmsBackend):
 Every message carries a `message_id`, the same on every try, to pass on
 to providers that drop duplicates.
 
+*New in 2.11*: an SMS provider's HTTP API is best written on the base the
+built-in adapters share, `ProviderSmsBackend`, with its options a
+`ProviderOptions` (`domainkit.contrib.notifications.sms`). It answers
+`send(message)`, and raises `self.refused(code)` for an answer that
+refuses the message; the base shares one client per `TIMEOUT`
+(`shared_client`) across the backends the worker makes, turns a call that
+fails into `NotificationFailed(code="unreachable")` (`reached`), keeps
+the provider's code, and makes a code of `lasting` a
+`NotificationRefused`. Its options put no value in an error: a missing
+option is named, never the token beside it. Since 2.11 too, startup names
+the options a backend's pydantic model refuses by their names alone,
+whatever the model, never a value given
+([An SMS provider of your own](recipes/sms-backend.md)).
+
 ### Messages and their limits
 
 | Message | Fields and limits |

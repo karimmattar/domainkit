@@ -13,6 +13,8 @@ from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from typing import ClassVar
 
+from pydantic import ValidationError
+
 from domainkit.exceptions import ImproperlyConfigured
 from domainkit.utils.module_loading import backend_class
 
@@ -72,11 +74,33 @@ def load_backend(setting: str, path: str, base: type) -> object:
 
     Raises:
         ImproperlyConfigured: ``path`` cannot be imported, names no
-            subclass of ``base``, or the class refuses its options.
+            subclass of ``base``, or the class refuses its options: since
+            2.11, pydantic's refusal by each option's name and what is
+            wrong, never a value given (a token).
     """
     backend = backend_class(setting, path, base)
     try:
         instance: object = backend()
-    except ValueError as exc:  # A provider's options, refused (pydantic's).
+    except ValidationError as exc:  # A provider's options, refused.
+        raise ImproperlyConfigured(f"{setting}: {_refused(exc)}") from None
+    except ValueError as exc:
         raise ImproperlyConfigured(f"{setting}: {exc}") from exc
     return instance
+
+
+def _refused(error: ValidationError) -> str:
+    """What pydantic refused, by the option's name, never its value (since 2.11).
+
+    Pydantic's own message prints the input beside each error: for a
+    missing option, every option given, a token included. The error
+    is raised from nothing, so that a traceback logged at startup does not
+    print it either.
+    """
+    problems = error.errors(
+        include_url=False, include_context=False, include_input=False
+    )
+    return f"{error.title} refused: " + "; ".join(
+        f"{'.'.join(str(each) for each in problem['loc']) or '(options)'}: "
+        f"{problem['msg']}"
+        for problem in problems
+    )

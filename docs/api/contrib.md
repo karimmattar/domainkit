@@ -689,10 +689,15 @@ What the worker learns of the tokens it sends to.
 Text message providers: Twilio, Vonage, Amazon SNS, Unifonic, Huawei Cloud.
 
 - `HuaweiSmsBackend`: Huawei Cloud's Message & SMS service (`batchSendSms`), WSSE-signed.
+- `ProviderOptions`: What every provider's options share: `TIMEOUT`, in seconds (10).
+- `ProviderSmsBackend`: A provider's HTTP API: `SMS_OPTIONS` read into `options` (public since 2.11).
 - `SnsSmsBackend`: Amazon SNS's Publish, to a phone number, signed with SigV4.
 - `TwilioSmsBackend`: Twilio's Messages API.
 - `UnifonicSmsBackend`: Unifonic's SMS API.
 - `VonageSmsBackend`: Vonage's SMS API (formerly Nexmo).
+- `json_of`: The answer's JSON, or None where it holds none.
+- `reached`: Turn a call that failed, or a token refused, into `NotificationFailed`.
+- `shared_client`: One client per timeout, shared by every backend made: its pool is kept.
 
 ## `domainkit.contrib.notifications.push`
 

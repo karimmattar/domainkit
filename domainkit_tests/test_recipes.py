@@ -23,7 +23,7 @@ PASSED = {
     "read-replica.md": 9,
     "api-keys.md": 5,
     "permission-rules.md": 4,
-    "sms-backend.md": 5,
+    "sms-backend.md": 7,
     "cache-store.md": 4,
     "broker.md": 4,
     "tenancy.md": 7,

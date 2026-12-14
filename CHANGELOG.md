@@ -19,6 +19,17 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   shows one too ([Typed text](docs/auth/actions.md), ADR 0180's amendment
   of 2026-12-14) (user report A17).
 
+- `ProviderSmsBackend`, `ProviderOptions`, `shared_client`, `reached` and
+  `json_of` (`domainkit.contrib.notifications.sms`) are public: the base
+  the built-in SMS adapters share, for a provider of a project's own. Its
+  backends share one client per timeout, so its pool and circuit breaker
+  outlive the backend the worker makes per message; a call that fails is
+  `NotificationFailed(code="unreachable")`; `refused(code)` keeps the
+  provider's code, `NotificationRefused` for one of `lasting`. The recipe
+  "An SMS provider of your own" is written on it, and sends the message's
+  id ([recipes/sms-backend.md](docs/recipes/sms-backend.md)) (user report
+  N3).
+
 ### Changed
 
 - `holds_link(text, numbers=False)` and `shows_link`'s read a round
@@ -39,6 +50,14 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ### Security
 
+- A backend whose options pydantic refuses at startup
+  (`NOTIFICATIONS.SMS_BACKEND`, `PUSH_BACKEND`, `MAIL.BACKEND`) is named
+  in `ImproperlyConfigured` with each option refused and what is wrong,
+  never a value given, raised from nothing: pydantic's own message, which
+  2.10 printed, gives every option given beside a missing one, a token
+  included, and startup logged it. The built-in SMS and push providers'
+  options hide their input in errors too (`hide_input_in_errors`) (user
+  report N3).
 - `holds_link` reads a heavy plus sign (`➕`, U+2795), the modifier letter
   plus, the runic cross and the Greek crosses that look like a plus as a
   plus (`PLUSES`), as it reads the full-width one: `➕20 100 123 4567` holds
