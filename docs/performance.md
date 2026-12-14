@@ -104,12 +104,12 @@ Of the other columns:
 | `template-json` | The template's stack, JSON access log: `GET /hello` | 663 (2,158) | 0/0/0/0 | 810 | 207 |
 | `me` | Template stack, opaque token: `GET /me` | 686 (5,892) | 0/0/0/0 | 839 | 226 |
 | `read` | Template stack, token, `ModelPermissions`, read through a unit of work: `GET /items/{id}` | 1,598 (7,359) | 1/1/1/0 | 839 | 1,484 |
-| `write` | Template stack, token, `ModelPermissions`, write through a unit of work: `POST /items` | 2,057 (7,648) | 1/1/1/0 | 839 | 1,725 |
+| `write` | Template stack, token, `ModelPermissions`, write through a unit of work: `POST /items` | 1,988 (7,648) | 1/1/1/0 | 839 | 1,725 |
 | `resource-list` | Template stack, token, a `ResourceRouter` page of 20 items with a scope and `ModelActions`: `GET /resources/items`, measured before any rung writes | 2,589 | 1/1/1/0 | 839 | 2,167 |
 | `resource-read` | Template stack, token, a `ResourceRouter` read with a scope and `ModelActions`: `GET /resources/items/{id}` | 1,870 | 1/1/1/0 | 839 | 1,890 |
-| `resource-command` | Template stack, token, a `ResourceRouter` command on one item, with a scope: `POST /resources/items/{id}/rename` | 2,658 | 1/1/1/0 | 839 | 2,500 |
+| `resource-command` | Template stack, token, a `ResourceRouter` command on one item, with a scope: `POST /resources/items/{id}/rename` | 2,590 | 1/1/1/0 | 839 | 2,500 |
 | `keyed-write` | The write with an `Idempotency-Key` (`IdempotencyMiddleware` last): `POST /items` | 3,459 (10,977) | 4/3/3/0 | 840 | 3,548 |
-| `money-write` | Template stack, token, a `Money` field written through a unit of work: `POST /wallets` | 2,188 | 1/1/1/0 | 909 | 1,777 |
+| `money-write` | Template stack, token, a `Money` field written through a unit of work: `POST /wallets` | 2,113 | 1/1/1/0 | 909 | 1,777 |
 | `posting` | Template stack, token, `post_entry` of two lines, the credited account's holder under a daily limit (`contrib.limits`): `POST /postings` | 8,149 | 14/1/1/0 | 909 | 7,216 |
 | `encrypted-read` | Template stack, token, a read of a field `Encrypted()` under the data key: `GET /cards/{id}` | 1,644 | 1/1/1/0 | 909 | 1,584 |
 | `step-up` | Template stack, a token that stepped up, a route behind `StepUp(max_age=...)`: `GET /stepped` | 1,541 | 1/1/1/0 | 909 | 1,348 |

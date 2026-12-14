@@ -111,7 +111,7 @@ modules = 839
 memory = 101
 
 [rungs.write]
-calls = 2057
+calls = 1988
 statements = 1
 transactions = 1
 checkouts = 1
@@ -129,7 +129,7 @@ modules = 839
 memory = 101
 
 [rungs.resource-command]
-calls = 2658
+calls = 2590
 statements = 1
 transactions = 1
 checkouts = 1
@@ -147,7 +147,7 @@ modules = 840
 memory = 101
 
 [rungs.money-write]
-calls = 2188
+calls = 2113
 statements = 1
 transactions = 1
 checkouts = 1
