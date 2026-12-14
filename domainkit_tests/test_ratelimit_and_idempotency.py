@@ -1074,6 +1074,30 @@ def test_refusals_and_secrets_after_a_commit_are_settled(
     ] is None
 
 
+def test_a_route_marked_unkept_keeps_the_key_without_the_answer(
+    idempotent: TestClient,
+) -> None:
+    """``response_unkept``: as ``no-store``, without each answer saying so.
+
+    An answer that shows a sealed value opened was kept in plaintext for a
+    day whenever a client sent a key, unless it said ``no-store`` itself
+    (user report D2). The key is kept, the answer is not, and a retry after
+    the commit is a 409: the payment never runs twice.
+    """
+    headers = {"Idempotency-Key": "unkept"}
+
+    first = idempotent.post("/pay-unkept", headers=headers)
+    retry = idempotent.post("/pay-unkept", headers=headers)
+
+    assert (first.status_code, first.content) == (201, b"opened secret")
+    assert (retry.status_code, retry.json()["code"]) == (
+        409,
+        "idempotency_response_unavailable",
+    )
+    assert payments_on() == 1
+    assert [(row["status_code"], row["body"]) for row in stored_keys()] == [(201, None)]
+
+
 def test_without_a_worker_claims_sweep_expired_keys(
     idempotent: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

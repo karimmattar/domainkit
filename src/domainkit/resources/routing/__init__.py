@@ -173,6 +173,8 @@ class ResourceRouter(APIRouter):
         max_export: int = 10_000,
         body_limits: Mapping[str, int] | None = None,
         tenant: PathTenant | None = None,
+        after_rules: Sequence[params.Depends] = (),
+        keep_responses: bool = True,
         **options: Any,  # noqa: ANN401 - APIRouter's options (tags, dependencies).
     ) -> None:
         """Declare the resource and add its list and read routes.
@@ -219,6 +221,21 @@ class ResourceRouter(APIRouter):
         a ``scope``: its collection serves no tenant, so no member's rule
         narrows the list. The ``PathTenant`` reads the id as its type.
 
+        ``dependencies`` (FastAPI's, of the router) run before every route's
+        own, so before its rules: for a caller the rules then refuse too.
+        ``after_rules`` (since 2.11) are FastAPI dependencies that run on
+        every route the resource declares once its rules have passed, before
+        the route's own ``dependencies``: what writes as the resource is
+        read (a request marked opened as its person reads it) runs for a
+        caller the rules let through alone. They run on a twin that asks for
+        an authorization too, whose rules ran: ``asking_authorization``
+        tells it.
+
+        ``keep_responses=False`` (since 2.11) marks every route it declares
+        ``response_unkept``: ``IdempotencyMiddleware`` keeps a keyed write's
+        key without its answer, for a resource whose answers show a sealed
+        value opened.
+
         Raises:
             TypeError: A declaration does not fit the model.
             ValueError: A body limit is out of bounds.
@@ -242,6 +259,10 @@ class ResourceRouter(APIRouter):
             body_limit(size)  # Checks the bound now, not at the first route.
         self.body_limits = dict(body_limits or {})
         """Body limits by kind of route; a kind left out has the global one."""
+        self.after_rules = tuple(after_rules)
+        """FastAPI dependencies of every route it declares, after the rules."""
+        self.keep_responses = keep_responses
+        """Whether a middleware may keep its routes' answers (``response_unkept``)."""
         if writable is not None and not crud:
             raise TypeError("writable= names what crud=True writes; crud is off.")
         if present is not None and present_many is not None:

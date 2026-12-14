@@ -71,6 +71,8 @@ __all__ = [
     "RequestContextMiddleware",
     "SecurityHeadersMiddleware",
     "body_limit",
+    "keeps_response",
+    "response_unkept",
 ]
 
 REQUEST_ID_HEADER: Final = "X-Request-ID"
@@ -880,6 +882,39 @@ def body_limit[F: Callable[..., object]](size: int) -> Callable[[F], F]:
         return endpoint
 
     return mark
+
+
+UNKEPT: Final = "__domainkit_response_unkept__"
+"""The endpoint attribute that marks a route whose answers are never kept."""
+
+
+def response_unkept[F: Callable[..., object]](endpoint: F) -> F:
+    """Mark ``endpoint`` as a route whose answers no middleware keeps (since 2.11).
+
+    ``IdempotencyMiddleware`` keeps a keyed write's answer, to replay it to
+    a retry, for ``TTL_SECONDS``, in plaintext: a route whose answer shows
+    a sealed value opened, or a secret answered once, is marked so, and
+    the key is kept without the answer, as for ``Cache-Control:
+    no-store``. A retry after the commit is then ``409
+    idempotency_response_unavailable``; the write never runs twice::
+
+        @router.post("/links", dependencies=[Depends(Require())])
+        @response_unkept
+        async def make_link(body: LinkIn) -> LinkOut: ...
+
+    ``ResourceRouter(keep_responses=False)`` marks every route it declares.
+    """
+    setattr(endpoint, UNKEPT, True)
+    return endpoint
+
+
+def keeps_response(scope: Scope) -> bool:
+    """Whether the route the request was routed to lets its answer be kept.
+
+    False once the router chose a route marked ``response_unkept`` (since
+    2.11).
+    """
+    return not getattr(scope.get("endpoint"), UNKEPT, False)
 
 
 def route_body_limit(route: object) -> int | None:

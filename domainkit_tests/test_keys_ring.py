@@ -16,7 +16,9 @@ from domainkit.keys.ring import (
     Keyring,
     KeysNotLoaded,
     StoredSubjectKey,
+    digest_matches,
     forget_held,
+    keyed_digest,
     keyring,
     sealed_key,
     use_keyring,
@@ -227,6 +229,40 @@ def test_blind_indexes_are_keyed_per_data_key_and_leave_out_the_row() -> None:
     assert every[0] == current
     assert every[1].startswith("k0:")
     assert every[1].split(":")[1] != current.split(":")[1]
+
+
+@pytest.mark.usefixtures("no_ring")
+def test_a_keyed_digest_is_one_no_candidate_can_be_tried_against() -> None:
+    """``keyed_digest``: an HMAC under the current data key, per purpose.
+
+    An event carried a plain SHA-256 of a short value, which trying every
+    candidate reverses, as no key reaches a domain's model (user report
+    D2). ``digest_matches`` reads every data key's, so a digest made
+    before a rotation still matches; another value or purpose does not.
+    """
+    keys = ring()
+    use_keyring(keys)
+
+    digest = keyed_digest("2026-12-14", "variables.value")
+
+    assert digest.startswith("k1:")
+    assert len(digest.split(":")[1]) == 32
+    assert keyed_digest(b"2026-12-14", "variables.value") == digest
+    assert keyed_digest("2026-12-14", "contracts.value") != digest
+    assert keyed_digest("2026-12-15", "variables.value") != digest
+    assert digest != keys.blind_index(b"2026-12-14", b"variables.value")
+    assert digest_matches("2026-12-14", "variables.value", digest)
+    assert not digest_matches("2026-12-15", "variables.value", digest)
+    assert not digest_matches("2026-12-14", "contracts.value", digest)
+    retired = ring()
+    retired.current = "k0"
+    use_keyring(retired)
+    old = keyed_digest("2026-12-14", "variables.value")
+    use_keyring(keys)
+    assert old.startswith("k0:")
+    assert digest_matches("2026-12-14", "variables.value", old)
+    with pytest.raises(ValueError, match="names its purpose"):
+        keyed_digest("2026-12-14", "")
 
 
 def test_a_subjects_key_is_made_once_and_seals_their_values() -> None:

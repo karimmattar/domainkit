@@ -20,7 +20,11 @@ from pydantic import BaseModel
 from domainkit.ddd.uow import UnitOfWork
 from domainkit.http.access import Require, Rule
 from domainkit.http.errors import error_responses
-from domainkit.http.middleware import body_limit, decides_body_limit
+from domainkit.http.middleware import (
+    body_limit,
+    decides_body_limit,
+    response_unkept,
+)
 from domainkit.http.openapi import REQUIRED_HEADERS
 from domainkit.http.pagination import PageRequest
 
@@ -86,6 +90,8 @@ def add_route(router: "ResourceRouter", spec: RouteSpec, handle: Handle) -> "API
         body_limit(spec.body_limit)(endpoint)
     if spec.body_limit_per_request:
         decides_body_limit(endpoint, first=spec.body_limit_first)
+    if not router.keep_responses:
+        response_unkept(endpoint)
     served = router.serves_tenant(spec.path)  # The router puts it first.
     router.add_api_route(
         spec.path,
@@ -101,6 +107,7 @@ def add_route(router: "ResourceRouter", spec: RouteSpec, handle: Handle) -> "API
         dependencies=[
             *spec.before_rules,
             *([Depends(Require(*rules))] if rules else []),
+            *router.after_rules,
             *spec.dependencies,
         ]
         or None,

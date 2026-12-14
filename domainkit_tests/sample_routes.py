@@ -28,6 +28,7 @@ from domainkit.http import APIError
 from domainkit.http.access import Public
 from domainkit.http.health import router as health_router
 from domainkit.http.metrics import router as metrics_router
+from domainkit.http.middleware import response_unkept
 
 
 class Overbooked(Conflict):
@@ -292,6 +293,17 @@ async def pay(outcome: str = "ok", database: str = "default") -> Response:
             b"token", status_code=201, headers={"Cache-Control": "no-store"}
         )
     return Response(b"x" * 2048 if outcome == "large" else b"paid", status_code=201)
+
+
+@router.post("/pay-unkept", status_code=201)
+@response_unkept
+async def pay_unkept() -> Response:
+    """Record a payment; answer with what no key may keep (a sealed value opened)."""
+    uow = PaymentsUnitOfWork()
+    async with uow:
+        await uow.session.execute(insert(payments))
+        await uow.commit()
+    return Response(b"opened secret", status_code=201)
 
 
 @router.websocket("/ws")

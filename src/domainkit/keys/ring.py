@@ -59,6 +59,8 @@ __all__ = [
     "KeysNotLoaded",
     "StoredSubjectKey",
     "SubjectKeyStore",
+    "digest_matches",
+    "keyed_digest",
     "keyring",
     "use_keyring",
 ]
@@ -74,6 +76,8 @@ INDEX_DIGITS: Final = 32
 _SUBJECT_AAD: Final = b"dk1.subject\x00"
 _INDEX_INFO: Final = b"domainkit:keys.blind-index"
 _INDEX_AAD: Final = b"dk1.index\x00"
+_DIGEST_CONTEXT: Final = b"\x00dk1.digest\x00"
+"""Starts a keyed digest's context: no column's blind index has one so."""
 
 
 class KeysNotLoaded(ImproperlyConfigured):
@@ -545,6 +549,58 @@ def keyring() -> Keyring:
             "reads them from KEYS (docs/contrib/keys.md)."
         )
     return _ring if isinstance(_ring, Keyring) else _ring()
+
+
+def keyed_digest(value: str | bytes, purpose: str) -> str:
+    """A keyed digest of ``value`` for ``purpose``, for an event to carry (since 2.11).
+
+    A plain SHA-256 of a short value (a date, a mobile number, an amount)
+    is reversed by trying every candidate, and an audit trail keeps it for
+    good. This is HMAC-SHA256 under a key derived from the ring's current
+    data key, as a blind index is, cut to 128 bits: ``<data key id>:<32 hex
+    digits>``. Without the data keys, no candidate can be tried. The same
+    value and ``purpose`` give the same digest under one data key, and
+    another under another ``purpose``. A domain's model imports no key:
+    its application layer computes the digest and hands it to the event.
+    Check a value against one with ``digest_matches``, which reads every
+    data key's, so a digest made before a rotation still matches.
+
+    Raises:
+        ValueError: ``purpose`` is empty.
+        KeysNotLoaded: The data keys are not unwrapped, and cannot be here.
+    """
+    return keyring().blind_index(_digested(value), _purpose(purpose))
+
+
+def digest_matches(value: str | bytes, purpose: str, digest: str) -> bool:
+    """Whether ``digest`` is ``keyed_digest(value, purpose)`` under one of the keys.
+
+    Each data key's digest is compared in constant time (since 2.11).
+
+    Raises:
+        ValueError: ``purpose`` is empty.
+        KeysNotLoaded: The data keys are not unwrapped, and cannot be here.
+    """
+    found = False
+    for candidate in keyring().blind_indexes(_digested(value), _purpose(purpose)):
+        found |= hmac.compare_digest(candidate.encode(), digest.encode())
+    return found
+
+
+def _digested(value: str | bytes) -> bytes:
+    """``value`` as bytes: text in UTF-8."""
+    return value.encode() if isinstance(value, str) else bytes(value)
+
+
+def _purpose(purpose: str) -> bytes:
+    """A keyed digest's context, for ``purpose``.
+
+    Raises:
+        ValueError: ``purpose`` is empty.
+    """
+    if not purpose:
+        raise ValueError("A keyed digest names its purpose: a non-empty string.")
+    return _DIGEST_CONTEXT + purpose.encode()
 
 
 def forget_held(subjects: Collection[str]) -> None:

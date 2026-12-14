@@ -376,6 +376,32 @@ one (since 2.8.1), and about the people whose events its request
 committed. Only its caller gets its body in an export; others see it
 withheld ([privacy.md](../privacy.md)).
 
+### Answers no key keeps
+
+A response is kept as it was sent, in plaintext, for `TTL_SECONDS`. One
+that shows a field sealed at rest opened (`Encrypted`), or a secret
+answered once, is then kept beside its sealed row whenever a client sends
+a key: a dump or a backup reads it, and shredding the person's key leaves
+it. *New in 2.11*, mark such routes instead of having each answer say
+`Cache-Control: no-store`:
+
+```python
+from domainkit.http.middleware import response_unkept
+
+profiles = ResourceRouter("/profiles", ..., keep_responses=False)
+
+
+@router.post("/links", dependencies=[Depends(Require())])
+@response_unkept
+async def make_link(body: LinkIn) -> LinkOut: ...
+```
+
+`ResourceRouter(keep_responses=False)` marks every route the resource
+declares; `@response_unkept` marks one of your own. The middleware keeps
+the key without the answer, as for `no-store`: a retry after the commit
+gets `409 idempotency_response_unavailable`, and the write never runs
+twice.
+
 ## What a key costs
 
 A request claims its key with one statement: an upsert that inserts the

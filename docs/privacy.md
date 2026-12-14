@@ -572,6 +572,31 @@ operator, `operator:<name>`: from `--operator` (after the action:
 the login name ([operators](reference/commands.md#operators)). From code
 run outside a request, it is `system`.
 
+### A value an event carries, digested with a key
+
+An event goes to the audit trail, which keeps it for good. A plain
+SHA-256 of a short value in it, a date, a mobile number or an amount,
+is reversed by trying every candidate. A domain's model imports no key,
+so *new in 2.11*, its application layer computes a keyed digest and
+hands it to the event:
+
+```python
+from domainkit.keys.ring import digest_matches, keyed_digest
+
+digest = keyed_digest(command.value, "organizations.variable_value")
+variable.change(command.value, digest=digest)  # the event carries the digest
+...
+digest_matches(candidate, "organizations.variable_value", event.digest)
+```
+
+`keyed_digest(value, purpose)` is HMAC-SHA256 under a key derived from the
+key ring's current data key (`domainkit.contrib.keys`), cut to 128 bits:
+`<data key id>:<32 hex digits>`. Without the data keys no candidate can be
+tried. Each `purpose` gives digests of its own. `digest_matches` compares
+against every data key's, so a digest made before a rotation still
+matches. A digest is no `Personal` field: erasure leaves it, and whoever
+holds the data keys can still test a guessed value against it.
+
 ## Options
 
 | Command | Options |

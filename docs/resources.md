@@ -472,7 +472,7 @@ products.command_route(DeleteProduct, service=delete_product, method="DELETE")
 | --- | --- | --- |
 | `service` | (required) | `service(command, uow)`: runs the command and returns the answer. |
 | `body` | `None` | The request body's schema. None: no body. |
-| `returns` | the resource's schema | Another schema for the answer (filled by `from_domain`, or from the result's attributes), without the fields the `FieldPolicy` hides. `None` answers `204`. |
+| `returns` | the resource's schema | Another schema for the answer (filled by `from_domain`, or from the result's attributes), without the fields the `FieldPolicy` hides. A `from_domain` that is a coroutine is awaited (*new in 2.11*): it may read another domain. `None` answers `204`. |
 | `method` | `"POST"` | `"POST"`, `"PUT"`, `"PATCH"`, or `"DELETE"`. A `DELETE` answers `204` by default. |
 | `path` | `""` | The path after the resource's prefix, or after `/{product_id}`. |
 | `action` | `add`, `delete`, or `change` | The permission `ModelActions` asks for: `action="publish"` needs `catalog.publish_product`. |
@@ -536,6 +536,32 @@ route that takes a body is not so: FastAPI reads and parses its body
 before any dependency runs, so `before_rules` there count a request
 before its rules, but after its body arrived, within the route's
 `body_limit`.
+
+### A resource's dependencies after the rules
+
+*New in 2.11.* A `ResourceRouter`'s own `dependencies=` are FastAPI's
+router dependencies: they run before every route's, so before its rules,
+for a caller the rules then refuse too. A dependency that writes as the
+resource is read, such as one that marks a request opened as its person
+reads it, goes in `after_rules=` instead. It runs on every route the
+resource declares (the list, the read, the commands, the batches and the
+uploads), once the rules have passed, before the route's own
+`dependencies`:
+
+```python
+requests = ResourceRouter(
+    "/requests",
+    model=EmploymentRequest,
+    unit_of_work=EmploymentUnitOfWork,
+    repository=lambda uow: uow.requests,
+    rule=DeviceSigned(),
+    after_rules=[Depends(opened_first)],
+)
+```
+
+A twin that asks for an authorization runs them too, as its rules ran:
+`asking_authorization(request)` tells it. Routes you add to the router
+yourself (`@requests.get(...)`) run only FastAPI's `dependencies`.
 
 ### Authorizations for one act
 
@@ -1725,6 +1751,8 @@ clients read it:
 | `basename`, `plural` | from the class name | The names in routes and paths. |
 | `parent`, `parent_field` | `None` | Nest under another resource. |
 | `tenant` | the parent's, or `None` | A `PathTenant`: the routes whose path holds its parameter are served as that tenant ([items that are tenants](#a-resource-whose-items-are-tenants)). |
+| `keep_responses` | `True` | `False` marks every route it declares `response_unkept`: `IdempotencyMiddleware` keeps a keyed write's key without its answer ([answers no key keeps](contrib/idempotency.md#answers-no-key-keeps)). *New in 2.11.* |
+| `after_rules` | `()` | FastAPI dependencies of every route the resource declares, run once its rules passed ([after the rules](#a-resources-dependencies-after-the-rules)). *New in 2.11.* |
 | `scope` | `None` | Criteria a caller may reach ([scope](#rules-on-objects-and-scope)). |
 | `policy` | `None` | A `FieldPolicy`. |
 | `require_if_match` | `False` | Writes to one aggregate need `If-Match` (428 without). |

@@ -125,6 +125,30 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 - `Keyring.aseal` and `Keyring.aopen` seal and open a value for a subject
   from async code, on an `AsyncConnection`'s transaction
   ([From Python](docs/contrib/keys.md#from-python)) (user report U7).
+- `keyed_digest(value, purpose)` and `digest_matches`
+  (`domainkit.keys.ring`): a digest an event may carry, HMAC-SHA256 under
+  a key derived from the current data key, which no one without the data
+  keys can test a candidate against; a plain SHA-256 of a date or a number
+  is reversed by trying each, and a domain's model imports no key
+  ([A value an event carries](docs/privacy.md#a-value-an-event-carries-digested-with-a-key))
+  (user report D2).
+- A write's `returns=` schema whose `from_domain` is a coroutine is
+  awaited: a command's answer may show what another domain holds, as the
+  lists' `present_many` does ([Options](docs/resources.md#options)) (user
+  report D2).
+- `ResourceRouter(after_rules=[...])`: FastAPI dependencies that run on
+  every route the resource declares once its rules passed. The router's
+  `dependencies=` run before the rules, so one that writes as the
+  resource is read ran for a caller the rules then refused
+  ([after the rules](docs/resources.md#a-resources-dependencies-after-the-rules))
+  (user report D2).
+- `response_unkept` and `keeps_response` (`domainkit.http.middleware`),
+  and `ResourceRouter(keep_responses=False)`: `IdempotencyMiddleware`
+  keeps a keyed write's key without the answer of a route so marked, as
+  for `Cache-Control: no-store`, so an answer that shows a sealed value
+  opened is not kept in plaintext for a day
+  ([Answers no key keeps](docs/contrib/idempotency.md#answers-no-key-keeps))
+  (user report D2).
 
 ### Changed
 

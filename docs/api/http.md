@@ -190,6 +190,8 @@ Pure-ASGI middleware enforcing the HTTP security baseline.
 - `RequestContextMiddleware`: Bind request context, echo the request id, and write the access log.
 - `SecurityHeadersMiddleware`: Add security headers unless the endpoint already set them.
 - `body_limit`: Give a route a body limit of its own: `size` bytes, above or below the global.
+- `keeps_response`: Whether the route the request was routed to lets its answer be kept.
+- `response_unkept`: Mark `endpoint` as a route whose answers no middleware keeps (since 2.11).
 
 ## `domainkit.http.problems`
 

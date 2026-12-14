@@ -82,7 +82,7 @@ from domainkit.db import connections
 from domainkit.ddd.personal import SEPARATOR, subject_tag
 from domainkit.ddd.tenancy import current_tenant
 from domainkit.http.errors import error_response
-from domainkit.http.middleware import decide_body_limit
+from domainkit.http.middleware import decide_body_limit, keeps_response
 from domainkit.tasks import spawn
 
 from . import statements
@@ -543,6 +543,7 @@ class IdempotencyMiddleware:
                 and size <= config.MAX_RESPONSE_BYTES
                 and not unseen
                 and not _no_store(started)
+                and keeps_response(scope)
             )
             return await kept.read() if keep else None
 
@@ -551,8 +552,9 @@ class IdempotencyMiddleware:
             if message["type"] == "http.response.start":
                 started.update(message)
                 # Never kept: a no-store response is not held, nor spooled to
-                # the disk, at all (SEC-12b-2).
-                keepable = not _no_store(started)
+                # the disk, at all (SEC-12b-2); nor one of a route marked
+                # response_unkept, routed by now.
+                keepable = not _no_store(started) and keeps_response(scope)
                 await send(message)
                 return
             unseen = unseen or message["type"] in UNSEEN_BODIES
