@@ -37,7 +37,8 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   ends), and `Retention(..., purge=...)` has the domain's own function
   purge each due row by its primary key (destroy its key, tell a
   register, let its files go), in place of deleting it: `purged` in
-  `privacy purge` and `Purged.action`
+  `privacy purge` and `Purged.action`. A row it leaves, answering
+  `False`, is not counted and is asked again on the next purge
   ([A span per row](docs/privacy.md#a-span-per-row-and-a-purge-of-the-domains-own))
   (user report R1).
 - An `on_retain_subject` hook may answer `Retained(reason, aggregates)`:
@@ -120,8 +121,8 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   scanned. Once the subject is erased, no copy of the file opens
   (`FileShredded`, a 404). A file holding a person's data was sealed by
   the project, whole in memory, or outlived the erasure in the bucket
-  and its backups ([Sealed files](docs/uploads.md#sealed-files)) (user
-  report U7).
+  and its backups ([Sealed files](docs/uploads.md#sealed-files),
+  ADR 0202) (user report U7).
 - `Keyring.aseal` and `Keyring.aopen` seal and open a value for a subject
   from async code, on an `AsyncConnection`'s transaction
   ([From Python](docs/contrib/keys.md#from-python)) (user report U7).
@@ -129,11 +130,13 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   (`domainkit.keys.ring`): a digest an event may carry, HMAC-SHA256 under
   a key derived from the current data key, which no one without the data
   keys can test a candidate against; a plain SHA-256 of a date or a number
-  is reversed by trying each, and a domain's model imports no key
-  ([A value an event carries](docs/privacy.md#a-value-an-event-carries-digested-with-a-key))
+  is reversed by trying each, and a domain's model imports no key. A
+  purpose holding a NUL is refused, so no purpose and value run into
+  another's ([A value an event carries](docs/privacy.md#a-value-an-event-carries-digested-with-a-key))
   (user report D2).
 - A write's `returns=` schema whose `from_domain` is a coroutine is
-  awaited: a command's answer may show what another domain holds, as the
+  awaited, and so is the resource's own schema's, on its reads and lists
+  too: a command's answer may show what another domain holds, as the
   lists' `present_many` does ([Options](docs/resources.md#options)) (user
   report D2).
 - `ResourceRouter(after_rules=[...])`: FastAPI dependencies that run on
@@ -152,8 +155,8 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 - `date_format(value, skeleton=...)` and `pattern=` (and `time_format`'s):
   a date by one of CLDR's skeletons, ordered as the language orders it
   (`yMMMM`: `March 2021`, `مارس ٢٠٢١`; `EEEE`: the weekday alone), or by
-  a pattern of the caller's (`d/M/y`) in the language's digits and names.
-  `get_formats` and `LocaleFormats` are public, and
+  a pattern of the caller's (`d/M/y`) in the language's digits and names;
+  an empty one is refused. `get_formats` and `LocaleFormats` are public, and
   `LocaleFormats.skeletons` holds CLDR's `en` and `ar` skeletons
   ([Numbers and dates](docs/i18n.md#numbers-and-dates)) (user report D2).
 - `Referenced(field, model, criteria)` (`domainkit.ddd`): a condition on

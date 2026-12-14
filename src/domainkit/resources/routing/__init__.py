@@ -68,7 +68,14 @@ A new kind of route is a module of that shape and a method here (ADR 0025).
 
 import dataclasses
 import re
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import (
+    Awaitable,
+    Callable,
+    Collection,
+    Iterable,
+    Mapping,
+    Sequence,
+)
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Literal
 from uuid import UUID, uuid4
@@ -144,7 +151,7 @@ class ResourceRouter(APIRouter):
         unit_of_work: UnitOfWorkFactory | type[UnitOfWork],
         repository: RepositoryOf,
         schema: type[BaseModel] | None = None,
-        present: Callable[[Any], BaseModel] | None = None,
+        present: Callable[[Any], BaseModel | Awaitable[BaseModel]] | None = None,
         present_many: presenting.ManyPresenter | None = None,
         rule: Rule | Actions | None = None,
         filters: type[FilterSet] | Callable[..., object] | None = None,

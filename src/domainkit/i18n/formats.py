@@ -317,7 +317,8 @@ def date_format(
 
     Raises:
         ValueError: The language has no such skeleton, both are given, or
-            the pattern holds a letter that is not a field (quote text).
+            the pattern is empty or holds a letter that is not a field
+            (quote text).
     """
     formats = get_formats(language)
     if isinstance(value, datetime):
@@ -357,6 +358,8 @@ def _chosen(
             raise ValueError(f"These formats have no skeleton {skeleton!r}.")
         return formats.skeletons[skeleton]
     if pattern is not None:
+        if not pattern:
+            raise ValueError("A pattern is a non-empty string.")
         for match in _TOKEN.finditer(pattern):
             if match[1] is None and _LETTER.fullmatch(match[0]):
                 raise ValueError(

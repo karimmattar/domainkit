@@ -233,7 +233,10 @@ async def documents(
     """
     many = router.present_many
     if many is None:
-        shown = [router.present(each) for each in aggregates]
+        shown = []
+        for each in aggregates:
+            made = router.present(each)
+            shown.append(await made if inspect.isawaitable(made) else made)
     elif not aggregates:
         shown = []
     else:

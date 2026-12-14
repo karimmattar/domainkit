@@ -544,7 +544,9 @@ class ContractsConfig(DomainConfig):
   several columns), and does what purging it takes, in its own
   transactions. The keys are read 500 at a time, in order, each batch
   after the last: a row it leaves is asked again on the next purge, not
-  in this one. The command says `purged` (`would purge`).
+  in this one. It returns `False` for a row it leaves, so that the count
+  holds only the rows it purged. The command says `purged` (`would
+  purge`).
 - `purge` and `erase` do not go together (`ValueError`).
 - Without `keep`, a `Date` column's rows go from the day after the date
   it holds, a `UTCDateTime`'s from the moment after.
@@ -592,7 +594,8 @@ digest_matches(candidate, "organizations.variable_value", event.digest)
 `keyed_digest(value, purpose)` is HMAC-SHA256 under a key derived from the
 key ring's current data key (`domainkit.contrib.keys`), cut to 128 bits:
 `<data key id>:<32 hex digits>`. Without the data keys no candidate can be
-tried. Each `purpose` gives digests of its own. `digest_matches` compares
+tried. Each `purpose` gives digests of its own; a purpose is a non-empty
+string without a NUL (`ValueError`). `digest_matches` compares
 against every data key's, so a digest made before a rotation still
 matches. A digest is no `Personal` field: erasure leaves it, and whoever
 holds the data keys can still test a guessed value against it.

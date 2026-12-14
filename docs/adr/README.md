@@ -206,6 +206,7 @@ statuses, and the amendments they name.
 | [0196](0196-ask-rules-on-a-call-of-their-own-and-load-backend-settings-one-way.md) | Ask rules on a call of their own, and load backend settings one way | Accepted |
 | [0199](0199-let-a-projects-module-be-a-built-in-layer.md) | Let a project's module be a built-in layer | Accepted |
 | [0201](0201-hold-the-word-documents-read-at-once-to-one-bound-per-process.md) | Hold the Word documents read at once to one bound per process | Accepted |
+| [0202](0202-seal-a-persons-files-in-authenticated-segments-under-a-key-made-from-theirs.md) | Seal a person's files in authenticated segments under a key made from theirs | Accepted |
 
 ### Decisions still without a record
 

@@ -566,7 +566,7 @@ def keyed_digest(value: str | bytes, purpose: str) -> str:
     data key's, so a digest made before a rotation still matches.
 
     Raises:
-        ValueError: ``purpose`` is empty.
+        ValueError: ``purpose`` is empty, or holds a NUL.
         KeysNotLoaded: The data keys are not unwrapped, and cannot be here.
     """
     return keyring().blind_index(_digested(value), _purpose(purpose))
@@ -578,7 +578,7 @@ def digest_matches(value: str | bytes, purpose: str, digest: str) -> bool:
     Each data key's digest is compared in constant time (since 2.11).
 
     Raises:
-        ValueError: ``purpose`` is empty.
+        ValueError: ``purpose`` is empty, or holds a NUL.
         KeysNotLoaded: The data keys are not unwrapped, and cannot be here.
     """
     found = False
@@ -596,10 +596,13 @@ def _purpose(purpose: str) -> bytes:
     """A keyed digest's context, for ``purpose``.
 
     Raises:
-        ValueError: ``purpose`` is empty.
+        ValueError: ``purpose`` is empty, or holds a NUL: the byte that ends
+            it, so no purpose and value run into another's.
     """
     if not purpose:
         raise ValueError("A keyed digest names its purpose: a non-empty string.")
+    if "\x00" in purpose:
+        raise ValueError("A keyed digest's purpose holds no NUL character.")
     return _DIGEST_CONTEXT + purpose.encode()
 
 

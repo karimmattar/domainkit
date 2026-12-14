@@ -330,5 +330,9 @@ def test_a_date_by_a_pattern_of_the_callers_takes_the_languages_digits() -> None
         date_format(DAY, pattern="LLLL y")
     with pytest.raises(ValueError, match="not both"):
         date_format(DAY, skeleton="yMMMM", pattern="MMMM y")
+    with pytest.raises(ValueError, match="non-empty"):
+        date_format(DAY, pattern="")  # Not the style's, silently.
+    with pytest.raises(ValueError, match="non-empty"):
+        time_format(time(7, 8), pattern="")
     with pytest.raises(ValueError, match="needs a time"):
         date_format(DAY, pattern="d h")
