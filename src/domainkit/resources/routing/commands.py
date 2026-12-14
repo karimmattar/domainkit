@@ -10,11 +10,11 @@ for an authorization of the act gets a twin that asks for one
 """
 
 import dataclasses
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from functools import partial
 from typing import TYPE_CHECKING, Literal
 
-from fastapi import Response, params, status
+from fastapi import Request, Response, params, status
 from pydantic import BaseModel
 
 from domainkit.ddd.messages import Command
@@ -61,6 +61,7 @@ class CommandRoute:
         before_rules: Sequence[params.Depends] = (),
         body_limit_per_request: bool = False,
         require_if_match: bool | None = None,
+        body_limit_first: Callable[[Request], Awaitable[int]] | None = None,
     ) -> None:
         """Check the command against what gives its fields.
 
@@ -125,6 +126,7 @@ class CommandRoute:
             provided=self.provided,
             body_limit=router.body_limit_of(COMMAND, body_limit),
             body_limit_per_request=body_limit_per_request,
+            body_limit_first=body_limit_first,
             dependencies=tuple(dependencies),
             before_rules=tuple(before_rules),
             require_if_match=require_if_match,

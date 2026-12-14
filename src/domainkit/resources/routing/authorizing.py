@@ -137,6 +137,7 @@ class AuthorizationRoute:
             provided=spec.provided,
             body_limit=spec.body_limit,
             body_limit_per_request=spec.body_limit_per_request,
+            body_limit_first=spec.body_limit_first,
             rules=rules,
             before_rules=spec.before_rules,
             conditional=True,

@@ -212,7 +212,8 @@ group names before you deploy, and rename those that hold a link
   `MAX_REQUEST_BODY_SIZE`), not to the limit decided. A keyed upload
   that the fixed number took, past the command limit, is then refused
   `413 content_too_large`. On such a route, keep the command limit at or
-  above the largest limit it decides, or keep a fixed number.
+  above the largest limit it decides, or keep a fixed number. 2.11 lifts
+  the cost: the middleware has the route decide before it reads the body.
 
 ### `migrate` builds the user lookups' indexes concurrently
 

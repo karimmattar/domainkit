@@ -258,6 +258,13 @@ unlinked from the start, written and read on a thread, and closed when
 the request ends. When `Content-Length` gives the body's length, the
 body is fingerprinted as it arrives.
 
+The body is read within the limit of the route that will serve it
+([body limits](../uploads.md#body-limits-per-route)). *New in 2.11:* an
+upload route that decides its limit from the request alone
+(`BeforeRules`) decides it before the middleware reads the body, so a
+keyed upload is held to the limit decided, not to the command limit
+([A body limit decided before the rules](../resources.md#a-body-limit-decided-before-the-rules)).
+
 A body held in memory reaches the application in one message; one from
 a file, in parts of 64 KiB. An 8 MiB keyed body held 16 MiB in 0.11, and
 holds about 1 MiB now. A kept response is held once, as the value

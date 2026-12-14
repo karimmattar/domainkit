@@ -163,6 +163,9 @@ class RouteSpec:
     body_limit_per_request: bool = False
     """It holds each request's body to a limit it decides (``hold_body``), and
     ``body_limit`` until it does."""
+    body_limit_first: Callable[[Request], Awaitable[int]] | None = None
+    """How it decides that limit from the request alone (``BeforeRules``):
+    what reads the body before routing decides with it (since 2.11)."""
     rules: tuple[Rule, ...] | None = None
     """What it checks in place of the resource's rules and its own (a twin's)."""
     dependencies: Sequence[params.Depends] = ()

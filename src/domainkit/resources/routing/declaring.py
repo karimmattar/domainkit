@@ -85,7 +85,7 @@ def add_route(router: "ResourceRouter", spec: RouteSpec, handle: Handle) -> "API
     if spec.body_limit is not None:
         body_limit(spec.body_limit)(endpoint)
     if spec.body_limit_per_request:
-        decides_body_limit(endpoint)
+        decides_body_limit(endpoint, first=spec.body_limit_first)
     served = router.serves_tenant(spec.path)  # The router puts it first.
     router.add_api_route(
         spec.path,

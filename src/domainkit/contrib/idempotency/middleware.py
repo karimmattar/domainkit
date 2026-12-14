@@ -50,7 +50,9 @@ those headers name nobody.
 A key sent with neither is answered 400 (``ANONYMOUS = "refuse"``, the
 default); ``"per-address"`` shares it with every caller behind the address.
 List the middleware after ``RequestContextMiddleware`` and
-``RequestBodyLimitMiddleware`` (it reads the whole body).
+``RequestBodyLimitMiddleware`` (it reads the whole body). The body of an
+upload route that decides its limit from the request alone (``BeforeRules``)
+is held to that limit, decided before the body is read.
 
 A keyed request's body is hashed as it arrives, when ``Content-Length``
 gives its length, and kept to hand to the application, part by part: in
@@ -80,6 +82,7 @@ from domainkit.db import connections
 from domainkit.ddd.personal import SEPARATOR, subject_tag
 from domainkit.ddd.tenancy import current_tenant
 from domainkit.http.errors import error_response
+from domainkit.http.middleware import decide_body_limit
 from domainkit.tasks import spawn
 
 from . import statements
@@ -319,6 +322,7 @@ class IdempotencyMiddleware:
                 code="idempotency_key_needs_caller",
             )(scope, receive, send)
             return
+        await _decided_limit(scope)
         body = _Spool(config.SPOOL_BYTES)
         try:
             fingerprint = await _read_body(receive, scope, body)
@@ -846,6 +850,20 @@ async def _read_body(receive: Receive, scope: Scope, body: _Spool) -> str | None
     async for part in body.parts():
         start.update(part)
     return start.hexdigest()
+
+
+async def _decided_limit(scope: Scope) -> None:
+    """Hold the body to the limit its route decides from the request alone.
+
+    An upload route's ``BeforeRules`` (``decide_body_limit``): the body read
+    here is held to what the route takes, not to the limit of a command
+    route. A decision that fails is left to the route, which decides
+    again and answers it (since 2.11, user report U7).
+    """
+    try:
+        await decide_body_limit(scope)
+    except Exception:  # The route decides again, and answers it.
+        logger.debug("The route's body limit is left to the route.", exc_info=True)
 
 
 def _content_length(scope: Scope) -> int | None:

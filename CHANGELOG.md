@@ -144,6 +144,14 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ### Fixed
 
+- `IdempotencyMiddleware` has an upload route that decides its body limit
+  before its rules (`BeforeRules`) decide it before the middleware reads
+  a keyed request's body, and holds the body to it: 2.10 held it to the
+  command limit, so a keyed upload past that was `413 content_too_large`,
+  and a client that keys every command it may retry could not key an
+  upload. The route takes the decision as its own, and decides once
+  ([A body limit decided before the rules](docs/resources.md#a-body-limit-decided-before-the-rules))
+  (user report U7).
 - `drain(delayed=True)`, and `outbox.run_queued(delayed=True)`, end after
   a round whose every run asked to run later (`RunLater`) or was held back
   by its rate, leaving them waiting (`Drained.waiting`): 2.10 made them

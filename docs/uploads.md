@@ -606,7 +606,9 @@ A request of 2,200,179 bytes to this route gets 413
   is held to the route's limit too: the route is matched as the router
   will match it, into mounted applications and included routers. Where a
   mount or a router takes the path but no route of it can be told yet,
-  the strictest limit below it holds.
+  the strictest limit below it holds. A route that decides its limit from
+  the request alone (`BeforeRules`) decides it first, and holds the read
+  to it (*new in 2.11*).
 - Before routing, a declared length is checked against the largest limit
   of any route, or `MAX_REQUEST_BODY_SIZE` if that is larger. A route that
   never reads its body is not refused for a length that its own limit
