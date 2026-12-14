@@ -185,6 +185,13 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   is no number to call there, as a bare local number was not. With
   `numbers` (the default), brackets mark a call as before (ADR 0180's
   amendment of 2026-12-14) (user report A17).
+- `UnitOfWork.repositories()` finds a repository by its class's MRO,
+  not by `isinstance` and its ABC check, three calls an attribute on
+  every commit: a request that writes through a unit of work costs 68
+  to 75 calls less than in 2.10 (the `write`, `resource-command` and
+  `money-write` rungs, 1,988, 2,590 and 2,113), and their budgets are
+  lowered to hold it
+  ([What a request costs](docs/performance.md#what-a-request-costs)).
 
 ### Fixed
 
