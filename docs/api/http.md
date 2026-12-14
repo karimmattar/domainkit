@@ -193,6 +193,7 @@ Pure-ASGI middleware enforcing the HTTP security baseline.
 - `decide_body_limit`: Hold the body to the limit its route decides from the request alone, now.
 - `keeps_response`: Whether the route the request was routed to lets its answer be kept.
 - `response_unkept`: Mark `endpoint` as a route whose answers no middleware keeps (since 2.11).
+- `routes_decide_first`: Whether a route at or below `routes` decides its body limit first.
 
 ## `domainkit.http.problems`
 

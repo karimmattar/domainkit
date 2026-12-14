@@ -25,6 +25,7 @@ from domainkit.http.middleware import (
     hold_body,
     largest_body_limit,
     route_body_limit,
+    routes_decide_first,
     smallest_body_limit,
 )
 from domainkit.log import SECURITY_LOGGER
@@ -563,3 +564,34 @@ def test_a_route_that_decides_its_limit_meets_the_largest_before_routing() -> No
     decided = SimpleNamespace(endpoint=decides_body_limit(lambda: None))
 
     assert largest_body_limit([decided]) == MAX_ROUTE_BODY_SIZE
+
+
+def test_the_routes_that_decide_their_limit_first_are_found_below_mounts() -> None:
+    """``routes_decide_first``: what reads the body before the router asks it once.
+
+    A route that decides per request, not first, is not one; one below a
+    mount or an included router is (user report U7's keyed upload).
+    """
+
+    async def first(request: Request) -> int:
+        return 1_000
+
+    later = SimpleNamespace(endpoint=decides_body_limit(lambda: None))
+    early = SimpleNamespace(endpoint=decides_body_limit(lambda: None, first=first))
+
+    async def take() -> None:
+        """Take a body to the limit decided first."""
+
+    included = APIRouter()
+    included.add_api_route(
+        "/a", decides_body_limit(take, first=first), methods=["POST"]
+    )
+    app = FastAPI()
+    app.include_router(included)
+
+    assert not routes_decide_first([])
+    assert not routes_decide_first([*router.routes, later])
+    assert routes_decide_first([later, early])
+    deep = Mount("/v2", routes=[Mount("/x", routes=list(included.routes))])
+    assert routes_decide_first([deep])
+    assert routes_decide_first(app.routes)

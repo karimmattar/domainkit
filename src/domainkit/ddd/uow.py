@@ -598,8 +598,18 @@ class UnitOfWork(ABC):
         ]
 
     def repositories(self) -> list[Repository[Any, Any]]:
-        """Return the repositories stored as attributes of this unit of work."""
-        return [value for value in vars(self).values() if isinstance(value, Repository)]
+        """Return the repositories stored as attributes of this unit of work.
+
+        A repository's class has ``Repository`` in its MRO (a stand-in's
+        ``__class__`` too, as ``Mock(spec=...)`` gives): read without
+        ``isinstance``, whose ABC check costs three calls an attribute,
+        on every commit.
+        """
+        return [
+            value
+            for value in vars(self).values()
+            if Repository in value.__class__.__mro__
+        ]
 
     @abstractmethod
     async def _commit(self) -> None:

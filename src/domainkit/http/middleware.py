@@ -74,6 +74,7 @@ __all__ = [
     "decide_body_limit",
     "keeps_response",
     "response_unkept",
+    "routes_decide_first",
 ]
 
 REQUEST_ID_HEADER: Final = "X-Request-ID"
@@ -971,6 +972,26 @@ async def decide_body_limit(scope: Scope) -> int | None:
     limit: int = await first(Request(matched))
     hold_body(scope, limit)
     return limit
+
+
+def routes_decide_first(routes: Iterable[object]) -> bool:
+    """Whether a route at or below ``routes`` decides its body limit first.
+
+    From the request alone, before the router (``decides_body_limit(first=...)``,
+    ``BeforeRules``). Until one does, ``decide_body_limit`` decides nothing,
+    and what reads the body before the router need not match the request's
+    route to ask it: ``IdempotencyMiddleware`` asks this once of the
+    application's routes, complete by the first request (ADR 0060). Mounts
+    and routers are walked into, as ``largest_body_limit`` walks them
+    (since 2.11).
+    """
+    pending = list(routes)
+    while pending:
+        route = pending.pop()
+        if getattr(getattr(route, "endpoint", None), FIRST, None) is not None:
+            return True
+        pending.extend(_inner_routes(route) or ())
+    return False
 
 
 def hold_body(scope: Scope, size: int) -> None:

@@ -195,7 +195,10 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   and a client that keys every command it may retry could not key an
   upload. The route takes the decision as its own, and decides once
   ([A body limit decided before the rules](docs/resources.md#a-body-limit-decided-before-the-rules))
-  (user report U7).
+  (user report U7). `routes_decide_first(routes)`
+  (`domainkit.http.middleware`) says whether any route decides first: the
+  middleware asks it once, and where none does, matches no route for a
+  keyed request, which would cost a walk of the routes.
 - `drain(delayed=True)`, and `outbox.run_queued(delayed=True)`, end after
   a round whose every run asked to run later (`RunLater`) or was held back
   by its rate, leaving them waiting (`Drained.waiting`): 2.10 made them
@@ -218,6 +221,12 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   and `Part 2 . in-house review` hold no link, as in 2.9, where 2.10 read
   `2.co-signer`. A name written whole ends before a hyphen as in 2.10
   (`evil.com-login`) (user report A17).
+- An upload's Office check reads every element of a part that lxml read
+  before it stopped, as a reader reads them, under lxml 6.2 as under 6.1:
+  lxml 6.2's `iterparse` drops the elements of the last bytes it read
+  when they end in what is not XML, so a header that loads a picture
+  from elsewhere and then breaks was refused as too complex, not as
+  loading content from elsewhere.
 
 ### Security
 
@@ -237,6 +246,12 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   any dot that only looks like one (`ENDS`), as a phone's linker ends it:
   `10.0.0.1·5` and `Renew at 1.2.3.4·5` hold `10.0.0.1` and `1.2.3.4`,
   where 2.10 read five numbers and no address (user report A17).
+- The lock takes filelock 4.6.0, past 30 advisories on 4.2.11
+  (CVE-2026-144333 to CVE-2026-144405, fixed in 4.3.0 and 4.2.12),
+  which the dev group installs, and so do the build job's tools
+  (`.github/requirements/build-tools.txt`, 4.2.7 before): `pip-audit`
+  failed on both. The benchmarks' comparison with Django pins 5.2.20,
+  past seven advisories on 5.2.19.
 
 ## [2.10.0] - 2026-11-23
 

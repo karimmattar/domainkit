@@ -82,7 +82,11 @@ from domainkit.db import connections
 from domainkit.ddd.personal import SEPARATOR, subject_tag
 from domainkit.ddd.tenancy import current_tenant
 from domainkit.http.errors import error_response
-from domainkit.http.middleware import decide_body_limit, keeps_response
+from domainkit.http.middleware import (
+    decide_body_limit,
+    keeps_response,
+    routes_decide_first,
+)
 from domainkit.tasks import spawn
 
 from . import statements
@@ -299,6 +303,28 @@ class IdempotencyMiddleware:
         """Wrap ``app``."""
         self.app = app
         self.sweeps = Sweeps()
+        self._lock = threading.Lock()
+        self._first: bool | None = None  # Whether a route decides its limit first.
+
+    def _decides_first(self, scope: Scope) -> bool:
+        """Whether a route of the application decides its body limit first.
+
+        Worked out once from its routes (``routes_decide_first``), complete
+        by the first request (ADR 0060), as ``RequestBodyLimitMiddleware``
+        works out its largest limit: until one does, a keyed request has no
+        route matched before the router, which costs a walk of the routes.
+        Loops on several threads may ask at once: one works it out, under
+        the lock.
+        """
+        first = self._first
+        if first is None:
+            with self._lock:
+                if self._first is None:
+                    self._first = routes_decide_first(
+                        getattr(scope.get("app"), "routes", ())
+                    )
+                first = self._first
+        return first
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         """Run the request once per key; replay or refuse repeats."""
@@ -322,7 +348,8 @@ class IdempotencyMiddleware:
                 code="idempotency_key_needs_caller",
             )(scope, receive, send)
             return
-        await _decided_limit(scope)
+        if self._decides_first(scope):
+            await _decided_limit(scope)
         body = _Spool(config.SPOOL_BYTES)
         try:
             fingerprint = await _read_body(receive, scope, body)
@@ -534,6 +561,7 @@ class IdempotencyMiddleware:
         stored = False  # The early settle finished.
         unseen = False  # Part of the body went by path or file descriptor.
         keepable = True  # Until something shows the response cannot be kept.
+        allowed = True  # Not no-store, nor of a route marked response_unkept.
 
         async def kept_body() -> bytes | None:
             """The body to store, if the response is kept; None if not."""
@@ -542,19 +570,18 @@ class IdempotencyMiddleware:
                 (code < 400 or (code < 500 and operation.committed))
                 and size <= config.MAX_RESPONSE_BYTES
                 and not unseen
-                and not _no_store(started)
-                and keeps_response(scope)
+                and allowed
             )
             return await kept.read() if keep else None
 
         async def capture(message: Message) -> None:
-            nonlocal size, settled, stored, unseen, keepable
+            nonlocal size, settled, stored, unseen, keepable, allowed
             if message["type"] == "http.response.start":
                 started.update(message)
                 # Never kept: a no-store response is not held, nor spooled to
                 # the disk, at all (SEC-12b-2); nor one of a route marked
                 # response_unkept, routed by now.
-                keepable = not _no_store(started) and keeps_response(scope)
+                allowed = keepable = not _no_store(started) and keeps_response(scope)
                 await send(message)
                 return
             unseen = unseen or message["type"] in UNSEEN_BODIES

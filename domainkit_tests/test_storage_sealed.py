@@ -89,7 +89,9 @@ async def test_a_file_is_sealed_as_it_is_saved_and_opened_as_it_is_read(
 
         raw = kept.files[name]
         assert raw.startswith(b"DKS1")
-        assert content[:64] not in raw or size == 0
+        # A byte or two of random content may well be found in random
+        # ciphertext; 16 bytes in clear would not be.
+        assert content[:64] not in raw or size < 16
         segments = max(1, -(-size // SEGMENT))
         assert len(raw) == 52 + size + segments * TAG
         assert await storage.size(name) == size

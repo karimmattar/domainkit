@@ -907,7 +907,11 @@ phones.upload_route(
   the limit decided. The route takes that decision as its own, and
   decides no more (*new in 2.11*; 2.10 read the body within the command
   limit, so a keyed upload past it was 413). A decision that raises there
-  is left to the route, which decides again and answers it.
+  is left to the route, which decides again and answers it. A middleware
+  of the project's own that reads the body before the router does the
+  same with `decide_body_limit(scope)` (`domainkit.http.middleware`);
+  `routes_decide_first(app.routes)` says, once, whether any route
+  decides first, and so whether to ask at all.
 - What reads the body before it reads it within the limit of a command
   route without `body_limit`: a dependency of the resource's own, and a
   FastAPI body parameter (`Body`, `Form`, `File`) declared in any of the
