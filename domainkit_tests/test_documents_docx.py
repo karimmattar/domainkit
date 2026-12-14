@@ -263,6 +263,25 @@ def test_arabic_names_and_values_are_filled_as_they_are() -> None:
     assert "<w:bidi/>" in xml
 
 
+def test_values_may_be_isolated_in_their_direction() -> None:
+    """Each line of a value between FSI and PDI, as ``<bdi>`` does (user report U7).
+
+    An Arabic name in an English sentence never moves the words around
+    it, nor does a direction mark it holds; an empty line stays empty.
+    """
+    filled = fill_docx(
+        docx(runs("Dear {{name}}, of {{address}}{{empty}}.")),
+        {"name": "سلمى\u202e", "address": "12 Nile St.\n\nCairo", "empty": ""},
+        isolate=True,
+    )
+    plain = fill_docx(docx(runs("Dear {{name}}.")), {"name": "سلمى"})
+
+    assert paragraphs(filled) == [
+        "Dear \u2068سلمى\u202e\u2069, of \u206812 Nile St.\u2069\n\n\u2068Cairo\u2069."
+    ]
+    assert paragraphs(plain) == ["Dear سلمى."]
+
+
 def test_values_are_text_never_markup() -> None:
     """``<``, ``&``, and quotes are escaped as written: no element is added."""
     value = '</w:t></w:r><w:r><w:t>"injected" & <b>'
@@ -904,6 +923,123 @@ def test_placeholders_are_listed_as_fill_docx_reads_them() -> None:
     )
 
 
+RELATIONSHIPS: Final = "http://schemas.openxmlformats.org/package/2006/relationships"
+OFFICE: Final = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+
+
+def relationships(*targets: tuple[str, str]) -> bytes:
+    """A part of relationships, one per ``(type, target)``."""
+    made = "".join(
+        f'<Relationship Id="rId{number}" Type="{OFFICE}/{kind}" Target="{target}"'
+        + (' TargetMode="External"/>' if target.startswith("https:") else "/>")
+        for number, (kind, target) in enumerate(targets, 1)
+    )
+    return f'<Relationships xmlns="{RELATIONSHIPS}">{made}</Relationships>'.encode()
+
+
+def alternate(choice: str, fallback: str) -> str:
+    """A run of a text box kept twice: ``choice``'s paragraph, and ``fallback``'s."""
+    return (
+        "<w:r><mc:AlternateContent>"
+        '<mc:Choice Requires="wps"><w:drawing><wps:wsp><wps:txbx><w:txbxContent>'
+        + runs(choice)
+        + "</w:txbxContent></wps:txbx></wps:wsp></w:drawing></mc:Choice>"
+        "<mc:Fallback><w:pict><v:shape><v:textbox><w:txbxContent>"
+        + runs(fallback)
+        + "</w:txbxContent></v:textbox></v:shape></w:pict></mc:Fallback>"
+        "</mc:AlternateContent></w:r>"
+    )
+
+
+def test_placeholders_a_reader_may_never_show_are_reported() -> None:
+    """Names in a part nothing relates, one branch, or an ignorable element.
+
+    The body relates the header and footnotes, the package the body: the
+    footer is filled, as Word's content types name it, but no reader
+    shows it. A text box kept twice shows one copy: a name in only one is
+    unseen, one in both is not. A run kept twice is read as the box is. A
+    name is unseen once anywhere, though shown elsewhere (user report U10).
+    """
+    body = (
+        "<w:p>"
+        + alternate("{{box}}", "{{box}}")
+        + alternate("{{choice}} {{both}}", "{{both}} {{fallback}}")
+        + "</w:p><w:p><mc:AlternateContent>"
+        '<mc:Choice Requires="w14"><w:r><w:t>{{run}}</w:t></w:r></mc:Choice>'
+        "<mc:Fallback><w:r><w:t>{{run}} {{older}}</w:t></w:r></mc:Fallback>"
+        "</mc:AlternateContent></w:p>"
+        "<w14:customXmlConflict>"
+        + runs("{{ignored}}")
+        + "</w14:customXmlConflict>"
+        + runs("{{plain}}")
+    )
+    template = docx(
+        body,
+        header=runs("{{ref}}"),
+        footer=runs("{{ref}} {{footer}}"),
+        footnotes="<w:footnote>" + runs("{{note}}") + "</w:footnote>",
+        extra={
+            "_rels/.rels": relationships(("officeDocument", "word/document.xml")),
+            "word/_rels/document.xml.rels": relationships(
+                ("header", "header1.xml"),
+                ("footnotes", "/word/footnotes.xml"),
+                ("styles", "styles.xml"),
+                ("hyperlink", "https://example.com/footer1.xml"),
+            ),
+        },
+    )
+
+    listed = placeholders(template)
+
+    assert listed.names == (
+        "box", "choice", "both", "fallback", "run", "older", "ignored", "plain",
+        "ref", "footer", "note",
+    )  # fmt: skip
+    assert listed.unseen == ("choice", "fallback", "older", "ignored", "ref", "footer")
+    filled = fill_docx(template, dict.fromkeys(listed.names, "x"))
+    assert paragraphs(filled, "word/footer1.xml") == ["x x"]
+
+
+def test_without_the_packages_relationships_each_part_is_taken_as_shown() -> None:
+    """Which parts a reader shows is not known: only branches are weighed.
+
+    A package that names no main part is read the same way.
+    """
+    template = docx(runs("{{body}}"), footer=runs("{{footer}}"))
+    unnamed = docx(
+        runs("{{body}}"),
+        footer=runs("{{footer}}"),
+        extra={"_rels/.rels": relationships(("thumbnail", "docProps/a.jpeg"))},
+    )
+
+    assert placeholders(template).unseen == ()
+    assert placeholders(unnamed).unseen == ()
+    assert placeholders(docx("<w:p>" + alternate("{{a}}", "") + "</w:p>")).unseen == (
+        "a",
+    )
+
+
+def test_branches_nested_deep_are_weighed_in_one_walk() -> None:
+    """A box in a box: the inner branches are weighed as the outer ones.
+
+    Each branch's names go to the one it sits in when it ends, so the walk
+    stays linear however deep they nest.
+    """
+    inner = "<w:p>" + alternate("{{deep}}", "{{deep}} {{inner}}") + "</w:p>"
+    outer = (
+        "<w:p><w:r><mc:AlternateContent>"
+        '<mc:Choice Requires="wps"><w:drawing><wps:wsp><wps:txbx><w:txbxContent>'
+        + inner
+        + "</w:txbxContent></wps:txbx></wps:wsp></w:drawing></mc:Choice>"
+        "<mc:Fallback><w:pict><v:shape><v:textbox><w:txbxContent>"
+        + runs("{{deep}} {{inner}}")
+        + "</w:txbxContent></v:textbox></v:shape></w:pict></mc:Fallback>"
+        "</mc:AlternateContent></w:r></w:p>"
+    )
+
+    assert placeholders(docx(outer)).unseen == ("inner",)
+
+
 def test_parts_are_read_in_a_stable_order_whatever_the_content_types_say() -> None:
     """The body, headers, footers, footnotes, endnotes; each kind by name.
 
@@ -1315,6 +1451,12 @@ async def test_the_async_forms_read_and_refuse_as_the_sync_ones() -> None:
 
     assert found == placeholders(template)
     assert filled == fill_docx(template, {"tenant": "Salma"}, allow_malformed=True)
+    isolated = await afill_docx(
+        template, {"tenant": "سلمى"}, allow_malformed=True, isolate=True
+    )
+    assert isolated == fill_docx(
+        template, {"tenant": "سلمى"}, allow_malformed=True, isolate=True
+    )
     with pytest.raises(PlaceholderError) as refused:
         await afill_docx(template, {})
     with pytest.raises(DocumentError, match="more than 1 files"):

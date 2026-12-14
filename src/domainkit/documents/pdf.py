@@ -1,4 +1,4 @@
-"""Rendered pages laid over a PDF's own (``domainkit[documents]``: pypdf).
+"""Rendered pages laid over a PDF's own, and PDFs joined (``domainkit[documents]``).
 
 An overlay is made for the page as it is shown: its size is the page's
 crop box, turned by the page's rotation (``page_sizes`` gives each), and
@@ -52,7 +52,7 @@ which ``PdfCheck`` reads uploads with too (ADR 0175, ADR 0176).
 
 import io
 from collections.abc import Mapping
-from typing import Any, Final
+from typing import Any, Final, Literal
 
 from domainkit.documents.base import DocumentError, missing
 from domainkit.inspection import XREF_ENTRIES, XREF_ENTRY_BYTES, DecodeBudget
@@ -103,6 +103,7 @@ def overlay_pdf(
     overlay: bytes | Mapping[int, bytes],
     *,
     max_decoded: int = MAX_DECODED,
+    annotations: Literal["keep", "drop"] = "keep",
 ) -> bytes:
     """``document`` with overlays drawn over its pages.
 
@@ -118,13 +119,24 @@ def overlay_pdf(
     of pages; a drawing or a map of many megabytes a page may need more.
     The work is CPU-bound: in async code, run it in a thread.
 
+    A reader draws a page's annotations over its content (ISO 32000-1,
+    12.5), the overlay included: a white square, or a form field's white
+    box, covers what the overlay laid. ``annotations="drop"`` (since 2.11)
+    drops the annotations of the pages laid over, and the document's
+    form (its fields are annotations of its pages, which a reader may draw
+    again): what the overlay laid is what is shown. ``"keep"``, the
+    default, keeps them, links included.
+
     Raises:
         ImportError: ``domainkit[documents]`` is not installed.
-        ValueError: ``max_decoded`` is not more than 0.
+        ValueError: ``max_decoded`` is not more than 0, or ``annotations``
+            is neither ``"keep"`` nor ``"drop"``.
         DocumentError: A PDF cannot be read or is encrypted, the pages do
             not match, an overlay is not the size of its page, or the PDFs
             decode past ``max_decoded``.
     """
+    if annotations not in {"keep", "drop"}:
+        raise ValueError(f'annotations is "keep" or "drop", not {annotations!r}.')
     pypdf = _pypdf()
     budget = DecodeBudget(
         pypdf,
@@ -171,6 +183,10 @@ def overlay_pdf(
                     layer, pypdf.Transformation(_placement(page, layer, index))
                 )
                 page.compress_content_streams()
+                if annotations == "drop":
+                    page.pop("/Annots", None)
+            if annotations == "drop":
+                writer.root_object.pop("/AcroForm", None)
             out = io.BytesIO()
             writer.write(out)
         except DocumentError:
@@ -181,6 +197,66 @@ def overlay_pdf(
                 f"The pages could not be laid over ({type(exc).__name__})."
             ) from None
         budget.refuse_tallied()  # What pypdf went on past.
+        return out.getvalue()
+
+
+def join_pdfs(
+    *documents: bytes,
+    max_decoded: int = MAX_DECODED,
+    annotations: Literal["keep", "drop"] = "keep",
+) -> bytes:
+    """One PDF of the pages of ``documents``, in order (since 2.11).
+
+    A contract's template rendered, then a signatures page rendered after
+    it: one PDF of two renders. Each page is copied as it is, its content
+    never decoded; each document's object streams decode under
+    ``max_decoded``, in all, as ``overlay_pdf``'s do. The documents'
+    outlines (bookmarks) are left out. ``annotations="drop"`` leaves out
+    every page's annotations, and the forms, as ``overlay_pdf``'s does for
+    the pages it lays over. The work is CPU-bound: in async code, run it in
+    a thread.
+
+    Raises:
+        ImportError: ``domainkit[documents]`` is not installed.
+        ValueError: No document is given, ``max_decoded`` is not more than
+            0, or ``annotations`` is neither ``"keep"`` nor ``"drop"``.
+        DocumentError: A document cannot be read or is encrypted, or they
+            decode past ``max_decoded``.
+    """
+    if not documents:
+        raise ValueError("join_pdfs takes one document or more.")
+    if annotations not in {"keep", "drop"}:
+        raise ValueError(f'annotations is "keep" or "drop", not {annotations!r}.')
+    pypdf = _pypdf()
+    budget = DecodeBudget(
+        pypdf,
+        max_decoded,
+        "The documents decode",
+        refuse=DocumentError,
+        xref_entries=XREF_ENTRIES,
+    )
+    with budget.limited():
+        readers = [
+            _reader(pypdf, data, f"Document {number}", budget)
+            for number, data in enumerate(documents, start=1)
+        ]
+        excluded = ("/Annots", "/B") if annotations == "drop" else ()
+        try:
+            writer = pypdf.PdfWriter()
+            for reader in readers:
+                writer.append(reader, import_outline=False, excluded_fields=excluded)
+            if annotations == "drop":
+                writer.root_object.pop("/AcroForm", None)
+            out = io.BytesIO()
+            writer.write(out)
+        except DocumentError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - pypdf raises many kinds on a bad page.
+            budget.refuse_tallied()
+            raise DocumentError(
+                f"The documents could not be joined ({type(exc).__name__})."
+            ) from None
+        budget.refuse_tallied()
         return out.getvalue()
 
 

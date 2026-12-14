@@ -18,7 +18,6 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   shows a link. Off by default, as prose a line cuts so (`Ltd. com…`)
   shows one too ([Typed text](docs/auth/actions.md), ADR 0180's amendment
   of 2026-12-14) (user report A17).
-
 - `command_route(..., require_if_match=True)` asks `If-Match` of one
   command route on one aggregate (`428 precondition_required` without,
   and OpenAPI says so), on a resource whose other routes need none;
@@ -60,7 +59,6 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   "An SMS provider of your own" is written on it, and sends the message's
   id ([recipes/sms-backend.md](docs/recipes/sms-backend.md)) (user report
   N3).
-
 - `keep_append_only(tables, *, database, required)`
   (`domainkit.db.protection`): from a domain's `ready()`, a project's
   append-only tables get their triggers after each `migrate`, and a check
@@ -89,6 +87,31 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   of work, take no second connection from the pool. It is read-only, and
   its exit leaves the other's transaction as it is
   ([Locks](docs/databases.md#locks)) (user report M1).
+- `Placeholders.unseen` (`domainkit.documents`): the names `placeholders`
+  finds where a reader may never show them, though `fill_docx` fills
+  them there: a part the document relates to nothing, one branch of an
+  `mc:AlternateContent` and not the others, an element of an
+  `mc:Ignorable` namespace. A value written there reached whoever got the
+  file, unseen by whoever reviewed it; refuse such a template
+  ([Listing the placeholders](docs/documents.md#listing-the-placeholders))
+  (user report U10).
+- `overlay_pdf(..., annotations="drop")` drops the annotations of the
+  pages laid over and the document's form: a reader draws them over the
+  page's content, so a white square or a field's box covered what the
+  overlay wrote
+  ([Laying text over a PDF](docs/documents.md#laying-text-over-a-pdf))
+  (user report U10).
+- `join_pdfs(*documents, max_decoded=..., annotations=...)`
+  (`domainkit.documents`) makes one PDF of the pages of several, in
+  order, each copied as it is, within the decode bound `overlay_pdf`
+  keeps: a template rendered, then a page of signatures
+  ([Joining PDFs](docs/documents.md#joining-pdfs)) (user report U7).
+- `fill_docx(..., isolate=True)`, and `afill_docx`'s, writes each line of
+  each value between the marks that isolate its direction (U+2068,
+  U+2069), as HTML's `<bdi>` does: a Latin name in an Arabic sentence no
+  longer moves the words around it
+  ([Arabic and other scripts](docs/documents.md#arabic-and-other-scripts))
+  (user report U7).
 
 ### Changed
 
@@ -98,7 +121,6 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   the fields were blank. A hook can read the person's address or number
   still, to find the copies it keeps under them
   ([Erasure](docs/privacy.md#erasure-privacy-erase)) (user report R2).
-
 - `holds_link(text, numbers=False)` and `shows_link`'s read a round
   bracket as the mark of a number to call only after a plus sign
   (`+20 (2) 2345 6789`): a landline's area code, a year or an amount in
