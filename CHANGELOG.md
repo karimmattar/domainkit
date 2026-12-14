@@ -40,6 +40,12 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   (user report M1).
 - `Drained.waiting` (`domainkit.contrib.messaging.testing`): the messages
   a `drain(delayed=True)` left waiting for their time (user report M1).
+- `SqlAlchemyUnitOfWork(within=uow)` reads in another unit of work's
+  transaction, on its connection, where that one is open on the same
+  database: another domain's reads under a lock, or inside a route's unit
+  of work, take no second connection from the pool. It is read-only, and
+  its exit leaves the other's transaction as it is
+  ([Locks](docs/databases.md#locks)) (user report M1).
 
 ### Changed
 
@@ -59,6 +65,11 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   due round after round, under a frozen clock that never frees them,
   until `QueuedWorkFailed`. Work that runs beside them makes them due
   again ([Testing](docs/contrib/messaging.md#testing)) (user report M1).
+- `notify_user(..., uow=uow)` (`domainkit.contrib.devices.push`) reads the
+  user's tokens in `uow`'s transaction (`within`): under SQLite's write
+  lock, a burst of requests waiting for the lock held every connection of
+  the pool, and the holder's second unit of work waited for one until
+  `POOL_TIMEOUT` (user report M1).
 - The test plugin disposes an async test's database engines on its loop
   once the test and its fixtures are done: each async test runs on a loop
   of its own, and one that opened units of work without `async_client`

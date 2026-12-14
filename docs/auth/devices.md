@@ -579,7 +579,10 @@ sent = await notify_user(
 `notify_user(user_id, title, body, *, data=None, uow=None)` queues one
 notification per token, for the backend of its platform
 (`NOTIFICATIONS.PUSH_BACKENDS`), and returns how many. With `uow`, they
-go out when it commits. A token that its service no longer knows is
+go out when it commits, and the tokens are read in its transaction, where
+it is open on the devices' database (*new in 2.11*): no second
+connection is taken, so a use case may notify under a lock it holds
+([locks](../databases.md#locks)). A token that its service no longer knows is
 forgotten when the worker learns so (`PushTokenExpired`).
 
 ## What is audited

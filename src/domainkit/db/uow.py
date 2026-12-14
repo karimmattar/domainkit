@@ -69,7 +69,13 @@ from sqlalchemy.orm.exc import FlushError, StaleDataError
 from domainkit import tasks
 from domainkit.apps import registry
 from domainkit.conf import settings
-from domainkit.db.connections import INTERNAL, SETTLE_TIMEOUT, Reads, connections
+from domainkit.db.connections import (
+    INTERNAL,
+    SETTLE_TIMEOUT,
+    ReadOnlySession,
+    Reads,
+    connections,
+)
 from domainkit.db.errors import CONNECTION_EXCEPTION, duplicate_value
 from domainkit.db.hooks import on_committed, on_stage
 from domainkit.db.orm import mapper_registry, metadata
@@ -191,6 +197,21 @@ class SqlAlchemyUnitOfWork(UnitOfWork):
     read-only::
 
         async with AccountsUnitOfWork(reads=Reads.STATEMENTS) as uow: ...
+
+    ``within`` (since 2.11) reads in another unit of work's transaction,
+    on its connection, where that one is open on the same database: no
+    second connection is taken from the pool, and what it holds (a
+    lock, ``get_for_update``, rows it flushed) is seen. Another domain's
+    reads under a lock, or inside a route's unit of work, so need no
+    connection of their own, which a burst of such requests, each holding
+    its first while it waited for a second, would run out of::
+
+        async with DevicesUnitOfWork(within=uow) as devices: ...
+
+    Such a unit of work is read-only, with a session of its own (its
+    aggregates are never flushed by the other's commit); its exit and
+    ``rollback`` leave the other's transaction as it is. Where the other is
+    not open, or on another database, it opens its own, read-only.
     """
 
     database: str | None = None
@@ -216,6 +237,12 @@ class SqlAlchemyUnitOfWork(UnitOfWork):
     """
     _replicated: str | None = None
     """The primary whose replicas this read-only unit of work reads."""
+    _within: "SqlAlchemyUnitOfWork | None" = None
+    """The unit of work whose transaction this one reads in (``within``)."""
+    _joined: bool = False
+    """Whether its session is on ``_within``'s connection, while it is open."""
+    _open: bool = False
+    """Whether it is open: entered, and not left yet."""
     session: AsyncSession
     schema: str | None
     """The tenant's schema its transactions use (``TENANCY.SCHEMA_DATABASES``)."""
@@ -230,6 +257,7 @@ class SqlAlchemyUnitOfWork(UnitOfWork):
         reads: Reads | str | None = None,
         isolation: Isolation | str | None = None,
         replica: bool | None = None,
+        within: "SqlAlchemyUnitOfWork | None" = None,
     ) -> None:
         """Resolve the database now, so a missing shard key fails before any work.
 
@@ -241,13 +269,26 @@ class SqlAlchemyUnitOfWork(UnitOfWork):
         ``isolation`` sets the isolation level of its transactions, in place
         of the class's.
 
+        ``within`` reads in that unit of work's transaction, read-only
+        (see the class).
+
         Raises:
             ValueError: ``reads`` is not a ``Reads`` value, or asks a unit of
                 work that writes (``readonly=False``) to read without its
                 transaction: one that writes always has one. Or
                 ``isolation`` is not an ``Isolation`` level, or is given to
-                a read-only unit of work.
+                a read-only unit of work. Or ``within`` is given with
+                ``readonly=False``, ``reads``, or ``isolation``: it reads
+                in that transaction, as it is.
         """
+        if within is not None:
+            if readonly is False or reads is not None or isolation is not None:
+                raise ValueError(
+                    "within= reads in that unit of work's transaction, as it "
+                    "is: it takes no readonly=False, reads= or isolation=."
+                )
+            readonly, replica = True, False
+            self._within = within
         super().__init__(events=events, readonly=readonly)
         if reads is not None:
             self.reads = Reads(reads)
@@ -287,8 +328,22 @@ class SqlAlchemyUnitOfWork(UnitOfWork):
         """Open a session and the repositories that share it.
 
         A read-only unit of work reads the replica it chose while it still
-        may, or another, or the primary (``router.read_alias``).
+        may, or another, or the primary (``router.read_alias``). One made
+        ``within`` another, open on the same database, reads on its
+        connection, in its transaction.
         """
+        within = self._within
+        if within is not None and within._open and within.alias == self.alias:
+            connection = await within.session.connection()
+            self.session = AsyncSession(
+                bind=connection,
+                expire_on_commit=False,
+                join_transaction_mode="rollback_only",
+                sync_session_class=ReadOnlySession,
+            )
+            self._joined = self._open = True
+            self.create_repositories(self.session)
+            return await super().__aenter__()
         if self._replicated is not None:
             self.alias = router.read_alias(self._replicated, self.alias)
         if self.isolation is None:
@@ -310,6 +365,7 @@ class SqlAlchemyUnitOfWork(UnitOfWork):
                 partial(_search_path, self.schema),
             )
         self.create_repositories(self.session)
+        self._open = True
         return await super().__aenter__()
 
     async def __aexit__(
@@ -320,6 +376,9 @@ class SqlAlchemyUnitOfWork(UnitOfWork):
     ) -> None:
         """Close the session, which rolls back anything not committed.
 
+        One ``within`` another's transaction closes its own session alone:
+        the connection, and the transaction, stay the other's.
+
         Unlike ``rollback()``, closing detaches loaded aggregates without
         expiring them, so a use case can return what it read. A unique
         violation from a flush inside the block becomes ``DuplicateValue``.
@@ -328,6 +387,11 @@ class SqlAlchemyUnitOfWork(UnitOfWork):
         of its own (``_close_cut_off``).
         """
         self._deferred.clear()
+        self._open = False
+        if self._joined:
+            self._joined = False
+            await self.session.close()  # Not the connection's transaction.
+            return
         task = asyncio.current_task()
         if isinstance(exc, asyncio.CancelledError) or (
             task is not None and task.cancelling()
@@ -428,8 +492,12 @@ class SqlAlchemyUnitOfWork(UnitOfWork):
 
         A rollback expires every loaded aggregate; read lazily, that would
         need I/O outside ``await`` (``MissingGreenlet``), so they are read
-        again now, as stored (DATA-19). Those added since are gone.
+        again now, as stored (DATA-19). Those added since are gone. One
+        ``within`` another's transaction rolls nothing back: it wrote
+        nothing, and the transaction is the other's.
         """
+        if self._joined:
+            return
         await self.session.rollback()
         await reload_expired(self.session)
 

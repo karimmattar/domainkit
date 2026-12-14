@@ -247,6 +247,7 @@ A `SqlAlchemyUnitOfWork` also takes these arguments:
 | `replica=` | `replica` | `False` keeps a read-only unit of work on the primary. |
 | `reads=` | `reads` | How a read-only unit of work reads (`Reads`), and makes it read-only ([queries](queries.md#how-read-only-work-reads)). |
 | `isolation=` | `isolation` | The isolation level of its transactions (`Isolation`). |
+| `within=` | | Reads in another unit of work's transaction, on its connection, where that one is open on the same database ([locks](#locks); *new in 2.11*). |
 | `events=` | | The `EventBus` to publish to. |
 
 Inside the block, `uow.session` is the SQLAlchemy `AsyncSession`, and
@@ -1062,6 +1063,24 @@ unless they say so.
 - `await uow.lock("payout:" + str(account_id))` holds a lock by name
   until the transaction ends, for work that has no row to lock. Take the
   lock before you read what it guards.
+- A read of another domain's tables under the lock goes through a unit
+  of work made `within` the one that holds it (*new in 2.11*):
+  `DevicesUnitOfWork(within=uow)` reads in that transaction, on its
+  connection, and takes none of the pool. A second unit of work of its
+  own would wait for a connection: on SQLite, every request waiting for
+  the write lock holds one, and a burst of them leaves none for the
+  holder, which then waits out `POOL_TIMEOUT`. One made `within` is
+  read-only, and its exit leaves the other's transaction as it is; where
+  the other is not open, or is on another database, it opens its own.
+
+  ```python
+  async with AccountsUnitOfWork() as uow:
+      await uow.lock("payout:" + str(account_id))
+      async with DevicesUnitOfWork(within=uow) as devices:
+          held = await devices.push_tokens.of_user(user_id)
+      ...
+      await uow.commit()
+  ```
 
 | Where | What `uow.lock(name)` takes |
 | --- | --- |
