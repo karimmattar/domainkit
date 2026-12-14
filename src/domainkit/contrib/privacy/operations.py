@@ -52,6 +52,7 @@ from .models import (
     personal_models,
     retention_policies,
 )
+from .retention import Retained
 
 logger = logging.getLogger(__name__)
 
@@ -189,22 +190,67 @@ class ErasureHeld(BusinessRuleViolation):
 async def erasure_holds(subject: str, reason: str) -> dict[str, str]:
     """What each domain's ``on_retain_subject`` says holds the erasure, by domain.
 
+    A domain that keeps only part of the person (``Retained``) holds
+    nothing here.
+
     Raises:
         ImproperlyConfigured: A check answered something other than a
-            sentence or None.
+            sentence, what it retains, or None.
+    """
+    held, _ = await _asked(subject, reason)
+    return held
+
+
+async def _asked(
+    subject: str, reason: str
+) -> tuple[dict[str, str], dict[str, Retained]]:
+    """What each domain's ``on_retain_subject`` holds whole, and what it retains.
+
+    Raises:
+        ImproperlyConfigured: A check answered something other than a
+            sentence, what it retains, or None; or retains an aggregate
+            that is not its own, or holds no personal fields.
     """
     held: dict[str, str] = {}
+    retained: dict[str, Retained] = {}
     for hook in on_retain_subject:
         found = await hook.call(subject, reason)
         if found is None:
             continue
+        if isinstance(found, Retained):
+            _check_retained(hook.domain, found)
+            kept = retained.get(hook.domain)
+            retained[hook.domain] = (
+                found
+                if kept is None
+                else Retained(kept.reason, (*kept.aggregates, *found.aggregates))
+            )
+            continue
         if not isinstance(found, str) or not _TEXT.fullmatch(found):
             raise ImproperlyConfigured(
                 f"The on_retain_subject hook of {hook.domain!r} answered {found!r}: "
-                "a sentence of 1 to 255 printable characters, or None."
+                "a sentence of 1 to 255 printable characters, what it retains "
+                "(Retained), or None."
             )
         held.setdefault(hook.domain, found)
-    return held
+    return held, retained
+
+
+def _check_retained(domain: str, retained: Retained) -> None:
+    """Refuse an aggregate ``domain`` retains that has no personal field of its own.
+
+    Raises:
+        ImproperlyConfigured: One is another domain's, or holds no
+            ``Personal`` field.
+    """
+    own = {model.cls for model in personal_models() if model.domain == domain}
+    for aggregate in retained.aggregates:
+        if aggregate not in own:
+            raise ImproperlyConfigured(
+                f"The on_retain_subject hook of {domain!r} retains "
+                f"{aggregate.__qualname__}, which is no aggregate of {domain!r} "
+                "with Personal fields: a domain keeps only its own."
+            )
 
 
 async def erase_subject(subject: str, *, reason: str = REQUEST) -> int:
@@ -222,11 +268,17 @@ async def erase_subject(subject: str, *, reason: str = REQUEST) -> int:
     First, every domain's ``on_retain_subject`` is asked whether the
     subject's data must be kept for now: if any says so, nothing is
     erased, ``privacy.erase`` is recorded as denied with the reasons, and
-    ``ErasureHeld`` is raised (FIN-94). The ``on_erase_subject`` hooks of
-    the domains that may hold an erasure run first, before anything else
-    is erased: one of them may check again as it erases, under its own
-    locks, and hold the erasure then (the ledger, when money landed after
-    the check, SEC-16b-4), recorded and raised the same way.
+    ``ErasureHeld`` is raised (FIN-94). One that keeps part of it
+    (``Retained``, since 2.11) lets the rest go: the ``Personal`` fields
+    of the aggregates it names stay, and ``privacy.erase`` records what
+    each domain retained. The ``on_erase_subject`` hooks of the domains
+    that may hold an erasure run first, before anything else is erased:
+    one of them may check again as it erases, under its own locks, and
+    hold the erasure then (the ledger, when money landed after the check,
+    SEC-16b-4), recorded and raised the same way. Then, since 2.11, the
+    other domains' hooks, and only then the ``Personal`` fields: every
+    hook can still read the person's address or number, to find the
+    copies it keeps under them (user report R2).
 
     Raises:
         ErasureHeld: A domain holds the erasure.
@@ -238,7 +290,8 @@ async def erase_subject(subject: str, *, reason: str = REQUEST) -> int:
     """
     check_subject(subject)
     check_reason(reason)
-    if held := await erasure_holds(subject, reason):
+    held, retained = await _asked(subject, reason)
+    if held:
         await record(
             "privacy.erase",
             Outcome.DENIED,
@@ -268,8 +321,14 @@ async def erase_subject(subject: str, *, reason: str = REQUEST) -> int:
             reason=reason,
         )
         raise
+    for domain, hooks in groups:
+        if domain not in holding:
+            await _erase_copies(domain, hooks, subject, reason)
+    kept = {aggregate for each in retained.values() for aggregate in each.aggregates}
     erased = 0
     for model in personal_models():
+        if model.cls in kept:
+            continue
         for of, fields in model.subjects.items():
             value = _subject_value(model, of, subject)
             if value is _NO_MATCH:
@@ -279,11 +338,17 @@ async def erase_subject(subject: str, *, reason: str = REQUEST) -> int:
                     model, alias, model.columns[of] == value, fields, reason
                 )
                 erased += changed
-    for domain, hooks in groups:
-        if domain not in holding:
-            await _erase_copies(domain, hooks, subject, reason)
     await forget(subject)
-    await record("privacy.erase", target=subject, aggregates=erased, reason=reason)
+    if retained:
+        await record(
+            "privacy.erase",
+            target=subject,
+            aggregates=erased,
+            reason=reason,
+            retained={domain: each.reason for domain, each in retained.items()},
+        )
+    else:
+        await record("privacy.erase", target=subject, aggregates=erased, reason=reason)
     return erased
 
 
@@ -482,7 +547,8 @@ class Purged:
     """``<domain>.<table>``."""
     database: str
     action: str
-    """``deleted`` or ``erased`` (``would delete``, ``would erase`` in a dry run)."""
+    """``deleted``, ``erased``, or ``purged`` by the domain's own ``purge``
+    (``would delete``, ``would erase``, ``would purge`` in a dry run)."""
     count: int
     before: datetime | date
     refused: str | None = None
@@ -502,15 +568,22 @@ async def purge(*, dry_run: bool = False, now: datetime | None = None) -> list[P
 
     Old rows are deleted, or their aggregates' personal fields erased, in
     transactions of ``BATCH_SIZE``, so a purge never holds a table long. A
-    table the database refuses to purge (append-only, or still referenced)
-    is reported and recorded, and the others go on. ``dry_run`` only
-    counts.
+    policy with a ``purge`` of its own (since 2.11) has it purge each row
+    due, by its primary key, a batch read at a time. A table the database
+    refuses to purge (append-only, or still referenced) is reported and
+    recorded, and the others go on. ``dry_run`` only counts.
     """
     moment = now or clock.now()
     results: list[Purged] = []
     for policy in retention_policies():
         cutoff = policy.cutoff(moment)
-        action = "deleted" if policy.model is None else "erased"
+        action = (
+            "purged"
+            if policy.retention.purge is not None
+            else "deleted"
+            if policy.model is None
+            else "erased"
+        )
         for alias in policy.aliases():
             if dry_run:
                 count = await _count(policy, alias, cutoff)
@@ -520,7 +593,9 @@ async def purge(*, dry_run: bool = False, now: datetime | None = None) -> list[P
                 continue
             progress = _Progress()
             try:
-                if policy.model is None:
+                if policy.retention.purge is not None:
+                    await _purge_old(policy, alias, cutoff, progress)
+                elif policy.model is None:
                     await _delete_old(policy, alias, cutoff, progress)
                 else:
                     await _erase_old(policy.model, policy, alias, cutoff, progress)
@@ -586,6 +661,35 @@ async def _delete_old(
         progress.count += result.rowcount
         if result.rowcount < BATCH_SIZE:
             return
+
+
+async def _purge_old(
+    policy: Policy, alias: str, cutoff: datetime | date, progress: _Progress
+) -> None:
+    """Have the domain's own ``purge`` purge each old row, by its primary key.
+
+    The keys are read a batch at a time, in order, each batch after the
+    last: a row the purge leaves is not asked again in this run.
+    """
+    purge_row = policy.retention.purge
+    assert purge_row is not None  # noqa: S101 - purge() chose this for it.
+    keys = list(policy.table.primary_key.columns)
+    after: tuple[Any, ...] | None = None
+    while True:
+        query = select(*keys).where(_old(policy, cutoff))
+        if after is not None:
+            query = query.where(
+                keys[0] > after[0] if len(keys) == 1 else tuple_(*keys) > after
+            )
+        query = query.order_by(*keys).limit(BATCH_SIZE)
+        async with connections.engine(alias).connect() as connection:
+            found = [tuple(row) for row in await connection.execute(query)]
+        for row in found:
+            await purge_row(row[0] if len(keys) == 1 else row)
+            progress.count += 1
+        if len(found) < BATCH_SIZE:
+            return
+        after = found[-1]
 
 
 async def _erase_old(

@@ -133,7 +133,9 @@ Keep tables append-only in the database itself (PostgreSQL).
 - `ROW_TRIGGER`: `pg_trigger.tgtype` of `BEFORE UPDATE OR DELETE ... FOR EACH ROW`.
 - `TRUNCATE_TRIGGER`: `pg_trigger.tgtype` of `BEFORE TRUNCATE ... FOR EACH STATEMENT`.
 - `append_only_body`: The body of the triggers' function for `table`: refuse, whatever the change.
+- `append_only_problems`: What `unprotected` finds, as checks: `<label>.E001`, `E002` (since 2.11).
 - `append_only_statements`: The statements that protect `table`, and those that undo them.
+- `keep_append_only`: Keep `tables` append-only: made after `migrate`, checked at startup.
 - `migrate_command`: The command that makes the triggers of a place `unprotected` names.
 - `missing_append_only`: The triggers of `tables` the connection's schema lacks, disabled, or changed.
 - `protect_append_only`: Make the triggers of each of `tables` there is, afresh; the tables protected.
@@ -213,6 +215,7 @@ Domain-driven design building blocks ("seedwork").
 - `Range`: `Annotated` metadata: a number from `min` to `max`, both included.
 - `ReadOnlyError`: A read-only unit of work was asked to commit.
 - `Reference`: The id of another aggregate, which is referenced by id only (`Reference[XId]`).
+- `Referenced`: The aggregate a `Reference` field names meets `criteria`.
 - `Repository`: Load and store aggregates of one type; subclasses implement `_` methods.
 - `Retry`: How `UnitOfWork.run` runs its work again when the transaction lost a race.
 - `RowLock`: Lock the rows a query returns until the transaction ends (`FOR UPDATE`).
@@ -228,6 +231,7 @@ Domain-driven design building blocks ("seedwork").
 - `UnitOfWork`: Transaction boundary; subclasses expose repositories as attributes.
 - `UnknownField`: A query names a field the class does not have.
 - `Unset`: The type of `UNSET`: a field the request left out, as opposed to None.
+- `Unversioned`: `Annotated` metadata: a change of the field alone leaves the version.
 - `UseCase`: A use case: its command, and how to run it in a unit of work.
 - `ValueObject`: Immutable value defined only by its attributes; equal values are equal.
 - `event_bus`: Process-wide bus used by units of work unless they are given another.
@@ -265,6 +269,7 @@ Queries over aggregates: criteria, ordering, and specifications.
 - `Measure`: What `repository.aggregate` works out over the aggregates selected.
 - `Min`: The smallest value of a field whose values sort.
 - `Ordering`: Sort by one field of the aggregate itself.
+- `Referenced`: The aggregate a `Reference` field names meets `criteria`.
 - `RowLock`: Lock the rows a query returns until the transaction ends (`FOR UPDATE`).
 - `Selection`: Which aggregates to load, in which order, and how many.
 - `Specification`: A named business rule about aggregates, for Python and for queries.
@@ -383,6 +388,7 @@ Removing the stored files a committed change dropped, once no row keeps them.
 - `forget_files`: Forget the columns declared for `storage`, or for every storage (tests).
 - `keeps_files`: Declare that `columns` hold names of `storage`'s files, one per row.
 - `remove_unreferenced`: Delete each of `names` from `storage` that no row keeps.
+- `remove_unreferenced_within`: Delete each of `names` that no row keeps, read in `uow`'s transaction.
 
 ## `domainkit.storage.gcs`
 
@@ -410,6 +416,14 @@ What object stores share: ranged reads, parts, presigned URLs.
 
 - `S3Storage`: Files in one bucket of S3, or of a store that speaks its API.
 - `WriteOnceIgnored`: The S3 store ignores `If-None-Match: *`: presigned uploads are refused.
+
+## `domainkit.storage.sealed`
+
+A storage that seals what it keeps under a person's key (crypto-shredding).
+
+- `SEGMENT`: Bytes of the file sealed in each segment; the last holds what is left.
+- `FileShredded`: The file's subject was erased: its key is gone, and it never opens again.
+- `SealedStorage`: `storage`'s files, sealed under `subject`'s key as they are saved.
 
 ## `domainkit.storage.scanning`
 

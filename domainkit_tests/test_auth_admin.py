@@ -975,6 +975,8 @@ def test_staff_delete_users(api: Api) -> None:
         {
             "user_id": str(bob),
             "username": run_async(pseudonym_of(str(bob), "username", "bob")),
+            "email": None,  # Never proved (since 2.11: the proved one, as a pseudonym).
+            "mobile_number": None,
         }
     ]
     assert create_user("bob") != bob

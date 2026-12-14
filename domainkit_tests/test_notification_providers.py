@@ -14,6 +14,7 @@ import jwt
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
+from pydantic import SecretStr
 
 from domainkit.contrib.mail import EmailMessage, MailDeliveryFailed, MailRefused
 from domainkit.contrib.mail import providers as mail_providers
@@ -32,10 +33,14 @@ from domainkit.contrib.notifications.push import (
 )
 from domainkit.contrib.notifications.sms import (
     HuaweiSmsBackend,
+    ProviderOptions,
+    ProviderSmsBackend,
     SnsSmsBackend,
     TwilioSmsBackend,
     UnifonicSmsBackend,
     VonageSmsBackend,
+    json_of,
+    shared_client,
     wsse,
 )
 from domainkit.outbound import client as client_module
@@ -816,3 +821,99 @@ async def test_mail_refusals_that_last_are_not_tried_again(
     assert failed.value.code == code
     assert str(failed.value).endswith(f"{code}.")
     assert "ann@example.com" not in str(failed.value)
+
+
+class ProjectOptions(ProviderOptions):
+    """A provider of a project's own: its token, and where it is."""
+
+    URL: str = "https://sms.example"
+    TOKEN: SecretStr
+    SENDER: str
+
+
+class ProjectSmsBackend(ProviderSmsBackend):
+    """A JSON API, as ``docs/recipes/sms-backend.md`` writes one."""
+
+    name = "Example SMS"
+    Options = ProjectOptions
+    options: ProjectOptions
+    lasting = frozenset({"invalid_number"})
+
+    async def send(self, message: SmsMessage) -> None:
+        """POST the message, with its id; a refusal names the provider's code."""
+        answer = await self.client.post(
+            f"{self.options.URL}/v1/messages",
+            json={"id": str(message.message_id), "to": message.to},
+        )
+        if answer.status_code != 201:
+            body = json_of(answer) or {}
+            raise self.refused(body.get("code", answer.status_code))
+
+
+OWN = {"TOKEN": "sk-live-very-secret", "SENDER": "Acme"}
+
+
+async def test_a_provider_of_a_projects_own_is_written_on_the_public_base(
+    provider: Any,  # noqa: ANN401
+) -> None:
+    """Shared client, unreachable as a coded failure, lasting codes (user report N3).
+
+    The recipe made a client per backend, and the worker a backend per
+    message: its breaker never counted two failures. A timeout left as
+    ``httpx2``'s, and no code kept. ``ProviderSmsBackend`` is public since
+    2.11.
+    """
+    calls = provider(
+        httpx2.Response(201),
+        httpx2.Response(400, json={"code": "invalid_number"}),
+        httpx2.Response(503),
+        httpx2.ReadTimeout("slow"),
+    )
+    first, second = ProjectSmsBackend(OWN), ProjectSmsBackend(OWN)
+
+    assert first.client is second.client is shared_client(10.0)
+    assert await first.send_messages([SMS]) == 1
+    assert calls.json(0) == {"id": str(SMS.message_id), "to": PHONE}
+    with pytest.raises(NotificationRefused) as refused:
+        await second.send_messages([SMS])
+    assert refused.value.code == "invalid_number"
+    with pytest.raises(NotificationFailed) as failed:
+        await second.send_messages([SMS])
+    assert type(failed.value) is NotificationFailed
+    assert failed.value.code == "503"
+    with pytest.raises(NotificationFailed, match=r"\(ReadTimeout\)") as late:
+        await second.send_messages([SMS])
+    assert type(late.value) is NotificationFailed
+    assert late.value.code == "unreachable"
+    assert PHONE not in str(late.value)
+
+
+@pytest.mark.parametrize(
+    ("backend", "options", "secret"),
+    [
+        (ProjectSmsBackend, {"TOKEN": "sk-live-very-secret"}, "sk-live-very-secret"),
+        (
+            TwilioSmsBackend,
+            {"AUTH_TOKEN": "tw-secret", "FROM": "+15005550006"},
+            "tw-secret",
+        ),
+        (
+            VonageSmsBackend,
+            {"API_KEY": "k", "API_SECRET": "vo-secret", "FROM": 7},
+            "vo-secret",
+        ),
+    ],
+)
+def test_a_refused_option_never_prints_a_secret(
+    backend: type[ProviderSmsBackend], options: dict[str, Any], secret: str
+) -> None:
+    """A missing or mistyped option names the option, not the values given (N3).
+
+    Pydantic's error for a missing option printed every option given, the
+    secret included, and startup logged it.
+    """
+    with pytest.raises(ValueError, match=r"Field required|valid string") as refused:
+        backend(options)
+
+    assert secret not in str(refused.value)
+    assert "input_value" not in str(refused.value)

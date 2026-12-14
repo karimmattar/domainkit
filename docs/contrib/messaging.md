@@ -1025,7 +1025,14 @@ async def test_signup_welcomes(db, outbox, captured_events):
 `await drain()` runs every due message of every outbox in the test's
 process, until none is left, and returns a `Drained` (`ran`, and
 `failures`). With `delayed=True`, it makes delayed messages and retries
-due first. It does not queue periodic tasks.
+due first. It does not queue periodic tasks. *New in 2.11*: with
+`delayed=True`, a round whose every run asked to run later (`RunLater`,
+a task waiting for a cap) or was held back by its rate is the last: the
+frozen clock would never free them, and 2.10 ran them round after round
+until `QueuedWorkFailed`. They stay waiting, counted in
+`Drained.waiting`; while other work runs beside them, they are made due
+again, for what it may free. `outbox.run_queued(delayed=True)` ends so
+too.
 
 `with tasks_kept():` puts the registered tasks back as they were when
 the block ends: tasks that the block registered (`@task` in a test) are

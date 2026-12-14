@@ -1951,13 +1951,15 @@ class _Package:
 
         Parsed by lxml without entities, a DTD or the network (the bytes
         hold none: ``_xml`` refused them). An element is dropped once read,
-        so a large part is not held whole.
+        so a large part is not held whole. ``CHUNK`` bytes are fed at a
+        time, and every element read before lxml stops is given before it
+        is refused, as a reader reads that far (``iterparse`` drops those
+        of the last bytes it read since lxml 6.2).
 
         Raises:
             FileRefused: It is not XML, or the time ran out.
         """
-        events = self.etree.iterparse(
-            io.BytesIO(data),
+        parser = self.etree.XMLPullParser(
             events=("end",),
             resolve_entities=False,
             no_network=True,
@@ -1965,18 +1967,30 @@ class _Package:
             huge_tree=False,
         )
         clock = self.budget.clock
-        try:
-            for index, (_, element) in enumerate(events):
+        index, at, stopped = 0, 0, None
+        while True:
+            try:
+                if at < len(data):
+                    parser.feed(data[at : at + CHUNK])
+                else:
+                    parser.close()
+            except self.etree.XMLSyntaxError as exc:
+                stopped = exc
+            for _, element in parser.read_events():
                 if index % DEADLINE_EVERY == 0:
                     clock.check()
+                index += 1
                 yield element
                 element.clear(keep_tail=True)
                 parent = element.getparent()  # None for the root, which a
                 # comment or an instruction may come before.
                 while parent is not None and element.getprevious() is not None:
                     del parent[0]
-        except self.etree.XMLSyntaxError as exc:
-            raise FileRefused(DAMAGED, code=UNREADABLE) from exc
+            if stopped is not None:
+                raise FileRefused(DAMAGED, code=UNREADABLE) from stopped
+            if at >= len(data):
+                return
+            at += CHUNK
 
     def _inflated(self, data: bytes) -> bytes:
         """What the gzip stream ``data`` inflates to, counted against the budget.

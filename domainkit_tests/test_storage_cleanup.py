@@ -5,7 +5,9 @@ committed, nor checked that no other row still held its name; a project
 wrote durable handlers for it, reading on the primary (user report U5).
 ``remove_unreferenced`` is that handler, deferred by the use case: it runs
 after the commit, asks every column declared to keep the storage's names
-on the primary, and deletes only what no row holds.
+on the primary, and deletes only what no row holds. Since 2.11 it also
+decides in a caller's transaction, under its lock
+(``remove_unreferenced_within``; user report M1).
 """
 
 from collections.abc import AsyncIterator, Iterator
@@ -31,6 +33,7 @@ from domainkit.storage.cleanup import (
     forget_files,
     keeps_files,
     remove_unreferenced,
+    remove_unreferenced_within,
 )
 from domainkit_tests.conftest import ALPHA, MakeDatabase
 
@@ -236,6 +239,50 @@ async def test_columns_are_declared_beside_tables_as_the_framework_lays_them_out
 async def test_an_empty_name_is_passed_over(replicated: None) -> None:
     """A nullable column's ``None``, deferred as is: nothing asked or deleted."""
     await remove_unreferenced([None, ""])
+
+
+@pytest.fixture
+async def one_connection(database_url: str) -> AsyncIterator[None]:
+    """A pool of one connection, this file's tables, a memory storage."""
+    with override_settings(
+        DATABASES={
+            "default": {
+                "URL": database_url,
+                "POOL_SIZE": 1,
+                "MAX_OVERFLOW": 0,
+                "POOL_TIMEOUT": 5,
+            }
+        },
+        STORAGES=MEMORY,
+    ):
+        storages.reset()
+        await create("default")
+        yield
+        await connections.close_all()
+
+
+async def test_a_name_is_decided_under_the_callers_lock(one_connection: None) -> None:
+    """Read in the caller's transaction, under its lock (user report M1).
+
+    The caller holds the lock a use case that keeps a row of the file
+    takes too, and its own row, flushed and not committed, keeps the
+    file. Read in a unit of work of its own, it could not be decided
+    under the lock: here, with one connection, that one would wait for
+    the caller's.
+    """
+    storage = storages["default"]
+    assert isinstance(storage, MemoryStorage)
+    digest = "a" * 64
+    shared = await storage.save(b"%PDF", name=f"sources/{digest}.pdf")
+    dropped = await storage.save(b"%PDF", name=f"sources/{'b' * 64}.pdf")
+    async with SqlAlchemyUnitOfWork() as uow:
+        await uow.lock("source:" + digest)
+        await uow.session.execute(insert(DocumentRow).values(id="doc", file=shared))
+
+        await remove_unreferenced_within(uow, [shared, dropped])
+
+        assert set(storage.files) == {shared}
+        await uow.commit()
 
 
 @pytest.fixture

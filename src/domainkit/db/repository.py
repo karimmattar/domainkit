@@ -29,7 +29,7 @@ from sqlalchemy.sql.expression import Executable
 from domainkit.db.encrypted import guarded_attributes
 from domainkit.db.errors import duplicate_value
 from domainkit.db.money import money_columns
-from domainkit.db.orm import metadata
+from domainkit.db.orm import metadata, unversioned_names
 from domainkit.db.query import (
     column_of,
     compile_criteria,
@@ -417,7 +417,7 @@ class SqlAlchemyRepository[AggregateT: AggregateRoot[Any], IdT: Hashable](
             await self.session.flush()
             return len(found)
         version = mapper.version_id_col
-        if version is not None:
+        if version is not None and not set(values) <= unversioned_names(model):
             changes[mapper.get_property_by_column(version).key] = version + 1
         statement = self._where(update(model), scope).values(changes)
         result = await self.session.execute(

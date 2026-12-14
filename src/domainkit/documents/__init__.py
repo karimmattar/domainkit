@@ -17,8 +17,9 @@
   reads them. ``afill_docx`` and ``aplaceholders`` are their async forms,
   at most ``DOCUMENTS["DOCX_AT_ONCE"]`` at once in the process.
 - ``overlay_pdf`` lays rendered pages over a PDF's pages, rotated and
-  cropped pages too; ``page_sizes`` gives the size to render each at.
-  Both decode no more than ``max_decoded`` bytes.
+  cropped pages too; ``page_sizes`` gives the size to render each at;
+  ``join_pdfs`` makes one PDF of several (since 2.11). They decode no
+  more than ``max_decoded`` bytes.
 - ``clean_html`` keeps rich text to an allowlist that loads and runs
   nothing, before it goes to the renderer, or to less of it.
 
@@ -50,7 +51,7 @@ from domainkit.documents.docx import (
     placeholders,
 )
 from domainkit.documents.html import clean_html
-from domainkit.documents.pdf import overlay_pdf, page_sizes
+from domainkit.documents.pdf import join_pdfs, overlay_pdf, page_sizes
 
 __all__ = [
     "ArchiveLimits",
@@ -66,6 +67,7 @@ __all__ = [
     "aplaceholders",
     "clean_html",
     "fill_docx",
+    "join_pdfs",
     "overlay_pdf",
     "page_sizes",
     "placeholders",

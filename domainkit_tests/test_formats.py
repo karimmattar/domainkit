@@ -285,3 +285,50 @@ def test_patterns_read_cldr_letters() -> None:
             time_format(time(1), language="en-yy")
     finally:
         del registered["en-yy"]
+
+
+def test_a_date_by_a_skeleton_is_ordered_as_the_language_orders_it() -> None:
+    """CLDR's skeletons: the month and year, the weekday alone (user report D2)."""
+    assert date_format(DAY, skeleton="yMMMM") == "October 2026"
+    assert date_format(DAY, skeleton="yMMMM", language="ar") == (
+        "أكتوبر " + arabic("2026")
+    )
+    assert date_format(DAY, skeleton="EEEE") == "Monday"
+    assert date_format(DAY, skeleton="EEEE", language="ar") == "الاثنين"
+    assert date_format(DAY, skeleton="yMd") == "10/5/2026"
+    assert date_format(DAY, skeleton="yMd", language="ar-eg") == arabic(
+        f"5{RLM}/10{RLM}/2026"
+    )
+    assert date_format(DAY, skeleton="MMMMd", language="ar") == arabic("5") + " أكتوبر"
+    assert time_format(time(15, 4), skeleton="Hm") == "15:04"
+    assert time_format(time(15, 4), skeleton="Hm", language="ar") == arabic("15:04")
+    with override_settings(TIME_ZONE="Africa/Cairo"):
+        assert date_format(MOMENT, skeleton="yMMMEd") == "Tue, Oct 20, 2026"
+    for formats in (ENGLISH, ARABIC):  # Every skeleton is written by its letters.
+        assert len(formats.skeletons) == 21
+        for pattern in formats.skeletons.values():
+            assert date_format(MOMENT, pattern=pattern)
+    with pytest.raises(ValueError, match="no skeleton 'yQQQ'"):
+        date_format(DAY, skeleton="yQQQ")
+    register_formats("en-xx", replace(ENGLISH, skeletons={}))
+    try:
+        with pytest.raises(ValueError, match="no skeleton 'yMMMM'"):
+            date_format(DAY, skeleton="yMMMM", language="en-xx")
+        assert date_format(DAY, language="en-xx") == "Oct 5, 2026"
+    finally:
+        del registered["en-xx"]
+
+
+def test_a_date_by_a_pattern_of_the_callers_takes_the_languages_digits() -> None:
+    """``d/M/y`` in Arabic-Indic digits, and no stray field letter (user report D2)."""
+    assert date_format(DAY, pattern="d/M/y") == "5/10/2026"
+    assert date_format(DAY, pattern="d/M/y", language="ar") == arabic("5/10/2026")
+    assert date_format(DAY, pattern="M/y", language="ar") == arabic("10/2026")
+    assert date_format(DAY, pattern="'week of' d MMMM") == "week of 5 October"
+    assert time_format(time(7, 8), pattern="HH'h'mm") == "07h08"
+    with pytest.raises(ValueError, match="'L' is not a field"):
+        date_format(DAY, pattern="LLLL y")
+    with pytest.raises(ValueError, match="not both"):
+        date_format(DAY, skeleton="yMMMM", pattern="MMMM y")
+    with pytest.raises(ValueError, match="needs a time"):
+        date_format(DAY, pattern="d h")

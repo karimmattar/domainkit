@@ -42,7 +42,15 @@ from domainkit.exceptions import ImproperlyConfigured
 if TYPE_CHECKING:
     from sqlalchemy import Column
 
-__all__ = ["REMOVE_TASK", "forget_files", "keeps_files", "remove_unreferenced"]
+    from domainkit.db.uow import SqlAlchemyUnitOfWork
+
+__all__ = [
+    "REMOVE_TASK",
+    "forget_files",
+    "keeps_files",
+    "remove_unreferenced",
+    "remove_unreferenced_within",
+]
 
 REMOVE_TASK: Final = "domainkit.storage.remove_unreferenced"
 """The name ``domainkit.contrib.messaging`` registers ``remove_unreferenced`` under,
@@ -125,6 +133,33 @@ async def remove_unreferenced(
         ImproperlyConfigured: No column keeps names of ``storage``: nothing
             says which rows to ask, so nothing is deleted.
     """
+    await _remove(names, storage, None)
+
+
+async def remove_unreferenced_within(
+    uow: "SqlAlchemyUnitOfWork",
+    names: list[str | None],
+    storage: str = DEFAULT_STORAGE,
+) -> None:
+    """Delete each of ``names`` that no row keeps, read in ``uow``'s transaction.
+
+    As ``remove_unreferenced`` (since 2.11), but the columns on ``uow``'s
+    database are read in its transaction (``SqlAlchemyUnitOfWork(within=
+    ...)``), on its connection: a caller decides under a lock it holds,
+    which a use case that keeps a row of the file takes too before it
+    looks for the file, and sees the rows it wrote itself. The others are
+    read in their own. The files go at once, before ``uow`` commits.
+
+    Raises:
+        ImproperlyConfigured: No column keeps names of ``storage``.
+    """
+    await _remove(names, storage, uow)
+
+
+async def _remove(
+    names: list[str | None], storage: str, within: "SqlAlchemyUnitOfWork | None"
+) -> None:
+    """Delete each of ``names`` that no row keeps, read ``within`` where given."""
     from domainkit.storage.handler import storages
 
     columns = _kept.get(storage)
@@ -136,15 +171,22 @@ async def remove_unreferenced(
     wanted = [name for name in dict.fromkeys(names) if name]
     if not wanted:
         return
-    held = await _held(wanted, columns)
+    held = await _held(wanted, columns, within)
     target = storages[storage]
     for name in wanted:
         if name not in held:
             await target.delete(name)
 
 
-async def _held(names: Sequence[str], columns: Iterable[_Kept]) -> set[str]:
-    """The ``names`` a row of ``columns`` holds, read on each primary."""
+async def _held(
+    names: Sequence[str],
+    columns: Iterable[_Kept],
+    within: "SqlAlchemyUnitOfWork | None" = None,
+) -> set[str]:
+    """The ``names`` a row of ``columns`` holds, read on each primary.
+
+    Those on ``within``'s database are read in its transaction.
+    """
     from sqlalchemy import select
 
     from domainkit.conf.global_settings import DEFAULT_DB_ALIAS
@@ -163,8 +205,10 @@ async def _held(names: Sequence[str], columns: Iterable[_Kept]) -> set[str]:
         by_target[target].append(column)
     held: set[str] = set()
     for target, read in by_target.items():
-        async with SqlAlchemyUnitOfWork(
-            database=target, readonly=True, replica=False
+        async with (
+            SqlAlchemyUnitOfWork(database=target, within=within)
+            if within is not None
+            else SqlAlchemyUnitOfWork(database=target, readonly=True, replica=False)
         ) as uow:
             for column in read:
                 found = await uow.session.scalars(

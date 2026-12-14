@@ -7,7 +7,7 @@ from contextlib import ExitStack
 from typing import Any, ClassVar
 
 import pytest
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 from sqlalchemy import select
 
 from domainkit import setup
@@ -77,6 +77,26 @@ class PushService(PushBackend):
         """Keep ``messages``."""
         PushService.sent.extend(messages)
         return len(messages)
+
+
+class TokenOptions(BaseModel):
+    """A project's options that print their input in errors, as pydantic's do."""
+
+    TOKEN: str
+    SENDER: str
+
+
+class TokenSms(SmsBackend):
+    """A backend that reads its options as the 2.10 recipe did."""
+
+    def __init__(self) -> None:
+        """Read ``SMS_OPTIONS``: refused as pydantic refuses them."""
+        options = registry.settings(notifications.NotificationsSettings).SMS_OPTIONS
+        self.options = TokenOptions.model_validate(options)
+
+    async def send_messages(self, messages: Sequence[SmsMessage]) -> int:
+        """Send nothing."""
+        return len(messages)  # pragma: no cover - only made.
 
 
 class NotABackend:
@@ -425,6 +445,26 @@ def test_each_backend_names_its_own_setting_when_refused(
     """A push service set as the SMS backend, or the reverse, names the setting."""
     with pytest.raises(ImproperlyConfigured, match=message):
         install(**options)
+
+
+def test_options_refused_at_startup_print_no_value(install: Install) -> None:
+    """A missing option is named; the secret beside it is not printed (user report N3).
+
+    Pydantic's error printed every option given, and startup logged it,
+    whether or not the project's options hid their input. The error is
+    raised from nothing, so a traceback does not print pydantic's either.
+    """
+    path = "domainkit_tests.test_notifications.TokenSms"
+    with pytest.raises(ImproperlyConfigured) as refused:
+        install(SMS_BACKEND=path, SMS_OPTIONS={"TOKEN": "sk-live-very-secret"})
+
+    assert str(refused.value) == (
+        "NOTIFICATIONS.SMS_BACKEND: TokenOptions refused: SENDER: Field required"
+    )
+    assert refused.value.__cause__ is None
+    assert refused.value.__suppress_context__
+    with pytest.raises(ImproperlyConfigured, match="TOKEN: Input should be"):
+        install(SMS_BACKEND=path, SMS_OPTIONS={"TOKEN": 7, "SENDER": "Acme"})
 
 
 @pytest.mark.parametrize("number", ["+33612345678", "+1234567", "+123456789012345"])

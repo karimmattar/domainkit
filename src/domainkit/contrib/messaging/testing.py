@@ -47,7 +47,7 @@ from domainkit.management.base import run_async
 from .outbox import watchers
 from .registry import Chain, Task, TaskSpec, dump_arguments, spec_for
 from .tables import PENDING, messages
-from .worker import Claimed, Worker, without_input
+from .worker import LATER, THROTTLED, Claimed, Worker, without_input
 
 __all__ = [
     "CapturedEvents",
@@ -61,6 +61,9 @@ __all__ = [
 
 MAX_ROUNDS: Final = 100
 """Rounds ``run_queued`` makes before it decides the work never ends."""
+WAITING: Final = frozenset({LATER, THROTTLED})
+"""The outcomes of a run that waits for its time: it asked to run later, or
+its rate held it back."""
 
 
 class QueuedWorkFailed(AssertionError, DomainkitError):
@@ -163,6 +166,10 @@ class Drained:
 
     ran: int = 0
     failures: list[str] = field(default_factory=list)
+    waiting: int = 0
+    """Messages left waiting for their time, with ``delayed``: each run of
+    the last round asked to run later (``RunLater``) or was held back by its
+    rate, so another round would only run them again (since 2.11)."""
 
 
 class _Worker(Worker):
@@ -172,6 +179,14 @@ class _Worker(Worker):
         """Run ``database``'s outbox; add failures to ``failures``."""
         super().__init__(database=database)
         self.failures = failures
+        self.outcomes: list[str] = []
+        """The outcome of each run of the round (``DONE``, ``LATER``…)."""
+
+    async def _run(self, message: Claimed, started: float) -> str:
+        """Run ``message`` as a worker does, and note its outcome."""
+        outcome = await super()._run(message, started)
+        self.outcomes.append(outcome)
+        return outcome
 
     def _unknown_for(self, message: Claimed) -> datetime | None:
         """None: a test's process has every task, so a missing one is a mistake.
@@ -218,6 +233,13 @@ async def drain(*, delayed: bool = False, max_rounds: int = MAX_ROUNDS) -> Drain
     waiting for their time (delays, retries) are made due first, round after
     round. Periodic tasks are not queued.
 
+    With ``delayed``, a round whose every run asked to run later
+    (``RunLater``, a task waiting for a cap) or was held back by its rate
+    is the last (since 2.11): the next would only run them again, as the
+    clock a test freezes never frees them. They are left waiting, counted
+    in ``waiting``; a round in which other work ran makes them due again,
+    for what it may have freed.
+
     Raises:
         QueuedWorkFailed: messages were still due after ``max_rounds``.
     """
@@ -225,15 +247,20 @@ async def drain(*, delayed: bool = False, max_rounds: int = MAX_ROUNDS) -> Drain
     workers = [_Worker(drained.failures, alias) for alias in _outboxes()]
     for _ in range(max_rounds):
         ran = 0
+        outcomes: list[str] = []
         for worker in workers:
             if delayed:
                 await _make_due(worker)
             claimed = await worker._claim(worker.config.BATCH_SIZE)
+            worker.outcomes = outcomes
             await asyncio.gather(*(worker._process(message) for message in claimed))
             ran += len(claimed)
         if not ran:
             return drained
         drained.ran += ran
+        if delayed and len(outcomes) == ran and all(o in WAITING for o in outcomes):
+            drained.waiting = len(outcomes)
+            return drained
     raise QueuedWorkFailed(
         f"Queued work kept coming after {max_rounds} rounds ({drained.ran} runs): "
         "does a task queue itself?"

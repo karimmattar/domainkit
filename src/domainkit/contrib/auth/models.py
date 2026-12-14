@@ -774,6 +774,23 @@ class AbstractUser(AbstractBaseUser):
         if self.has_usable_password():
             self.set_unusable_password()
 
+    def delete(self) -> None:
+        """Record ``UserDeleted``, with the address and number the user proved.
+
+        Only a proved identifier is sure to be the user's (ADR 0141); one
+        not proved is left out (since 2.11, user report R2).
+        """
+        self.record(
+            UserDeleted(
+                user_id=self.id,
+                username=self.get_username(),
+                email=self.email if self.email and self.email_verified else None,
+                mobile_number=self.mobile_number
+                if self.mobile_number and self.mobile_number_verified
+                else None,
+            )
+        )
+
     def get_full_name(self) -> str:
         """First and last name, separated by a space."""
         return f"{self.first_name} {self.last_name}".strip()

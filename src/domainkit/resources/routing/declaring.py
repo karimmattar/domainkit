@@ -20,7 +20,11 @@ from pydantic import BaseModel
 from domainkit.ddd.uow import UnitOfWork
 from domainkit.http.access import Require, Rule
 from domainkit.http.errors import error_responses
-from domainkit.http.middleware import body_limit, decides_body_limit
+from domainkit.http.middleware import (
+    body_limit,
+    decides_body_limit,
+    response_unkept,
+)
 from domainkit.http.openapi import REQUIRED_HEADERS
 from domainkit.http.pagination import PageRequest
 
@@ -85,7 +89,9 @@ def add_route(router: "ResourceRouter", spec: RouteSpec, handle: Handle) -> "API
     if spec.body_limit is not None:
         body_limit(spec.body_limit)(endpoint)
     if spec.body_limit_per_request:
-        decides_body_limit(endpoint)
+        decides_body_limit(endpoint, first=spec.body_limit_first)
+    if not router.keep_responses:
+        response_unkept(endpoint)
     served = router.serves_tenant(spec.path)  # The router puts it first.
     router.add_api_route(
         spec.path,
@@ -101,6 +107,7 @@ def add_route(router: "ResourceRouter", spec: RouteSpec, handle: Handle) -> "API
         dependencies=[
             *spec.before_rules,
             *([Depends(Require(*rules))] if rules else []),
+            *router.after_rules,
             *spec.dependencies,
         ]
         or None,
@@ -161,7 +168,7 @@ def _endpoint(
 
     endpoint.__name__ = endpoint.__qualname__ = name
     endpoint.__doc__ = spec.summary
-    if spec.detail and spec.writes and router.require_if_match:
+    if spec.detail and spec.writes and spec.requires_if_match(router.require_if_match):
         setattr(endpoint, REQUIRED_HEADERS, ("If-Match",))
     endpoint.__signature__ = inspect.Signature(parameters)  # type: ignore[attr-defined]
     return endpoint
@@ -231,7 +238,7 @@ def _headers(
                 "if_match",
                 "If-Match",
                 "Required: the ETag of the version you change; 412 if it changed since."
-                if router.require_if_match
+                if spec.requires_if_match(router.require_if_match)
                 else "The ETag of the version you change; 412 if it changed since.",
             )
         )
@@ -290,7 +297,7 @@ def _responses(
         codes += [status.HTTP_409_CONFLICT, status.HTTP_422_UNPROCESSABLE_CONTENT]
     if spec.writes and spec.detail:
         codes.append(status.HTTP_412_PRECONDITION_FAILED)
-        if router.require_if_match:
+        if spec.requires_if_match(router.require_if_match):
             codes.append(status.HTTP_428_PRECONDITION_REQUIRED)
     elif spec.conditional and spec.detail:
         codes.append(status.HTTP_412_PRECONDITION_FAILED)

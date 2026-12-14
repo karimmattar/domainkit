@@ -631,6 +631,7 @@ Privacy requests and retention across installed domains (GDPR's rights).
 - `PersonalModel`: An aggregate of an installed domain with fields marked `Personal`.
 - `Policy`: A domain's `Retention`, resolved to a table and its dating column.
 - `Purged`: What `purge` did to one table on one database.
+- `Retained`: What of a person a domain keeps, while the rest of their data is erased.
 - `Retention`: How long rows of one table, or one aggregate's personal data, are kept.
 - `check_reason`: Return `reason` if it can go into the audit trail: one line, 1 to 255.
 - `check_subject`: Return `subject` if it can name someone, written as its id prints.
@@ -689,10 +690,15 @@ What the worker learns of the tokens it sends to.
 Text message providers: Twilio, Vonage, Amazon SNS, Unifonic, Huawei Cloud.
 
 - `HuaweiSmsBackend`: Huawei Cloud's Message & SMS service (`batchSendSms`), WSSE-signed.
+- `ProviderOptions`: What every provider's options share: `TIMEOUT`, in seconds (10).
+- `ProviderSmsBackend`: A provider's HTTP API: `SMS_OPTIONS` read into `options` (public since 2.11).
 - `SnsSmsBackend`: Amazon SNS's Publish, to a phone number, signed with SigV4.
 - `TwilioSmsBackend`: Twilio's Messages API.
 - `UnifonicSmsBackend`: Unifonic's SMS API.
 - `VonageSmsBackend`: Vonage's SMS API (formerly Nexmo).
+- `json_of`: The answer's JSON, or None where it holds none.
+- `reached`: Turn a call that failed, or a token refused, into `NotificationFailed`.
+- `shared_client`: One client per timeout, shared by every backend made: its pool is kept.
 
 ## `domainkit.contrib.notifications.push`
 

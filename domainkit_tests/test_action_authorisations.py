@@ -35,6 +35,7 @@ from domainkit.contrib.auth.actions import (
     link_action_authorization,
     on_action_confirmation,
     register_action,
+    spent_authorization,
 )
 from domainkit.contrib.auth.erasure import export_logins
 from domainkit.contrib.auth.tables import authorizations
@@ -711,6 +712,48 @@ def test_a_device_confirms_with_its_signature_kept_and_its_digest_checked(
     assert row["signed_at"] is not None
     [authorized] = audited("auth.action_authorized")
     assert authorized["details"]["device_id"] == str(device_id)
+
+
+def test_the_act_is_given_the_authorization_it_spends(web: Web) -> None:
+    """Its id, the phone that approved it, and its signature (user report A17).
+
+    A contract's party keeps a proof of each step: the use case read the
+    ``Action-Authorization`` header itself for the id, and knew nothing
+    of the device. Called with no act (a task, a test), it is given none.
+    """
+    user_id = run_async(_user_id("alice"))
+    authorization_id = UUID(web.ask("Al").json()["id"])
+    device_id = uuid4()
+    header = run_async(
+        confirm_action_with(
+            authorization_id,
+            {"hwk"},
+            user_id=user_id,
+            device_id=device_id,
+            algorithm=-7,
+            public_key=b"key",
+            signature=b"signature",
+            signed=b"signed message",
+            signed_at=web.clock.tick(0),
+        )
+    )
+    acts.SPENT.clear()
+
+    renamed = web.rename("Al", header)
+    unasked_rename = acts.Rename(user_id=user_id, first_name="Bo")
+    run_async(acts.rename_unspent(unasked_rename, AuthUnitOfWork()))
+
+    assert renamed.status_code == 200, renamed.json()
+    spent, unasked = acts.SPENT
+    assert unasked is None
+    assert spent is not None
+    assert spent.id == authorization_id
+    assert spent.digest == rows()[0]["digest"]
+    assert (spent.device_id, spent.algorithm) == (device_id, -7)
+    assert (spent.public_key, spent.signature) == (b"key", b"signature")
+    assert spent.signed == b"signed message"
+    assert spent.methods == {"hwk"}
+    assert spent_authorization(acts.RENAME) is None  # Outside a request.
 
 
 def test_past_expiry_they_are_purged_by_the_hour_and_by_command(web: Web) -> None:

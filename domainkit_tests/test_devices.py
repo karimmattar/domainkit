@@ -15,7 +15,7 @@ from cryptography.hazmat.primitives.asymmetric import ec, ed25519
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from domainkit.conf import override_settings
+from domainkit.conf import override_settings, settings
 from domainkit.contrib.auth import AuthUnitOfWork
 from domainkit.contrib.devices.binding import signed_message
 from domainkit.contrib.devices.push import notify_user
@@ -781,6 +781,38 @@ def test_a_user_is_notified_on_each_app_that_gave_a_token(app: App) -> None:
     listed = client.get("/auth/devices/push-tokens", headers=headers).json()
     assert {each["platform"] for each in listed} == {"fcm", "apns"}
     assert all("token" not in each for each in listed)
+
+
+def test_a_user_is_notified_under_a_lock_on_one_connection(app: App) -> None:
+    """With ``uow``, the tokens are read in its transaction (user report M1).
+
+    ``notify_user`` opened a unit of work of its own: under SQLite's write
+    lock it waited for a connection that the requests waiting for the lock
+    held, and the worker hung. On a pool of one connection, it now reads on
+    the connection the lock holds.
+    """
+    client = app()
+    headers = signed_in(client)
+    client.post(
+        "/auth/devices/push-tokens",
+        json={"token": "fcm-token", "platform": "fcm"},
+        headers=headers,
+    )
+    user_id = UUID(client.get("/auth/me", headers=headers).json()["id"])
+    url = settings.DATABASES["default"].URL
+    one = {"URL": url, "POOL_SIZE": 1, "MAX_OVERFLOW": 0, "POOL_TIMEOUT": 5}
+
+    async def notify() -> int:
+        async with AuthUnitOfWork() as uow:
+            await uow.lock("orders")
+            sent = await notify_user(user_id, "Shipped", "On its way", uow=uow)
+            await uow.commit()
+        await connections.close_all()
+        return sent
+
+    with override_settings(DATABASES={"default": one}):
+        assert run_async(notify()) == 1
+    assert [p["message"]["platform"] for p in queued_pushes()] == ["fcm"]
 
 
 def test_a_token_moves_to_whoever_registers_it_and_the_oldest_end(app: App) -> None:

@@ -12,13 +12,17 @@ then to English, until a project registers formats for them::
 
     register_formats("ar-ma", replace(ARABIC, digits="0123456789", decimal=","))
 
+A date may also be written by one of CLDR's skeletons (``yMMMM``: the
+month and the year, as the language orders them) or by a pattern of the
+caller's (``d/M/y``), in the language's digits and names.
+
 Aware datetimes are shown in the current time zone (``TIME_ZONE``, see
 ``timezone``); naive ones are refused, as their zone is unknown.
 """
 
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, time
 from decimal import ROUND_HALF_EVEN, Decimal, localcontext
 from typing import Final, Literal
@@ -28,8 +32,10 @@ from domainkit.i18n.translation import check_language, get_language
 
 __all__ = [
     "ARABIC",
+    "LocaleFormats",
     "date_format",
     "datetime_format",
+    "get_formats",
     "number_format",
     "register_formats",
     "time_format",
@@ -41,6 +47,8 @@ type Number = int | float | Decimal
 
 _TOKEN: Final = re.compile(r"'(?:[^']|'')*'|([yMdEhHmsa])\1*|.", re.DOTALL)
 """A CLDR pattern's parts: quoted text, a run of one field letter, a character."""
+
+_LETTER: Final = re.compile(r"[A-Za-z]")
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,6 +78,11 @@ class LocaleFormats:
     time_patterns: Mapping[TimeStyle, str]
     datetime_pattern: str
     """How a date and a time join: ``{date}`` and ``{time}``."""
+    skeletons: Mapping[str, str] = field(default_factory=dict)
+    """CLDR's skeletons (``yMMMM``, ``EEEE``, ``Hm``) and their patterns.
+
+    *New in 2.11.*
+    """
 
 
 ENGLISH: Final = LocaleFormats(
@@ -124,6 +137,29 @@ ENGLISH: Final = LocaleFormats(
     },
     time_patterns={"short": "h:mm a", "medium": "h:mm:ss a"},
     datetime_pattern="{date}, {time}",
+    skeletons={
+        "y": "y",
+        "yM": "M/y",
+        "yMd": "M/d/y",
+        "yMEd": "E, M/d/y",
+        "yMMM": "MMM y",
+        "yMMMd": "MMM d, y",
+        "yMMMEd": "E, MMM d, y",
+        "yMMMM": "MMMM y",
+        "MMMM": "MMMM",
+        "MMMMd": "MMMM d",
+        "MMMd": "MMM d",
+        "Md": "M/d",
+        "MEd": "E, M/d",
+        "d": "d",
+        "Ed": "d E",
+        "E": "EEE",
+        "EEEE": "EEEE",
+        "Hm": "HH:mm",
+        "hm": "h:mm a",
+        "Hms": "HH:mm:ss",
+        "hms": "h:mm:ss a",
+    },
 )
 """CLDR's ``en``: ``Oct 19, 2026, 3:04 PM``."""
 
@@ -168,6 +204,29 @@ ARABIC: Final = LocaleFormats(
     },
     time_patterns={"short": "h:mm a", "medium": "h:mm:ss a"},
     datetime_pattern="{date}، {time}",
+    skeletons={
+        "y": "y",
+        "yM": "M\u200f/y",
+        "yMd": "d\u200f/M\u200f/y",
+        "yMEd": "E، d\u200f/M\u200f/y",
+        "yMMM": "MMM y",
+        "yMMMd": "d MMM y",
+        "yMMMEd": "E، d MMM y",
+        "yMMMM": "MMMM y",
+        "MMMM": "MMMM",
+        "MMMMd": "d MMMM",
+        "MMMd": "d MMM",
+        "Md": "d\u200f/M",
+        "MEd": "E، d\u200f/M",
+        "d": "d",
+        "Ed": "E، d",
+        "E": "EEE",
+        "EEEE": "EEEE",
+        "Hm": "HH:mm",
+        "hm": "h:mm a",
+        "Hms": "HH:mm:ss",
+        "hms": "h:mm:ss a",
+    },
 )
 """CLDR's ``ar``: Arabic-Indic digits, Arabic month names, and RLM marks."""
 
@@ -241,23 +300,69 @@ def _digits(text: str, formats: LocaleFormats) -> str:
 
 
 def date_format(
-    value: date, style: DateStyle = "medium", *, language: str | None = None
+    value: date,
+    style: DateStyle = "medium",
+    *,
+    skeleton: str | None = None,
+    pattern: str | None = None,
+    language: str | None = None,
 ) -> str:
-    """A date, or the local date of an aware datetime: ``Oct 19, 2026``."""
+    """A date, or the local date of an aware datetime: ``Oct 19, 2026``.
+
+    ``skeleton`` names the fields to write, in CLDR's letters, and the
+    language orders them: ``yMMMM`` is ``October 2026`` in English and
+    ``أكتوبر ٢٠٢٦`` in Arabic, ``EEEE`` the weekday alone. ``pattern`` is
+    written as it is (``d/M/y``), in the language's digits and names.
+    Either replaces ``style``. *New in 2.11.*
+
+    Raises:
+        ValueError: The language has no such skeleton, both are given, or
+            the pattern holds a letter that is not a field (quote text).
+    """
     formats = get_formats(language)
     if isinstance(value, datetime):
         value = localtime(value)
-    return _render(formats.date_patterns[style], value, formats)
+    chosen = _chosen(formats, skeleton, pattern) or formats.date_patterns[style]
+    return _render(chosen, value, formats)
 
 
 def time_format(
-    value: time | datetime, style: TimeStyle = "short", *, language: str | None = None
+    value: time | datetime,
+    style: TimeStyle = "short",
+    *,
+    skeleton: str | None = None,
+    pattern: str | None = None,
+    language: str | None = None,
 ) -> str:
-    """A time, or the local time of an aware datetime: ``3:04 PM``."""
+    """A time, or the local time of an aware datetime: ``3:04 PM``.
+
+    ``skeleton`` (``Hm``: ``15:04``) and ``pattern`` are as for
+    ``date_format``. *New in 2.11.*
+    """
     formats = get_formats(language)
     if isinstance(value, datetime):
         value = localtime(value)
-    return _render(formats.time_patterns[style], value, formats)
+    chosen = _chosen(formats, skeleton, pattern) or formats.time_patterns[style]
+    return _render(chosen, value, formats)
+
+
+def _chosen(
+    formats: LocaleFormats, skeleton: str | None, pattern: str | None
+) -> str | None:
+    """The pattern a skeleton or a caller's pattern names, if either does."""
+    if skeleton is not None and pattern is not None:
+        raise ValueError("Give a skeleton or a pattern, not both.")
+    if skeleton is not None:
+        if skeleton not in formats.skeletons:
+            raise ValueError(f"These formats have no skeleton {skeleton!r}.")
+        return formats.skeletons[skeleton]
+    if pattern is not None:
+        for match in _TOKEN.finditer(pattern):
+            if match[1] is None and _LETTER.fullmatch(match[0]):
+                raise ValueError(
+                    f"{match[0]!r} is not a field of a pattern: quote text ('at')."
+                )
+    return pattern
 
 
 def datetime_format(

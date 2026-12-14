@@ -14,13 +14,13 @@ On this page you learn how to:
 - turn HTML and Word documents into PDFs;
 - list and fill the placeholders of a Word document, or fill a draft,
   and bound the documents read at once;
-- lay rendered text over the pages of a PDF;
+- lay rendered text over the pages of a PDF, and join PDFs;
 - clean rich text that a person wrote before it is rendered, or keep
   less of it;
 - write documents in Arabic.
 
-`fill_docx`, `placeholders`, `overlay_pdf`, `page_sizes`, and
-`clean_html` need the `documents` extra (pypdf, lxml, and nh3); the
+`fill_docx`, `placeholders`, `overlay_pdf`, `page_sizes`, `join_pdfs`,
+and `clean_html` need the `documents` extra (pypdf, lxml, and nh3); the
 renderer needs the `httpclient` extra. Each says which extra it needs
 when it is missing:
 
@@ -220,7 +220,9 @@ text, and returns the filled `.docx`:
 - A value is text: format numbers, dates, and money first, in the
   reader's language. `<`, `&`, and quotes are written as text, never as
   markup. A line break in a value becomes a line break in Word, and a tab
-  a tab. A control character is refused.
+  a tab. A control character is refused. With `isolate=True`, each value
+  is laid out in its own direction
+  ([Arabic and other scripts](#arabic-and-other-scripts)).
 - Every placeholder needs a value, and every value a placeholder. With
   `allow_unused=True`, values that no placeholder takes are fine, for one
   set of values that serves several templates. `{{` and `}}` are kept for
@@ -403,6 +405,33 @@ holds the text of braces that make no placeholder, as
 same `ArchiveLimits` (`limits=`), so `fill_docx` asks a value for each
 of `names`, and refuses each of `malformed`, and nothing else.
 
+*New in 2.11.* `unseen` holds the names of `names` found where a reader
+may never show them, though `fill_docx` fills them there as anywhere:
+
+- in a part the document relates to nothing: a footer that its content
+  types name but no relationship of the body does, or a second body;
+- in one branch of an `mc:AlternateContent` and not in each of the
+  others: Word writes a text box twice, its own and a fallback for older
+  readers, and each reader shows one of them;
+- in an element of a namespace the part's `mc:Ignorable` names, which a
+  reader that does not know it skips.
+
+A value written there reaches whoever gets the file, unseen by whoever
+reviewed it. Refuse a template a user uploaded with `unseen` names, as
+you refuse one with `malformed`:
+
+```python
+from domainkit.documents import DocumentError, aplaceholders
+
+found = await aplaceholders(template)
+if found.unseen:
+    raise DocumentError(f"Placeholders no reader may show: {found.unseen}")
+```
+
+A name shown in one place and hidden in another is in `unseen`. Without
+the package's relationships (`_rels/.rels`), which every Word document
+has, every part is taken as shown.
+
 ## Laying text over a PDF
 
 A person uploads a contract as a PDF, and the service writes names and
@@ -458,6 +487,34 @@ For some pages only, pass a mapping of page indexes to one-page PDFs:
 `overlay_pdf(contract, {0: first, 3: fourth})`. An encrypted or
 unreadable PDF is refused. Lay text over a PDF before it is signed: any
 change breaks a signature.
+
+A reader draws a page's annotations over its content, the overlay
+included: a white square a person drew on the contract, or a form
+field's white box, covers what the overlay wrote. *New in 2.11.*
+`overlay_pdf(contract, overlay, annotations="drop")` drops the
+annotations of the pages laid over, links and comments too, and the
+document's form, so what the overlay wrote is what is shown. The
+default, `"keep"`, keeps them.
+
+### Joining PDFs
+
+*New in 2.11.* `join_pdfs(first, second, ...)` makes one PDF of the
+pages of several, in order: a contract's template rendered, then a page
+of signatures rendered after it.
+
+```python
+from domainkit.documents import join_pdfs
+
+contract = await asyncio.to_thread(join_pdfs, filled, signatures)
+```
+
+Each page is copied as it is: its content is not decoded, and its
+rotation and boxes are kept. The documents' outlines (bookmarks) are
+left out. `annotations="drop"` leaves out every page's annotations and
+the forms, as `overlay_pdf`'s does. The object streams of the documents
+are decoded within `max_decoded` in all, as `overlay_pdf`'s are, and an
+encrypted or unreadable document is refused, named by its place
+(`Document 2`).
 
 ### What a PDF may decode
 
@@ -657,7 +714,14 @@ document, rendered by Gotenberg:
   asset (`@font-face { src: url("NotoNaskhArabic.ttf") }`), so the PDF
   does not depend on the fonts of Gotenberg's image.
 - In Word, the template's runs carry the direction; `fill_docx` writes
-  Arabic values and Arabic placeholder names as they are.
+  Arabic values and Arabic placeholder names as they are. A value of the
+  other direction moves the words around it: a Latin name, then a number,
+  in an Arabic sentence reads in the wrong order. *New in 2.11.*
+  `fill_docx(template, values, isolate=True)` writes each line of each
+  value between U+2068 FIRST STRONG ISOLATE and U+2069 POP DIRECTIONAL
+  ISOLATE, as HTML's `<bdi>` does: the value is laid out alone, in the
+  direction of its first strong letter, and a direction mark it holds
+  ends with it. Word and LibreOffice read both marks.
 - Over a PDF, render the Arabic text as the overlay, as above.
 
 ## Errors and refusals

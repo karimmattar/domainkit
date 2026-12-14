@@ -10,6 +10,249 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ## [Unreleased]
 
+### Added
+
+- `shows_link(text, length, *, spaced_cut=True)`
+  (`domainkit.contrib.auth.screens`) reads a screen's cut with the spaced
+  readings too, as a reader may: a note a line cuts at `… evil. com…`
+  shows a link. Off by default, as prose a line cuts so (`Ltd. com…`)
+  shows one too ([Typed text](docs/auth/actions.md), ADR 0180's amendment
+  of 2026-12-14) (user report A17).
+- `command_route(..., require_if_match=True)` asks `If-Match` of one
+  command route on one aggregate (`428 precondition_required` without,
+  and OpenAPI says so), on a resource whose other routes need none;
+  `False` lets one route go without where the resource requires it. It
+  was asked of a whole resource or of an act, never of one route
+  ([Versions](docs/resources.md#versions-and-conditional-requests)) (user
+  report A17).
+- `spent_authorization(action)` (`domainkit.contrib.auth.actions`) gives
+  a decorated service or use case the authorization its act spends: its
+  id, the phone that approved it, the device's key, what it signed and
+  its signature, as the rule read them. A use case read the
+  `Action-Authorization` header itself for the id, and knew nothing of
+  the device ([The act spends it](docs/auth/actions.md#the-act-spends-it))
+  (user report A17).
+- `Retention` without `keep` (`domainkit.contrib.privacy`) reads each
+  row's own end from `field` (a contract's `purge_after`, computed as it
+  ends), and `Retention(..., purge=...)` has the domain's own function
+  purge each due row by its primary key (destroy its key, tell a
+  register, let its files go), in place of deleting it: `purged` in
+  `privacy purge` and `Purged.action`
+  ([A span per row](docs/privacy.md#a-span-per-row-and-a-purge-of-the-domains-own))
+  (user report R1).
+- An `on_retain_subject` hook may answer `Retained(reason, aggregates)`:
+  the domain keeps the `Personal` fields of its aggregates it names, and
+  the rest of the person's erasure goes on; `privacy.erase` records what
+  each domain retained. A sentence held the whole erasure, or none
+  ([What the law keeps](docs/privacy.md#what-the-law-keeps-holding-an-erasure))
+  (user report R1).
+- `UserDeleted` carries the identifiers the user had proved, `email` and
+  `mobile_number` (`None` where not proved), for copies kept under them
+  and tied to no account ([Users](docs/auth/users.md)) (user report R2).
+- `ProviderSmsBackend`, `ProviderOptions`, `shared_client`, `reached` and
+  `json_of` (`domainkit.contrib.notifications.sms`) are public: the base
+  the built-in SMS adapters share, for a provider of a project's own. Its
+  backends share one client per timeout, so its pool and circuit breaker
+  outlive the backend the worker makes per message; a call that fails is
+  `NotificationFailed(code="unreachable")`; `refused(code)` keeps the
+  provider's code, `NotificationRefused` for one of `lasting`. The recipe
+  "An SMS provider of your own" is written on it, and sends the message's
+  id ([recipes/sms-backend.md](docs/recipes/sms-backend.md)) (user report
+  N3).
+- `keep_append_only(tables, *, database, required)`
+  (`domainkit.db.protection`): from a domain's `ready()`, a project's
+  append-only tables get their triggers after each `migrate`, and a check
+  at startup in staging and production, as the audit trail's and the
+  ledger's: `<label>.E001` for a place that lacks them, `<label>.E002` for
+  a database that did not answer; `append_only_problems` gives them as
+  checks ([Append-only tables](docs/databases.md#append-only-tables))
+  (user report M1).
+- `Drained.waiting` (`domainkit.contrib.messaging.testing`): the messages
+  a `drain(delayed=True)` left waiting for their time (user report M1).
+- `Storage.save(content, name=...)` keeps a file under a name the code
+  makes, such as the content's digest (`sources/<sha256>.pdf`), in place
+  of a file that has it, checked as a made name: a file kept once per
+  digest had no way to be written under it
+  ([Storages](docs/uploads.md#what-a-storage-promises)) (user report M1).
+- `remove_unreferenced_within(uow, names, storage)`
+  (`domainkit.storage.cleanup`) decides in `uow`'s transaction, under a
+  lock it holds: `remove_unreferenced` read the rows in a unit of work of
+  its own, so a file several sends share could go while a send that
+  found it committed
+  ([Removing files](docs/uploads.md#removing-files-a-change-dropped))
+  (user report M1).
+- `SqlAlchemyUnitOfWork(within=uow)` reads in another unit of work's
+  transaction, on its connection, where that one is open on the same
+  database: another domain's reads under a lock, or inside a route's unit
+  of work, take no second connection from the pool. It is read-only, and
+  its exit leaves the other's transaction as it is
+  ([Locks](docs/databases.md#locks)) (user report M1).
+- `Placeholders.unseen` (`domainkit.documents`): the names `placeholders`
+  finds where a reader may never show them, though `fill_docx` fills
+  them there: a part the document relates to nothing, one branch of an
+  `mc:AlternateContent` and not the others, an element of an
+  `mc:Ignorable` namespace. A value written there reached whoever got the
+  file, unseen by whoever reviewed it; refuse such a template
+  ([Listing the placeholders](docs/documents.md#listing-the-placeholders))
+  (user report U10).
+- `overlay_pdf(..., annotations="drop")` drops the annotations of the
+  pages laid over and the document's form: a reader draws them over the
+  page's content, so a white square or a field's box covered what the
+  overlay wrote
+  ([Laying text over a PDF](docs/documents.md#laying-text-over-a-pdf))
+  (user report U10).
+- `join_pdfs(*documents, max_decoded=..., annotations=...)`
+  (`domainkit.documents`) makes one PDF of the pages of several, in
+  order, each copied as it is, within the decode bound `overlay_pdf`
+  keeps: a template rendered, then a page of signatures
+  ([Joining PDFs](docs/documents.md#joining-pdfs)) (user report U7).
+- `fill_docx(..., isolate=True)`, and `afill_docx`'s, writes each line of
+  each value between the marks that isolate its direction (U+2068,
+  U+2069), as HTML's `<bdi>` does: a Latin name in an Arabic sentence no
+  longer moves the words around it
+  ([Arabic and other scripts](docs/documents.md#arabic-and-other-scripts))
+  (user report U7).
+- `SealedStorage(storage, subject=...)` (`domainkit.storage.sealed`)
+  seals each file it saves under the subject's key, in segments of 64 KiB
+  each authenticated (AES-256-GCM), and opens it as it is read: it
+  streams both ways, `serve` answers it opened, and an `upload_route`
+  whose storage is decided per request stores the upload sealed as it is
+  scanned. Once the subject is erased, no copy of the file opens
+  (`FileShredded`, a 404). A file holding a person's data was sealed by
+  the project, whole in memory, or outlived the erasure in the bucket
+  and its backups ([Sealed files](docs/uploads.md#sealed-files)) (user
+  report U7).
+- `Keyring.aseal` and `Keyring.aopen` seal and open a value for a subject
+  from async code, on an `AsyncConnection`'s transaction
+  ([From Python](docs/contrib/keys.md#from-python)) (user report U7).
+- `keyed_digest(value, purpose)` and `digest_matches`
+  (`domainkit.keys.ring`): a digest an event may carry, HMAC-SHA256 under
+  a key derived from the current data key, which no one without the data
+  keys can test a candidate against; a plain SHA-256 of a date or a number
+  is reversed by trying each, and a domain's model imports no key
+  ([A value an event carries](docs/privacy.md#a-value-an-event-carries-digested-with-a-key))
+  (user report D2).
+- A write's `returns=` schema whose `from_domain` is a coroutine is
+  awaited: a command's answer may show what another domain holds, as the
+  lists' `present_many` does ([Options](docs/resources.md#options)) (user
+  report D2).
+- `ResourceRouter(after_rules=[...])`: FastAPI dependencies that run on
+  every route the resource declares once its rules passed. The router's
+  `dependencies=` run before the rules, so one that writes as the
+  resource is read ran for a caller the rules then refused
+  ([after the rules](docs/resources.md#a-resources-dependencies-after-the-rules))
+  (user report D2).
+- `response_unkept` and `keeps_response` (`domainkit.http.middleware`),
+  and `ResourceRouter(keep_responses=False)`: `IdempotencyMiddleware`
+  keeps a keyed write's key without the answer of a route so marked, as
+  for `Cache-Control: no-store`, so an answer that shows a sealed value
+  opened is not kept in plaintext for a day
+  ([Answers no key keeps](docs/contrib/idempotency.md#answers-no-key-keeps))
+  (user report D2).
+- `date_format(value, skeleton=...)` and `pattern=` (and `time_format`'s):
+  a date by one of CLDR's skeletons, ordered as the language orders it
+  (`yMMMM`: `March 2021`, `مارس ٢٠٢١`; `EEEE`: the weekday alone), or by
+  a pattern of the caller's (`d/M/y`) in the language's digits and names.
+  `get_formats` and `LocaleFormats` are public, and
+  `LocaleFormats.skeletons` holds CLDR's `en` and `ar` skeletons
+  ([Numbers and dates](docs/i18n.md#numbers-and-dates)) (user report D2).
+- `Referenced(field, model, criteria)` (`domainkit.ddd`): a condition on
+  the aggregate a `Reference` field names, in the query that reads this
+  one's, one `EXISTS` in SQL. A page of parties whose contract is still
+  sent no longer fills with those of contracts that ended. The
+  in-memory repository reads the aggregates it is given (`among=`)
+  ([A condition on a referenced aggregate](docs/queries.md#a-condition-on-a-referenced-aggregate))
+  (user report D2).
+- `Unversioned` (`domainkit.ddd`): a field whose change alone leaves the
+  aggregate's version, and so every reader's `ETag`, as it was; the write
+  still checks the version it read. A request tied to the account that
+  proved its address no longer tells the company that reads it so
+  ([Fields that leave the version](docs/databases.md#fields-that-leave-the-version))
+  (user report D2).
+
+### Changed
+
+- `erase_subject` runs every domain's `on_erase_subject` hooks before it
+  erases the aggregates' `Personal` fields: those of the domains that
+  hold erasures first, as before, then the others, which 2.10 ran after
+  the fields were blank. A hook can read the person's address or number
+  still, to find the copies it keeps under them
+  ([Erasure](docs/privacy.md#erasure-privacy-erase)) (user report R2).
+- `holds_link(text, numbers=False)` and `shows_link`'s read a round
+  bracket as the mark of a number to call only after a plus sign
+  (`+20 (2) 2345 6789`): a landline's area code, a year or an amount in
+  brackets (`(02) 2345 6789`, `No. (2026) 0045678`, `Amount (1234567)`)
+  is no number to call there, as a bare local number was not. With
+  `numbers` (the default), brackets mark a call as before (ADR 0180's
+  amendment of 2026-12-14) (user report A17).
+
+### Fixed
+
+- `IdempotencyMiddleware` has an upload route that decides its body limit
+  before its rules (`BeforeRules`) decide it before the middleware reads
+  a keyed request's body, and holds the body to it: 2.10 held it to the
+  command limit, so a keyed upload past that was `413 content_too_large`,
+  and a client that keys every command it may retry could not key an
+  upload. The route takes the decision as its own, and decides once
+  ([A body limit decided before the rules](docs/resources.md#a-body-limit-decided-before-the-rules))
+  (user report U7). `routes_decide_first(routes)`
+  (`domainkit.http.middleware`) says whether any route decides first: the
+  middleware asks it once, and where none does, matches no route for a
+  keyed request, which would cost a walk of the routes.
+- `drain(delayed=True)`, and `outbox.run_queued(delayed=True)`, end after
+  a round whose every run asked to run later (`RunLater`) or was held back
+  by its rate, leaving them waiting (`Drained.waiting`): 2.10 made them
+  due round after round, under a frozen clock that never frees them,
+  until `QueuedWorkFailed`. Work that runs beside them makes them due
+  again ([Testing](docs/contrib/messaging.md#testing)) (user report M1).
+- `notify_user(..., uow=uow)` (`domainkit.contrib.devices.push`) reads the
+  user's tokens in `uow`'s transaction (`within`): under SQLite's write
+  lock, a burst of requests waiting for the lock held every connection of
+  the pool, and the holder's second unit of work waited for one until
+  `POOL_TIMEOUT` (user report M1).
+- The test plugin disposes an async test's database engines on its loop
+  once the test and its fixtures are done: each async test runs on a loop
+  of its own, and one that opened units of work without `async_client`
+  left its pool's connections open on the server, past PostgreSQL's
+  `max_connections` over a run ([Testing](docs/testing.md)) (user report
+  M1).
+- `holds_link` reads a name a spaced dot joins as ending at its top-level
+  domain only whole: `Missing page 2 . co-signer`, `item 3 . co-owner`
+  and `Part 2 . in-house review` hold no link, as in 2.9, where 2.10 read
+  `2.co-signer`. A name written whole ends before a hyphen as in 2.10
+  (`evil.com-login`) (user report A17).
+- An upload's Office check reads every element of a part that lxml read
+  before it stopped, as a reader reads them, under lxml 6.2 as under 6.1:
+  lxml 6.2's `iterparse` drops the elements of the last bytes it read
+  when they end in what is not XML, so a header that loads a picture
+  from elsewhere and then breaks was refused as too complex, not as
+  loading content from elsewhere.
+
+### Security
+
+- A backend whose options pydantic refuses at startup
+  (`NOTIFICATIONS.SMS_BACKEND`, `PUSH_BACKEND`, `MAIL.BACKEND`) is named
+  in `ImproperlyConfigured` with each option refused and what is wrong,
+  never a value given, raised from nothing: pydantic's own message, which
+  2.10 printed, gives every option given beside a missing one, a token
+  included, and startup logged it. The built-in SMS and push providers'
+  options hide their input in errors too (`hide_input_in_errors`) (user
+  report N3).
+- `holds_link` reads a heavy plus sign (`➕`, U+2795), the modifier letter
+  plus, the runic cross and the Greek crosses that look like a plus as a
+  plus (`PLUSES`), as it reads the full-width one: `➕20 100 123 4567` holds
+  a number to call with `numbers=False` (user report A17).
+- `holds_link` reads an address as ending at a middle dot, or a bullet or
+  any dot that only looks like one (`ENDS`), as a phone's linker ends it:
+  `10.0.0.1·5` and `Renew at 1.2.3.4·5` hold `10.0.0.1` and `1.2.3.4`,
+  where 2.10 read five numbers and no address (user report A17).
+- The lock takes filelock 4.6.0, past 30 advisories on 4.2.11
+  (CVE-2026-144333 to CVE-2026-144405, fixed in 4.3.0 and 4.2.12),
+  which the dev group installs, and so do the build job's tools
+  (`.github/requirements/build-tools.txt`, 4.2.7 before): `pip-audit`
+  failed on both. The benchmarks' comparison with Django pins 5.2.20,
+  past seven advisories on 5.2.19.
+
 ## [2.10.0] - 2026-11-23
 
 2.10 closes the user reports left open after 2.9 (A26, A17, D2, S3, S4,

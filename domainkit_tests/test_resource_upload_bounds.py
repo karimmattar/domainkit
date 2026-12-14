@@ -14,6 +14,7 @@ file only. The body limit may now be decided per request too,
 the file received (ADR 0181).
 """
 
+import asyncio
 import hashlib
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from datetime import timedelta
@@ -30,6 +31,9 @@ from domainkit.cache import Cache, CacheUnavailable, caches
 from domainkit.conf import override_settings
 from domainkit.contrib.auth import AnyUser
 from domainkit.contrib.devices import DeviceSigned
+from domainkit.contrib.idempotency.middleware import IdempotencyMiddleware
+from domainkit.contrib.idempotency.tables import idempotency_keys
+from domainkit.db import connections
 from domainkit.ddd.exceptions import ConcurrentUpdate, PermissionDenied
 from domainkit.ddd.uow import Retry
 from domainkit.exceptions import ImproperlyConfigured
@@ -863,6 +867,74 @@ def test_a_body_limit_decided_before_the_rules_holds_a_rule_that_reads_the_body(
     phones.limit = 2_000
     assert sent(padded(3_000)) == (413, "content_too_large")
     assert seen == ["rule 3000"]
+    assert phones.decided == ["limit"] * 4
+
+
+def test_a_keyed_upload_is_held_to_the_limit_decided_before_the_rules(
+    store: InMemoryGadgets, use_auth: UseAuth, database_url: str
+) -> None:
+    """``IdempotencyMiddleware`` reads the body under the limit the route decides.
+
+    It reads a keyed request's body before the router, where the route had
+    decided nothing: the body was held to the resource's limit for
+    commands, and a keyed upload past it was 413 (user report U7). The
+    route decides before the body is read, from the request alone, and
+    takes that decision as its own: it decides once.
+    """
+    use_auth(
+        settings={
+            "INSTALLED_DOMAINS": [
+                "domainkit.contrib.contenttypes",
+                "domainkit.contrib.auth",
+                "domainkit.contrib.messaging",
+                "domainkit.contrib.idempotency",
+                "domainkit_tests.sample_domains.alpha",
+            ],
+            "DATABASES": {"default": {"URL": database_url}},
+            "IDEMPOTENCY": {"ANONYMOUS": "per-address"},
+        }
+    )
+
+    async def create() -> None:
+        async with connections.engine().begin() as connection:
+            await connection.run_sync(idempotency_keys.create)
+        await connections.close_all()
+
+    asyncio.run(create())
+    phones = Phones(3_000)
+    resource = gadgets(store, body_limits={"command": 1_000})
+    resource.upload_route(
+        AttachManual,
+        service=Run().attach,
+        field="manual",
+        path="/manual",
+        types=[PDF],
+        max_size=1_000_000,
+        storage=MemoryStorage(),
+        body_limit=BeforeRules(phones),
+    )
+    app = FastAPI()
+    install_exception_handlers(app)
+    app.include_router(resource)
+    app.add_middleware(IdempotencyMiddleware)
+    app.add_middleware(RequestBodyLimitMiddleware)
+    app.add_middleware(Users, users=everyone())
+    url = f"{LOCATION}{ids(store)['a']}/manual"
+
+    def sent(body: bytes | Iterator[bytes], key: str) -> tuple[int, str | None]:
+        with TestClient(app) as client:
+            answer = client.post(
+                url,
+                content=body,
+                headers={**as_("changer"), "Idempotency-Key": key},
+            )
+        replayed = answer.headers.get("idempotent-replayed")
+        return answer.status_code, answer.json().get("code") or replayed
+
+    assert sent(padded(3_000), "first")[0] == 200  # Past the resource's 1,000.
+    assert sent(padded(3_000), "first") == (200, "true")
+    assert sent(padded(3_001), "second") == (413, "content_too_large")
+    assert sent(chunked(padded(3_001)), "third") == (413, "content_too_large")
     assert phones.decided == ["limit"] * 4
 
 

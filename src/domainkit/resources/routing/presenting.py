@@ -10,6 +10,7 @@ chunk, a query's items, or one aggregate) in one call, which may load
 what other domains hold for all of them at once (ADR 0170).
 """
 
+import inspect
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from email.utils import format_datetime, parsedate_to_datetime
@@ -114,10 +115,12 @@ async def shown_as(
     of whatever schema it is (WEB-20), by the attribute each field is read
     from, so a field that renames a hidden one (``validation_alias``) is
     left out too: another view of the aggregate shows no more of it than a
-    read does.
+    read does. A ``from_domain`` that is a coroutine is awaited (since
+    2.11): it may read another domain, as ``present_many`` does.
     """
     schema = router.source_schema if returns is DEFAULT else returns
-    shown = presenter(schema)(result)  # type: ignore[arg-type] # Not None: 204.
+    made = presenter(schema)(result)  # type: ignore[arg-type] # Not None: 204.
+    shown: BaseModel = await made if inspect.isawaitable(made) else made
     hidden = await hidden_fields(router, context.request)
     if not hidden:
         return shown.model_dump(mode="json")

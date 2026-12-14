@@ -35,6 +35,7 @@ from domainkit import testing as plugin
 from domainkit.conf import override_settings, settings
 from domainkit.conf.env import project_prefix
 from domainkit.conf.global_settings import DatabaseConfig
+from domainkit.db import connections
 from domainkit.testing import (
     IN_MEMORY,
     AsyncTestClient,
@@ -1188,3 +1189,65 @@ def test_migrations_go_down_and_up_unless_kept(
         pass
 
     assert made == calls
+
+
+def test_an_async_tests_engines_are_disposed_once_it_is_done(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, prefix: str
+) -> None:
+    """On its own loop, after its fixtures' teardown; a sync test is left alone.
+
+    Every async test runs on a loop of its own: one that opened units of
+    work without ``async_client`` left its pool's connections open on the
+    server, and on PostgreSQL they added up past ``max_connections`` (user
+    report M1). Since 2.11 the plugin disposes them.
+    """
+    seen: list[str] = []
+    original = connections.close_all
+
+    async def spy() -> None:
+        asyncio.get_running_loop()  # On the test's loop, running.
+        seen.append("closed")
+        await original()
+
+    spy.seen = seen  # type: ignore[attr-defined]
+    monkeypatch.setattr(connections, "close_all", spy)
+    pytester.makepyfile(
+        test_engines="""
+        import pytest
+        from domainkit.db import connections
+
+        @pytest.fixture
+        async def opened():
+            yield
+            connections.close_all.seen.append("fixture torn down")
+
+        @pytest.mark.anyio
+        async def test_async(opened):
+            connections.close_all.seen.append("test ran")
+
+        def test_sync():
+            connections.close_all.seen.append("sync ran")
+        """,
+        test_marked="""
+        import pytest
+        from domainkit.db import connections
+
+        pytestmark = pytest.mark.anyio
+
+        def test_sync_marked_by_its_module():
+            connections.close_all.seen.append("marked sync ran")
+        """,
+    )
+
+    result = pytester.runpytest_inprocess(
+        "-p", "domainkit.testing", "-p", "no:randomly", "-p", "no:cov"
+    )
+
+    result.assert_outcomes(passed=3)
+    assert seen == [
+        "test ran",
+        "fixture torn down",
+        "closed",
+        "sync ran",
+        "marked sync ran",
+    ]

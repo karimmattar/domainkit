@@ -273,6 +273,12 @@ msgstr "الملف فارغ."
 msgid "No file has that name."
 msgstr "لا يوجد ملف بهذا الاسم."
 
+msgid "The file is not one a SealedStorage sealed."
+msgstr "الملف ليس ملفًا مختومًا بـ SealedStorage."
+
+msgid "The sealed file does not open: it was changed, cut short, or moved from another name."
+msgstr "الملف المختوم لا يُفتح: فقد غُيِّر أو بُتِر أو نُقل من اسم آخر."
+
 msgid "This was changed since you read it; read it again before changing it."
 msgstr "تغيّر هذا منذ قرأته؛ اقرأه مرة أخرى قبل أن تغيّره."
 

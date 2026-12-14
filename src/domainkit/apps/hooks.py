@@ -382,7 +382,8 @@ def _registry() -> "DomainRegistry":
 
 type LifeHook = Callable[[], Awaitable[None]]
 type EraseHook = Callable[[str, str], Awaitable[Mapping[str, int]]]
-type RetainHook = Callable[[str, str], Awaitable[str | None]]
+type RetainHook = Callable[[str, str], Awaitable[object]]
+"""A sentence, None, or what the domain keeps (``privacy.Retained``)."""
 type ExportHook = Callable[[str], Awaitable[Mapping[str, object]]]
 type ApplicationCheck = Callable[["FastAPI"], Iterable[str]]
 type DeploymentCheck = Callable[[], Iterable[str]]
@@ -410,6 +411,9 @@ are audited. Count copies left to finish first under ``pending``.
 The contract (FIN-94): these hooks run only once every ``on_retain_subject``
 of every domain let the erasure go on, so a domain that must keep a
 person's data refuses there, before anything is erased, and never here.
+Since 2.11 every one of them runs before the ``Personal`` fields are
+erased: a hook may still read the person's address or number, to find
+the copies kept under it.
 Records a law asks to keep (books, the evidence of who approved what)
 are kept, with the person's id replaced by a pseudonym, not deleted.
 """
@@ -421,7 +425,10 @@ on_retain_subject: HookPoint[RetainHook] = HookPoint(
 Return a sentence for the operator (``"Holds an account with money on
 it."``), or None to let the erasure go on. Any one holds it: nothing is
 erased, and ``domainkit.contrib.privacy`` raises ``ErasureHeld`` naming
-each domain's sentence. Never return the person's data.
+each domain's sentence. Or, since 2.11, return what the domain keeps
+(``domainkit.contrib.privacy.Retained``): the rest of the erasure goes on,
+and the fields of the aggregates it names stay. Never return the
+person's data.
 """
 on_export_subject: HookPoint[ExportHook] = HookPoint(
     "export_subject", arguments=1, awaited=True

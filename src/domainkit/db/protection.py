@@ -14,6 +14,11 @@ had its own copy, and the ledger's counted a trigger given arguments.
 On other databases nothing is made and nothing is missing: SQLite has no
 roles to keep out.
 
+A domain of a project keeps its own tables so with ``keep_append_only``
+(since 2.11), from its ``ready()``: their triggers made after each
+``migrate``, and checked at startup where deployed, as the audit trail's
+and the ledger's are (``<label>.E001``).
+
 A table is named as its triggers can name it: in lowercase letters,
 digits, and underscores, at most ``MAX_TABLE_NAME`` (42) characters, so
 that ``<table>_append_only_truncate`` fits PostgreSQL's 63, and with no
@@ -22,16 +27,21 @@ function here refuses another table with ``ValueError``, on every
 database, before it makes or asks anything.
 """
 
+import logging
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, Final
 
 from sqlalchemy import Table, text
 from sqlalchemy.dialects.postgresql.base import RESERVED_WORDS
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from domainkit.conf import settings
+from domainkit.apps.hooks import on_startup
+from domainkit.checks import CheckFailed, CheckMessage
+from domainkit.conf import DEFAULT_DB_ALIAS, DEPLOYED_ENVIRONMENTS, settings
 from domainkit.db.connections import connections
+from domainkit.db.hooks import on_migrated
 from domainkit.db.uow import tenant_schemas
 
 __all__ = [
@@ -39,7 +49,9 @@ __all__ = [
     "ROW_TRIGGER",
     "TRUNCATE_TRIGGER",
     "append_only_body",
+    "append_only_problems",
     "append_only_statements",
+    "keep_append_only",
     "migrate_command",
     "missing_append_only",
     "protect_append_only",
@@ -47,6 +59,7 @@ __all__ = [
     "unprotected",
 ]
 
+logger = logging.getLogger(__name__)
 ROW_TRIGGER: Final = 1 | 2 | 8 | 16
 """``pg_trigger.tgtype`` of ``BEFORE UPDATE OR DELETE ... FOR EACH ROW``.
 
@@ -313,6 +326,115 @@ async def _missing_in_tenants(
             )
         )
     }
+
+
+def keep_append_only(
+    tables: Sequence[Table],
+    *,
+    database: str = DEFAULT_DB_ALIAS,
+    required: bool = True,
+    domain: str | None = None,
+) -> None:
+    """Keep ``tables`` append-only: made after ``migrate``, checked at startup.
+
+    New in 2.11, for a domain's own tables, as the audit trail and the
+    ledger keep theirs: call it from the domain's ``ready()`` (or name
+    the domain, ``domain=``). After each ``migrate`` of ``database``, an
+    ``on_migrated`` hook makes the tables' triggers afresh
+    (``protect_append_only``). In staging and production, an
+    ``on_startup`` hook checks that every place that holds them has them
+    as made (``append_only_problems``): ``<label>.E001`` names a place that
+    lacks them, ``<label>.E002`` a database it could not ask. With
+    ``required`` (the default) the application refuses to start
+    (``CheckFailed``); otherwise each is logged as a warning
+    (``<label>.W001``, ``W002``). On other databases than PostgreSQL,
+    nothing is made, and nothing is missing.
+
+    Raises:
+        ValueError: As ``trigger_names``, for any of ``tables``; or no
+            tables.
+        ImproperlyConfigured: Called outside a domain's ``ready()``
+            without ``domain`` (as ``HookPoint``).
+    """
+    tables = tuple(tables)
+    if not tables:
+        raise ValueError("keep_append_only needs at least one table.")
+    _expected(tables)
+
+    async def protect(connection: AsyncConnection, alias: str) -> None:
+        """After ``migrate``: the triggers of the tables, afresh, in their database."""
+        if alias == database:
+            await protect_append_only(connection, tables)
+
+    async def check() -> None:
+        """Where deployed, refuse to start (or warn) without the triggers.
+
+        Raises:
+            CheckFailed: ``required``, and triggers are missing, or could
+                not be checked.
+        """
+        if settings.ENVIRONMENT not in DEPLOYED_ENVIRONMENTS:
+            return
+        problems = await append_only_problems(label, database, tables)
+        if not problems:
+            return
+        if required:
+            raise CheckFailed(
+                f"{label} refuses to start in {settings.ENVIRONMENT} with "
+                "append-only tables that can be changed",
+                problems,
+            )
+        for problem in problems:
+            logger.warning("%s: %s", problem.id.replace(".E", ".W"), problem)
+
+    label = domain or _readying()
+    on_migrated(protect, domain=domain)
+    on_startup(check, domain=domain)
+
+
+def _readying() -> str:
+    """The label of the domain whose ``ready()`` runs; empty outside one.
+
+    Outside one, registering a hook without ``domain`` raises first.
+    """
+    from domainkit.apps import registry
+
+    readying = registry.readying
+    return "" if readying is None else readying.label
+
+
+async def append_only_problems(
+    label: str, database: str, tables: Sequence[Table]
+) -> list[CheckMessage]:
+    """What ``unprotected`` finds, as checks: ``<label>.E001``, ``E002`` (since 2.11).
+
+    ``<label>.E001`` for each place of ``database`` that lacks a trigger
+    of ``tables``, has one disabled, or changed, with the command that
+    makes them; ``<label>.E002`` when the database did not answer.
+
+    Raises:
+        ValueError: As ``trigger_names``, for any of ``tables``; or
+            ``label`` makes no check id.
+    """
+    try:
+        by_place = await unprotected(database, tables)
+    except (SQLAlchemyError, OSError) as exc:
+        return [
+            CheckMessage(
+                f"{label}.E002",
+                f"Could not check the append-only tables' triggers in "
+                f"{database!r} ({type(exc).__name__}).",
+            )
+        ]
+    return [
+        CheckMessage(
+            f"{label}.E001",
+            f"{', '.join(table.name for table in tables)} in {place!r} can be "
+            f"changed: triggers {', '.join(lacking)} are missing, disabled, or "
+            f"changed. Run 'manage.py {migrate_command(place)}', which makes them.",
+        )
+        for place, lacking in by_place.items()
+    ]
 
 
 def migrate_command(place: str) -> str:

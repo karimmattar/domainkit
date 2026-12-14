@@ -180,10 +180,21 @@ class MobileNumberChanged(DomainEvent):
 
 
 class UserDeleted(DomainEvent):
-    """A user was deleted."""
+    """A user was deleted.
+
+    Since 2.11 it carries the identifiers the user had proved (user report
+    R2): a domain that keeps copies under the person's address or number,
+    tied to no account (a contract addressed to them), finds them by
+    these once the user is gone. They are personal data, kept as
+    ``EmailChanged`` keeps its own.
+    """
 
     user_id: UUID
     username: Annotated[str, Personal(of="user_id")]
+    email: Annotated[str, Personal(of="user_id")] | None = None
+    """The address the user had proved (``email_verified``); None otherwise."""
+    mobile_number: Annotated[str, Personal(of="user_id")] | None = None
+    """The number the user had proved (E.164); None otherwise."""
 
 
 class UserStatusChanged(DomainEvent):

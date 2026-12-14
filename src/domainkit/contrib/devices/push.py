@@ -35,14 +35,21 @@ async def notify_user(
 ) -> int:
     """Queue a notification to each of the user's tokens; how many.
 
-    With ``uow``, they go out when it commits (see ``send_push``).
+    With ``uow``, they go out when it commits (see ``send_push``), and
+    since 2.11 the tokens are read in its transaction where it is open on
+    the devices' database (``within``): no connection is taken of the
+    pool. Under SQLite's write lock (``uow.lock``, ``get_for_update``), a
+    second one waited for those the requests waiting for the lock held,
+    and the worker hung (user report M1).
 
     Raises:
         pydantic.ValidationError: A field is refused, or too long.
     """
     from domainkit.contrib.notifications import PushMessage
+    from domainkit.db import SqlAlchemyUnitOfWork
 
-    async with DevicesUnitOfWork() as tokens:
+    within = uow if isinstance(uow, SqlAlchemyUnitOfWork) else None
+    async with DevicesUnitOfWork(within=within) as tokens:
         held = await tokens.push_tokens.of_user(user_id)
     for each in held:
         await PushMessage(

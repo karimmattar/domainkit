@@ -61,6 +61,9 @@ ini option ``domainkit_allow_database = true`` does it for every test.
 ``--blocking-seconds`` (0.1) or more in one step (``domainkit.testing.blocking``).
 
 The async fixtures need async tests run by AnyIO (``pytest.mark.anyio``).
+Since 2.11, the engines of an async test's loop are disposed once the test
+and its fixtures are done: what it opened without ``async_client`` leaves
+no connection open on the server.
 Memory caches (``memory://``) are emptied before every test, so no test
 sees what another one cached. Redis caches are left alone. The memory
 backends' outboxes (``mail.outbox``, ``sms_outbox``, ``push_outbox``) are
@@ -74,6 +77,7 @@ Each of these goes through a public reset, which a project's own fixtures
 may call too.
 """
 
+import inspect
 import os
 import sys
 from collections.abc import (
@@ -185,6 +189,8 @@ __all__ = [
 SETTINGS_INI: Final = "domainkit_settings"
 ALLOW_DATABASE_INI: Final = "domainkit_allow_database"
 ALLOW_DATABASE_MARK: Final = "allow_database"
+ENGINES_CLOSED: Final = "_engines_closed"
+"""The fixture every async test requests first, to dispose its loop's engines last."""
 _REFUSED_BEFORE: Final = pytest.StashKey[str | None]()
 """What ``connections`` refused before the plugin did, put back at the end."""
 OUTBOXES: Final = (
@@ -313,13 +319,20 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     """Give a test marked ``allow_database`` the test databases, first of all.
 
     So what it reaches are the databases ``database`` made, never the ones
-    the settings name, whichever test runs first.
+    the settings name, whichever test runs first. An async test run by
+    AnyIO gets ``_engines_closed`` first of all (since 2.11), so that it is
+    torn down last, on the test's loop. A test that is not a coroutine
+    does not, though a module's ``pytestmark`` marks it ``anyio`` too.
     """
     for item in items:
+        names = getattr(item, "fixturenames", None)
+        if names is None:
+            continue
+        if _run_by_anyio(item) and ENGINES_CLOSED not in names:
+            names.insert(0, ENGINES_CLOSED)
         if item.get_closest_marker(ALLOW_DATABASE_MARK) is None:
             continue
-        names = getattr(item, "fixturenames", None)
-        if names is not None and "database" not in names:
+        if "database" not in names:
             names.insert(0, "database")
 
 
@@ -444,6 +457,30 @@ def reports_and_logs_written() -> Iterator[None]:
     yield
     flush_reports()
     flush_logs()
+
+
+def _run_by_anyio(item: pytest.Item) -> bool:
+    """Whether AnyIO runs ``item`` on a loop: a coroutine test marked ``anyio``."""
+    function = getattr(item, "obj", None)
+    return item.get_closest_marker("anyio") is not None and (
+        inspect.iscoroutinefunction(function) or inspect.isasyncgenfunction(function)
+    )
+
+
+@pytest.fixture(name=ENGINES_CLOSED)
+async def _engines_closed() -> AsyncIterator[None]:
+    """Dispose the test loop's engines once the test and its fixtures are done.
+
+    Every async test runs on a loop of its own, and each loop has engines
+    of its own: one that opened units of work without ``async_client``,
+    whose lifespan closes them, left its pool's connections open on the
+    server, and on PostgreSQL they added up past ``max_connections`` (user
+    report M1). Requested first by every test marked ``anyio`` (since
+    2.11), so torn down last: ``connections.close_all()`` on the test's
+    loop.
+    """
+    yield
+    await connections.close_all()
 
 
 @pytest.fixture(scope="session")

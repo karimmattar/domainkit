@@ -247,6 +247,7 @@ A `SqlAlchemyUnitOfWork` also takes these arguments:
 | `replica=` | `replica` | `False` keeps a read-only unit of work on the primary. |
 | `reads=` | `reads` | How a read-only unit of work reads (`Reads`), and makes it read-only ([queries](queries.md#how-read-only-work-reads)). |
 | `isolation=` | `isolation` | The isolation level of its transactions (`Isolation`). |
+| `within=` | | Reads in another unit of work's transaction, on its connection, where that one is open on the same database ([locks](#locks); *new in 2.11*). |
 | `events=` | | The `EventBus` to publish to. |
 
 Inside the block, `uow.session` is the SQLAlchemy `AsyncSession`, and
@@ -597,6 +598,39 @@ fail. To make them wait their turn instead, load the aggregate with
 
 In memory, the version stays where you set it: the database bumps it, not
 the aggregate.
+
+### Fields that leave the version
+
+*New in 2.11.* The version moves with every stored change, and a
+resource's `ETag` carries it, so every reader sees a change of any field.
+A field that some readers are never shown can still tell them it
+changed: a company that reads a request sees its tag move when the
+request is tied to the account its person proved. Mark such a field
+`Unversioned`:
+
+```python
+from typing import Annotated
+from uuid import UUID
+
+from domainkit.ddd import AggregateRoot, Unversioned
+
+
+class EmploymentRequest(AggregateRoot[RequestId]):
+    title: str
+    delivered_to: Annotated[UUID | None, Unversioned()] = None
+```
+
+- A write that changes `Unversioned` fields and no other column keeps the
+  version; one that changes another column too bumps it as ever. So does
+  `update_rows`.
+- The write still checks the version it read: a stale copy is refused
+  with `ConcurrentUpdate`, whichever fields it changed. Two writers of
+  `Unversioned` fields alone do not refuse each other: the last one wins.
+- Only a field of one column can be marked: money and encrypted fields
+  raise `ImproperlyConfigured`, and so does a mapping that passes its
+  own `version_id_generator` or `inherits`.
+- A change of child entities alone never moved the version (their rows are
+  not the aggregate's).
 
 ## Exact amounts
 
@@ -1062,6 +1096,24 @@ unless they say so.
 - `await uow.lock("payout:" + str(account_id))` holds a lock by name
   until the transaction ends, for work that has no row to lock. Take the
   lock before you read what it guards.
+- A read of another domain's tables under the lock goes through a unit
+  of work made `within` the one that holds it (*new in 2.11*):
+  `DevicesUnitOfWork(within=uow)` reads in that transaction, on its
+  connection, and takes none of the pool. A second unit of work of its
+  own would wait for a connection: on SQLite, every request waiting for
+  the write lock holds one, and a burst of them leaves none for the
+  holder, which then waits out `POOL_TIMEOUT`. One made `within` is
+  read-only, and its exit leaves the other's transaction as it is; where
+  the other is not open, or is on another database, it opens its own.
+
+  ```python
+  async with AccountsUnitOfWork() as uow:
+      await uow.lock("payout:" + str(account_id))
+      async with DevicesUnitOfWork(within=uow) as devices:
+          held = await devices.push_tokens.of_user(user_id)
+      ...
+      await uow.commit()
+  ```
 
 | Where | What `uow.lock(name)` takes |
 | --- | --- |
@@ -1795,6 +1847,22 @@ from the name as it is.
 | `missing_append_only(connection, tables)` | The triggers that schema lacks, has disabled, or changed: a trigger counts only as made, enabled, with no `WHEN`, columns, or arguments, running its function with the same body. |
 | `unprotected(database, tables)` | The same for a database, by place: its own schema, and each tenant's schema that holds the first table (`TENANCY.SCHEMA_DATABASES`). |
 | `migrate_command(place)` | The command that makes a place's triggers: `migrate`, or `migrate --tenant <tenant>`. |
+| `keep_append_only(tables, *, database="default", required=True)` | *New in 2.11*: from a domain's `ready()`, both at once: the triggers made after each `migrate` of `database`, and a check at startup in staging and production, as the trail's and the ledger's: `<label>.E001` for a place that lacks them, `<label>.E002` for a database that did not answer; refused to start, or warned (`W001`, `W002`) with `required=False`. |
+| `append_only_problems(label, database, tables)` | *New in 2.11*: what `unprotected` finds, as those checks. |
+
+A domain keeps its own tables in one call:
+
+```python
+from domainkit.apps import DomainConfig
+from domainkit.db.protection import keep_append_only
+
+
+class PricesConfig(DomainConfig):
+    label = "prices"
+
+    def ready(self) -> None:
+        keep_append_only([price_history])
+```
 
 ## Digests
 

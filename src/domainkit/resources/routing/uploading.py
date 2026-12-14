@@ -201,8 +201,9 @@ class UploadRoute(CommandRoute):
         declared = default if body_limit is None else body_limit
         if callable(declared) or isinstance(declared, BeforeRules):
             declared = None  # Until it is decided, held as a command route's.
-        if self.decided_first is not None:  # Before any read of the body.
-            before_rules = (Depends(_holding(self.decided_first)), *before_rules)
+        first = None if self.decided_first is None else _deciding(self.decided_first)
+        if first is not None:  # Before any read of the body.
+            before_rules = (Depends(_holding(first)), *before_rules)
         per_request = self.body_limit is not None or self.decided_first is not None
         self.receives = _asks_received(service)
         """Whether the service is given the file received (``received=``)."""
@@ -224,6 +225,7 @@ class UploadRoute(CommandRoute):
             provide={**(provide or {}), **dict.fromkeys(given, _from_the_file)},
             body_limit=declared,
             body_limit_per_request=per_request,
+            body_limit_first=first,
             retry=retry,
             dependencies=dependencies,
             before_rules=before_rules,
@@ -508,17 +510,30 @@ async def _from_the_file() -> None:
     """Nothing: the file gives the field, once it is received (``build``)."""
 
 
-def _holding(first: BeforeRules) -> Callable[[Request], Awaitable[None]]:
+def _deciding(first: BeforeRules) -> Callable[[Request], Awaitable[int]]:
+    """``first``'s decision, awaited and checked as a body limit."""
+
+    async def decide(request: Request) -> int:
+        found = first.decide(request)
+        return _body(await found if inspect.isawaitable(found) else found)
+
+    return decide
+
+
+def _holding(
+    decide: Callable[[Request], Awaitable[int]],
+) -> Callable[[Request], Awaitable[None]]:
     """The dependency that decides the body limit before the rules, and holds it.
 
     It runs first among the route's ``before_rules``: the limit then holds
-    every read of the body, a rule's included.
+    every read of the body, a rule's included. A limit decided for the
+    request before routing (``decide_body_limit``, as ``IdempotencyMiddleware``
+    reads the body) is taken as it is, and decided no more.
     """
 
     async def hold_first(request: Request) -> None:
-        found = first.decide(request)
-        limit = _body(await found if inspect.isawaitable(found) else found)
-        hold_body(request.scope, limit)
+        if DECIDED not in request.scope:
+            hold_body(request.scope, await decide(request))
 
     return hold_first
 

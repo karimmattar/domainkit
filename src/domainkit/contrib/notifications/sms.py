@@ -20,6 +20,14 @@ documents for a message it will refuse again (``lasting``: a number that
 is not valid or not a mobile's, a recipient who opted out or is barred, a
 destination the account may not send to, a text it cannot take) raises
 ``NotificationRefused``, which is not tried again.
+
+A provider of a project's own subclasses ``ProviderSmsBackend`` (public
+since 2.11), its options ``ProviderOptions``, and answers ``send``: the
+backends made share one client per timeout (``shared_client``), so its
+pool and circuit breaker outlive each message, a call that fails is
+``NotificationFailed`` (``reached``), and ``refused(code)`` is the error
+for the provider's code, ``NotificationRefused`` for one of ``lasting``
+(``docs/recipes/sms-backend.md``).
 """
 
 import base64
@@ -48,10 +56,15 @@ if TYPE_CHECKING:
 
 __all__ = [
     "HuaweiSmsBackend",
+    "ProviderOptions",
+    "ProviderSmsBackend",
     "SnsSmsBackend",
     "TwilioSmsBackend",
     "UnifonicSmsBackend",
     "VonageSmsBackend",
+    "json_of",
+    "reached",
+    "shared_client",
 ]
 
 TIMEOUT: Final = 10.0
@@ -76,25 +89,54 @@ def shared_client(timeout: float, *, http2: bool = False) -> "HttpClient":
     return _clients[key]
 
 
-class _Options(BaseModel):
-    """What every provider's options share."""
+class ProviderOptions(BaseModel):
+    """What every provider's options share: ``TIMEOUT``, in seconds (10).
 
-    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
+    Public since 2.11, for a provider of a project's own. Frozen, every
+    key checked (``extra="forbid"``), and, since 2.11, no option's value
+    in an error (``hide_input_in_errors``): a missing or mistyped option
+    names the option, never the token beside it, in the error startup
+    logs.
+    """
+
+    model_config = ConfigDict(
+        frozen=True, extra="forbid", allow_inf_nan=False, hide_input_in_errors=True
+    )
 
     TIMEOUT: float = Field(default=TIMEOUT, gt=0, le=60)
 
 
 class ProviderSmsBackend(SmsBackend):
-    """A provider's HTTP API: ``SMS_OPTIONS`` read into ``options``."""
+    """A provider's HTTP API: ``SMS_OPTIONS`` read into ``options`` (public since 2.11).
+
+    A subclass names the provider (``name``), its options (``Options``, a
+    ``ProviderOptions``), and the provider's codes for a message it will
+    refuse again (``lasting``), and answers ``send``. Every backend made
+    shares one client per timeout (``shared_client``): the worker makes a
+    backend for each message, and the client's pool and circuit breaker
+    outlive it. ``send_messages`` sends each message through ``reached``,
+    so a call that fails (a timeout, a connection refused, an open
+    circuit) is ``NotificationFailed(code="unreachable")``, which the
+    worker tries again. ``send`` raises ``refused(code)`` for an answer
+    that refuses the message: ``NotificationRefused`` for one of
+    ``lasting``, which is not tried again. Send ``message.message_id`` as
+    the provider's id for the message where it takes one, so that it drops
+    a copy a retry sends again.
+    """
 
     name: ClassVar[str]
     """The provider, as errors name it."""
-    Options: ClassVar[type[_Options]]
+    Options: ClassVar[type[ProviderOptions]]
     lasting: ClassVar[frozenset[str]] = frozenset()
     """The provider's codes for a message it will refuse again, as it is."""
 
     def __init__(self, options: Any = None) -> None:  # noqa: ANN401 - the provider's Options.
-        """Read ``options``, or ``NOTIFICATIONS.SMS_OPTIONS``."""
+        """Read ``options``, or ``NOTIFICATIONS.SMS_OPTIONS``.
+
+        Raises:
+            ValueError: The options are refused (pydantic's
+                ``ValidationError``): ``load_backend`` names the setting.
+        """
         if options is None:
             from domainkit.apps import registry
 
@@ -118,7 +160,11 @@ class ProviderSmsBackend(SmsBackend):
         return len(messages)
 
     async def send(self, message: SmsMessage) -> None:
-        """Send one message."""
+        """Send one message.
+
+        Raises:
+            NotificationFailed: The provider refused it (``refused``).
+        """
         raise NotImplementedError
 
     def refused(self, code: object, *, shown: str = "") -> NotificationFailed:
@@ -133,11 +179,21 @@ class ProviderSmsBackend(SmsBackend):
         return kind(f"{self.name} refused the message: {shown}{text}.", code=text)
 
 
+UNREACHABLE: Final = "unreachable"
+"""The code of ``NotificationFailed`` for a provider ``reached`` could not reach."""
+
+
 @asynccontextmanager
 async def reached(provider: str) -> AsyncIterator[None]:
     """Turn a call that failed, or a token refused, into ``NotificationFailed``.
 
-    Its message names the provider and the failure's kind, never a URL.
+    Its message names the provider and the failure's kind (``ReadTimeout``,
+    ``ConnectError``, ``CircuitOpen``), never a URL; since 2.11 its code is
+    ``unreachable``. The worker tries it again.
+
+    Raises:
+        NotificationFailed: An HTTP call in the block failed, or a cloud
+            token was refused.
     """
     from domainkit.cloud import CloudAuthError, http_errors
 
@@ -146,12 +202,13 @@ async def reached(provider: str) -> AsyncIterator[None]:
         yield
     except failures as exc:
         raise NotificationFailed(
-            f"{provider} could not be reached ({type(exc).__name__})."
+            f"{provider} could not be reached ({type(exc).__name__}).",
+            code=UNREACHABLE,
         ) from None
 
 
 def json_of(response: "httpx2.Response") -> Any:  # noqa: ANN401 - any JSON.
-    """The answer's JSON, or None."""
+    """The answer's JSON, or None where it holds none."""
     try:
         return response.json()
     except ValueError:
@@ -163,7 +220,7 @@ def _basic(user: str, password: str) -> str:
     return "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode()
 
 
-class TwilioOptions(_Options):
+class TwilioOptions(ProviderOptions):
     """``SMS_OPTIONS`` of ``TwilioSmsBackend``."""
 
     ACCOUNT_SID: str = Field(min_length=1)
@@ -219,7 +276,7 @@ class TwilioSmsBackend(ProviderSmsBackend):
             raise self.refused(body.get("code", response.status_code), shown="error ")
 
 
-class VonageOptions(_Options):
+class VonageOptions(ProviderOptions):
     """``SMS_OPTIONS`` of ``VonageSmsBackend``."""
 
     API_KEY: str = Field(min_length=1)
@@ -262,7 +319,7 @@ class VonageSmsBackend(ProviderSmsBackend):
             )
 
 
-class SnsOptions(_Options):
+class SnsOptions(ProviderOptions):
     """``SMS_OPTIONS`` of ``SnsSmsBackend``."""
 
     REGION: str = Field(min_length=1)
@@ -343,7 +400,7 @@ def _aws_code(text: str) -> str | None:
     return text[start + 6 : end][:64]
 
 
-class UnifonicOptions(_Options):
+class UnifonicOptions(ProviderOptions):
     """``SMS_OPTIONS`` of ``UnifonicSmsBackend``."""
 
     APP_SID: SecretStr
@@ -387,7 +444,7 @@ class UnifonicSmsBackend(ProviderSmsBackend):
             raise self.refused(body.get("errorCode") or response.status_code)
 
 
-class HuaweiSmsOptions(_Options):
+class HuaweiSmsOptions(ProviderOptions):
     """``SMS_OPTIONS`` of ``HuaweiSmsBackend``."""
 
     URL: str = Field(min_length=1)

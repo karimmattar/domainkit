@@ -163,12 +163,24 @@ class RouteSpec:
     body_limit_per_request: bool = False
     """It holds each request's body to a limit it decides (``hold_body``), and
     ``body_limit`` until it does."""
+    body_limit_first: Callable[[Request], Awaitable[int]] | None = None
+    """How it decides that limit from the request alone (``BeforeRules``):
+    what reads the body before routing decides with it (since 2.11)."""
     rules: tuple[Rule, ...] | None = None
     """What it checks in place of the resource's rules and its own (a twin's)."""
     dependencies: Sequence[params.Depends] = ()
     """FastAPI dependencies of its own (``Depends(...)``), after its ``Require``."""
     before_rules: Sequence[params.Depends] = ()
     """FastAPI dependencies of its own that run before its ``Require``."""
+    require_if_match: bool | None = None
+    """Whether a write on one aggregate needs ``If-Match``; None: as the
+    resource says (``command_route(require_if_match=...)``, since 2.11)."""
+
+    def requires_if_match(self, resource_requires: bool) -> bool:
+        """Whether it needs ``If-Match``: its own say, else the resource's."""
+        if self.require_if_match is None:
+            return resource_requires
+        return self.require_if_match
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

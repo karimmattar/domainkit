@@ -1,6 +1,7 @@
 """Tracing spans, log correlation, and Prometheus metrics."""
 
 import asyncio
+import importlib
 import io
 import itertools
 import json
@@ -13,12 +14,7 @@ from typing import Any
 import pytest
 from fastapi import APIRouter, FastAPI, Request, WebSocket
 from fastapi.testclient import TestClient
-from opentelemetry import _logs, metrics, trace
-from opentelemetry.sdk._logs import LoggerProvider
-from opentelemetry.sdk._logs.export import (
-    InMemoryLogRecordExporter,
-    SimpleLogRecordProcessor,
-)
+from opentelemetry import metrics, trace
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import HistogramDataPoint, InMemoryMetricReader
 from opentelemetry.sdk.trace import TracerProvider
@@ -44,9 +40,29 @@ from domainkit.management import call_command
 from domainkit_tests.test_db import Note, NoteId, NotesUnitOfWork, notes
 from domainkit_tests.test_messaging import remember
 
+
+def otel_module(public: str, private: str) -> Any:  # noqa: ANN401 - either module.
+    """An OpenTelemetry log module: public since 1.46, which warns of the private one.
+
+    The floor (1.45) has only the private one.
+    """
+    try:
+        return importlib.import_module(public)
+    except ImportError:
+        return importlib.import_module(private)
+
+
+otel_logs = otel_module("opentelemetry.logs", "opentelemetry._logs")
+LoggerProvider = otel_module(
+    "opentelemetry.sdk.logs", "opentelemetry.sdk._logs"
+).LoggerProvider
+_export = otel_module("opentelemetry.sdk.logs.export", "opentelemetry.sdk._logs.export")
+InMemoryLogRecordExporter = _export.InMemoryLogRecordExporter
+SimpleLogRecordProcessor = _export.SimpleLogRecordProcessor
+
 EXPORTER = InMemorySpanExporter()
 METRICS = InMemoryMetricReader()
-LOGS = InMemoryLogRecordExporter()  # type: ignore[no-untyped-call]
+LOGS = InMemoryLogRecordExporter()
 METRICS_MIDDLEWARE = [
     "domainkit.http.metrics.MetricsMiddleware",
     "domainkit.http.middleware.RequestContextMiddleware",
@@ -74,12 +90,12 @@ def tracer_provider() -> None:
         trace.set_tracer_provider(TRACES)
     if metrics.get_meter_provider() is not METERS:
         metrics.set_meter_provider(METERS)
-    if _logs.get_logger_provider() is not LOGGERS:
-        _logs.set_logger_provider(LOGGERS)
+    if otel_logs.get_logger_provider() is not LOGGERS:
+        otel_logs.set_logger_provider(LOGGERS)
     installed = {
         "tracer": (trace.get_tracer_provider(), TRACES),
         "meter": (metrics.get_meter_provider(), METERS),
-        "logger": (_logs.get_logger_provider(), LOGGERS),
+        "logger": (otel_logs.get_logger_provider(), LOGGERS),
     }
     foreign = {
         kind: found for kind, (found, ours) in installed.items() if found is not ours

@@ -328,6 +328,35 @@ criteria. `is_satisfied_by` evaluates the criteria in Python by default.
 A subclass may decide it in Python another way, but must keep its
 criteria in step.
 
+### A condition on a referenced aggregate
+
+*New in 2.11.* An aggregate references another by id (`Reference[XId]`).
+`Referenced(field, model, criteria)` holds when the aggregate the field
+names meets the criteria, so one query reads a condition on another
+aggregate's fields. In SQL it is one `EXISTS` on that aggregate's table:
+
+```python
+from domainkit.ddd import F, Referenced, Selection
+
+still_sent = Referenced("contract_id", Contract, F("status") == "sent")
+page = await uow.parties.paginate(
+    Selection((F("invited") == identifier) & still_sent), limit=20
+)
+```
+
+- A dotted name reaches a reference of a child entity
+  (`"lines.product_id"`). The criteria may reach the referenced
+  aggregate's child entities, and its own references.
+- A reference to no aggregate meets nothing, and `~` negates exactly:
+  `~still_sent` holds for a party of no contract.
+- A soft-deleted aggregate is not reached, nor one of another tenant, as a
+  read of its repository would not reach it.
+- The in-memory repository reads the aggregates it is given:
+  `Referenced(..., among=fake_contracts)`, an `InMemoryRepository` (or its
+  `items`). Without them, evaluating it in Python raises `InvalidQuery`.
+- The field must be a `Reference`, and the referenced aggregate's `id`
+  of its type; anything else raises `InvalidQuery` before any SQL runs.
+
 ### Your own criteria in SQL
 
 A `Criteria` subclass of your own needs a compiler for SQL.

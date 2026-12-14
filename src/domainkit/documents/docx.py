@@ -55,6 +55,7 @@ is written back unchanged, in its order.
 import asyncio
 import io
 import os
+import posixpath
 import re
 import struct
 import threading
@@ -65,7 +66,7 @@ from bisect import bisect_right
 from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cache, partial
 from itertools import accumulate
 from typing import Any, Final
@@ -93,6 +94,15 @@ FILLED: Final = (
     f"{WORDML}.endnotes+xml",
 )
 """The parts whose text is filled, in the order they are read."""
+MC: Final = "http://schemas.openxmlformats.org/markup-compatibility/2006"
+MC_ALTERNATE: Final = f"{{{MC}}}AlternateContent"
+MC_BRANCHES: Final = (f"{{{MC}}}Choice", f"{{{MC}}}Fallback")
+MC_IGNORABLE: Final = f"{{{MC}}}Ignorable"
+RELATIONSHIP: Final = (
+    "{http://schemas.openxmlformats.org/package/2006/relationships}Relationship"
+)
+OFFICE_DOCUMENT: Final = "/officeDocument"
+"""How the package's relationship to its main part ends its type."""
 PLACEHOLDER: Final = re.compile(r"\{\{\s*([^\W\d]\w*(?:\.[^\W\d]\w*)*)\s*\}\}")
 BRACES: Final = re.compile(r"\{\{|\}\}")
 NUMBERS: Final = re.compile(r"([0-9]+)")
@@ -141,6 +151,15 @@ class Placeholders:
     """Text of braces that make no placeholder, in that order, as
     ``PlaceholderError.malformed`` quotes it: ``fill_docx`` refuses it unless
     ``allow_malformed``."""
+    unseen: tuple[str, ...] = ()
+    """The names of ``names`` found where a reader may never show them (since
+    2.11): in a part the document relates to nothing (a header no
+    relationship names, a second body), in one branch of an
+    ``mc:AlternateContent`` and not in each of the others (Word shows one
+    branch, another reader may show another), or in an element of a
+    namespace ``mc:Ignorable`` names (a reader that does not know it skips
+    it). ``fill_docx`` fills them as any other: a value written there is
+    handed over unseen, so refuse such a template (user report U10)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -186,6 +205,7 @@ def fill_docx(
     allow_missing: bool = False,
     allow_malformed: bool = False,
     limits: ArchiveLimits | None = None,
+    isolate: bool = False,
 ) -> bytes:
     """``document`` (a .docx) with each ``{{ name }}`` replaced by ``values[name]``.
 
@@ -194,6 +214,13 @@ def fill_docx(
     is written; ``allow_malformed`` leaves braces that make no placeholder
     as they are written. The last two make a draft, for a preview: never
     send one (``placeholders`` lists what is left).
+
+    ``isolate`` (since 2.11) writes each line of each value between the
+    marks that isolate its direction (U+2068 FIRST STRONG ISOLATE, U+2069
+    POP DIRECTIONAL ISOLATE), as HTML's ``<bdi>`` does: an Arabic name in
+    an English sentence, or a Latin one in an Arabic sentence, is laid out
+    alone, and never moves the words around it; a direction mark a value
+    holds ends with it. Word and LibreOffice read both marks.
 
     The work is CPU-bound: in async code, await ``afill_docx``, which
     holds the calls at once to ``DOCUMENTS["DOCX_AT_ONCE"]``.
@@ -208,6 +235,8 @@ def fill_docx(
     """
     etree = _etree()
     given = _checked(values)
+    if isolate:
+        given = {name: _isolated(value) for name, value in given.items()}
     bounds = limits or ArchiveLimits()
 
     def fill() -> bytes:
@@ -234,7 +263,9 @@ def placeholders(
     """The placeholders of ``document`` (a .docx), and the braces that make none.
 
     Read as ``fill_docx`` reads them, within ``limits``: what it lists is
-    what ``fill_docx`` asks a value for, or refuses. CPU-bound, as
+    what ``fill_docx`` asks a value for, or refuses. ``unseen`` (since
+    2.11) names those a reader may never show, by the package's
+    relationships and the parts' markup compatibility. CPU-bound, as
     ``fill_docx`` is: in async code, await ``aplaceholders``.
 
     Raises:
@@ -248,9 +279,16 @@ def placeholders(
     def read() -> Placeholders:
         found: dict[str, None] = {}
         malformed: list[str] = []
+        unseen: dict[str, None] = {}
         with _opened(document, bounds) as archive:
-            _filled(etree, archive, _Budget(bounds), {}, found, malformed)
-        return Placeholders(names=tuple(found), malformed=tuple(malformed))
+            _filled(
+                etree, archive, _Budget(bounds), {}, found, malformed, unseen=unseen
+            )
+        return Placeholders(
+            names=tuple(found),
+            malformed=tuple(malformed),
+            unseen=tuple(name for name in found if name in unseen),
+        )
 
     return _alone(read)
 
@@ -263,6 +301,7 @@ async def afill_docx(
     allow_missing: bool = False,
     allow_malformed: bool = False,
     limits: ArchiveLimits | None = None,
+    isolate: bool = False,
 ) -> bytes:
     """``fill_docx``, once one of the process's places to read a document is free.
 
@@ -287,6 +326,7 @@ async def afill_docx(
             allow_missing=allow_missing,
             allow_malformed=allow_malformed,
             limits=limits,
+            isolate=isolate,
         )
     )
 
@@ -368,11 +408,14 @@ def _filled(
     values: Mapping[str, str],
     found: dict[str, None],
     malformed: list[str],
+    *,
+    unseen: dict[str, None] | None = None,
 ) -> dict[str, bytes]:
     """Each part filled with ``values``, written, by name: those that changed.
 
     Each part's tree is dropped before the next is parsed. Adds to
-    ``found`` and ``malformed`` as ``_fill`` does.
+    ``found`` and ``malformed`` as ``_fill`` does, and, given ``unseen``,
+    the names of the placeholders a reader may never show to it.
 
     Raises:
         DocumentError: A part is past ``budget``, or not XML ``_parse``
@@ -386,8 +429,13 @@ def _filled(
         )
         for name, value in values.items()
     }
-    for info in _filled_parts(etree, archive, budget):
+    parts = _filled_parts(etree, archive, budget)
+    related = None if unseen is None else _related(etree, archive, budget)
+    for info in parts:
         root = _xml(etree, archive, info, budget)
+        if unseen is not None:
+            shown = related is None or info.filename.lower() in related
+            unseen.update(dict.fromkeys(_unseen_in(etree, root, whole=not shown)))
         if _fill(etree, root, values, found, malformed, budget, costs):
             changed[info.filename] = etree.tostring(
                 root.getroottree(),
@@ -433,6 +481,19 @@ def _checked(values: Mapping[str, str]) -> dict[str, str]:
             )
         checked[name] = value.replace("\r\n", "\n").replace("\r", "\n")
     return checked
+
+
+FSI: Final = "\u2068"
+"""FIRST STRONG ISOLATE: what follows is laid out alone, in its own direction."""
+PDI: Final = "\u2069"
+"""POP DIRECTIONAL ISOLATE: ends the isolate, and any mark opened in it."""
+
+
+def _isolated(value: str) -> str:
+    """Each line of ``value`` that holds text between ``FSI`` and ``PDI``."""
+    return "\n".join(
+        f"{FSI}{line}{PDI}" if line else line for line in value.split("\n")
+    )
 
 
 @contextmanager
@@ -659,6 +720,149 @@ def _filled_parts(
         for kind, name in sorted(filled, key=_read_before)
         if name in by_lower
     ]
+
+
+def _related(
+    etree: Any,  # noqa: ANN401 - lxml has no types.
+    archive: zipfile.ZipFile,
+    budget: _Budget,
+) -> set[str] | None:
+    """The parts a reader shows: the package's main part, and those it relates.
+
+    Lower-case names, as ``_filled_parts`` gives them. None where the
+    package names no main part: then which a reader shows is not known.
+    """
+    by_lower = {info.filename.lower(): info for info in archive.infolist()}
+    package = by_lower.get("_rels/.rels")
+    if package is None:
+        return None
+    main = next(
+        (
+            _target("", each)
+            for each in _xml(etree, archive, package, budget).iter(RELATIONSHIP)
+            if (each.get("Type") or "").endswith(OFFICE_DOCUMENT)
+        ),
+        None,
+    )
+    if main is None:
+        return None
+    folder, _, base = main.rpartition("/")
+    shown = {main}
+    rels = by_lower.get(
+        f"{folder}/_rels/{base}.rels" if folder else f"_rels/{base}.rels"
+    )
+    if rels is not None:
+        for each in _xml(etree, archive, rels, budget).iter(RELATIONSHIP):
+            if each.get("TargetMode") != "External":
+                shown.add(_target(folder, each))
+    return shown
+
+
+def _target(folder: str, relationship: Any) -> str:  # noqa: ANN401 - lxml.
+    """The lower-case part name a relationship of a part in ``folder`` targets."""
+    target = relationship.get("Target") or ""
+    joined = target.lstrip("/") if target.startswith("/") else f"{folder}/{target}"
+    return posixpath.normpath(joined).lstrip("/").lower()
+
+
+def _unseen_in(
+    etree: Any,  # noqa: ANN401 - lxml has no types.
+    root: Any,  # noqa: ANN401 - lxml has no types.
+    *,
+    whole: bool,
+) -> set[str]:
+    """The placeholders of a part a reader may never show; all of them if ``whole``.
+
+    Those in one branch of an ``mc:AlternateContent`` and not in each of
+    the others, and those in an element of a namespace the part's
+    ``mc:Ignorable`` names. One walk of the tree, as ``_paragraphs``: each
+    paragraph's names go to the branch or element it sits in, and each
+    branch's or element's to the one it sits in, when it ends.
+    """
+    if whole:
+        return _named(etree, root)
+    prefixes = (root.get(MC_IGNORABLE) or "").split()
+    ignorable = {root.nsmap.get(prefix) for prefix in prefixes} - {None}
+    unseen: set[str] = set()
+    paragraphs: list[list[Any]] = []
+    held: list[_Held] = []
+    for event, element in etree.iterwalk(root, events=("start", "end")):
+        tag = element.tag if isinstance(element.tag, str) else ""
+        if tag == W_T:
+            if event == "start":
+                if paragraphs:
+                    paragraphs[-1].append(element)
+                if held and held[-1].paragraphs == len(paragraphs):
+                    held[-1].loose.append(element)
+        elif tag == W_P:
+            if event == "start":
+                paragraphs.append([])
+            elif held:
+                held[-1].names |= _names(paragraphs.pop())
+            else:
+                paragraphs.pop()
+        elif event == "end":
+            if held and held[-1].element is element:
+                unseen |= held.pop().ended(held[-1] if held else None, tag)
+        elif (
+            tag == MC_ALTERNATE
+            or (tag in MC_BRANCHES and held and held[-1].branches is not None)
+            or tag[1:].partition("}")[0] in ignorable
+        ):
+            branches: list[set[str]] | None = [] if tag == MC_ALTERNATE else None
+            held.append(_Held(element, len(paragraphs), branches))
+    return unseen
+
+
+@dataclass(slots=True)
+class _Held:
+    """What an ``mc:AlternateContent``, a branch, or an ignorable element holds."""
+
+    element: Any
+    """The element, whose end ends it."""
+    paragraphs: int
+    """How many paragraphs were open when it began: a text in no paragraph
+    begun inside it is one of its ``loose`` texts."""
+    branches: list[set[str]] | None
+    """For an ``mc:AlternateContent``, the names of each branch ended."""
+    names: set[str] = field(default_factory=set)
+    loose: list[Any] = field(default_factory=list)
+
+    def ended(self, within: "_Held | None", tag: str) -> set[str]:
+        """Its names a reader may never show, given to what it sits ``within``.
+
+        An ``mc:AlternateContent`` gives those not in each of its branches,
+        an ignorable element all of its own, a branch none: its names go
+        to the ``mc:AlternateContent`` it is a branch of.
+        """
+        self.names |= _names(self.loose)
+        unseen: set[str] = set()
+        if self.branches:
+            first, *others = self.branches
+            unseen = self.names - first.intersection(*others)
+        elif self.branches is None and tag not in MC_BRANCHES:
+            unseen = self.names
+        if within is not None:
+            within.names |= self.names
+            if tag in MC_BRANCHES and within.branches is not None:
+                within.branches.append(self.names)
+        return unseen
+
+
+def _names(texts: list[Any]) -> set[str]:
+    """The names of the placeholders the texts, joined, write."""
+    joined = "".join(text.text or "" for text in texts)
+    if "{{" not in joined:
+        return set()
+    return {match[1] for match in PLACEHOLDER.finditer(joined)}
+
+
+def _named(etree: Any, element: Any) -> set[str]:  # noqa: ANN401 - lxml.
+    """The names of the placeholders written in the paragraphs under ``element``."""
+    names: set[str] = set()
+    for texts in _paragraphs(etree, element):
+        names |= _names(texts)
+    return names
 
 
 def _xml(

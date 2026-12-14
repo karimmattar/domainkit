@@ -2,9 +2,9 @@
 
 Documents (`domainkit.documents`): HTML and Office documents turned into
 PDFs by a renderer, placeholders listed and filled in Word documents,
-rendered pages laid over a PDF's, and rich text kept to an allowlist.
-Part of the [public API](../api.md), under its compatibility policy. The
-guide is [documents.md](../documents.md).
+rendered pages laid over a PDF's, PDFs joined, and rich text kept to an
+allowlist. Part of the [public API](../api.md), under its compatibility
+policy. The guide is [documents.md](../documents.md).
 
 ## `domainkit.documents`
 
@@ -23,6 +23,7 @@ Documents: HTML and Office documents to PDF, Word placeholders, PDF overlays.
 - `aplaceholders`: `placeholders`, once one of the process's places to read a document is free.
 - `clean_html`: `html`, a fragment of rich text, kept to the module's allowlist, or less.
 - `fill_docx`: `document` (a .docx) with each `{{ name }}` replaced by `values[name]`.
+- `join_pdfs`: One PDF of the pages of `documents`, in order (since 2.11).
 - `overlay_pdf`: `document` with overlays drawn over its pages.
 - `page_sizes`: Each page's width and height as it is shown, in points (1/72 inch).
 - `placeholders`: The placeholders of `document` (a .docx), and the braces that make none.

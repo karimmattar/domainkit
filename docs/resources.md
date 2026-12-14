@@ -472,7 +472,7 @@ products.command_route(DeleteProduct, service=delete_product, method="DELETE")
 | --- | --- | --- |
 | `service` | (required) | `service(command, uow)`: runs the command and returns the answer. |
 | `body` | `None` | The request body's schema. None: no body. |
-| `returns` | the resource's schema | Another schema for the answer (filled by `from_domain`, or from the result's attributes), without the fields the `FieldPolicy` hides. `None` answers `204`. |
+| `returns` | the resource's schema | Another schema for the answer (filled by `from_domain`, or from the result's attributes), without the fields the `FieldPolicy` hides. A `from_domain` that is a coroutine is awaited (*new in 2.11*): it may read another domain. `None` answers `204`. |
 | `method` | `"POST"` | `"POST"`, `"PUT"`, `"PATCH"`, or `"DELETE"`. A `DELETE` answers `204` by default. |
 | `path` | `""` | The path after the resource's prefix, or after `/{product_id}`. |
 | `action` | `add`, `delete`, or `change` | The permission `ModelActions` asks for: `action="publish"` needs `catalog.publish_product`. |
@@ -485,6 +485,7 @@ products.command_route(DeleteProduct, service=delete_product, method="DELETE")
 | `retry` | `None` | `Retry()`: run the service again, whole, when its transaction loses a race. |
 | `dependencies` | `()` | FastAPI dependencies of the route's own, such as a limit, `Depends(Throttle("50/day"))`. They run after the route's rules, so a request the rules refuse is not counted; but before the route reaches the aggregate (`404`, and `403` from a rule on it) and reads the body (`422`) and `If-Match` (`412`), so one refused there is. Its [twin](#authorizations-for-one-act) runs none of them. *New in 2.5.* |
 | `before_rules` | `()` | FastAPI dependencies that run before the route's rules, after its body is read and parsed ([Dependencies before the rules](#dependencies-before-the-rules)). Its twin runs them too. *New in 2.8.* |
+| `require_if_match` | `None`: the resource's | `True`: this route, on one aggregate, needs `If-Match` naming a version (`428` without), among routes that need none; `False`: it needs none where the resource requires it ([versions](#versions-and-conditional-requests)). A command on the collection takes neither (`TypeError`). *New in 2.11.* |
 
 **Body limits.** `body_limit=` holds the route's bodies to that many
 bytes, above or below `MAX_REQUEST_BODY_SIZE`, as they arrive.
@@ -535,6 +536,32 @@ route that takes a body is not so: FastAPI reads and parses its body
 before any dependency runs, so `before_rules` there count a request
 before its rules, but after its body arrived, within the route's
 `body_limit`.
+
+### A resource's dependencies after the rules
+
+*New in 2.11.* A `ResourceRouter`'s own `dependencies=` are FastAPI's
+router dependencies: they run before every route's, so before its rules,
+for a caller the rules then refuse too. A dependency that writes as the
+resource is read, such as one that marks a request opened as its person
+reads it, goes in `after_rules=` instead. It runs on every route the
+resource declares (the list, the read, the commands, the batches and the
+uploads), once the rules have passed, before the route's own
+`dependencies`:
+
+```python
+requests = ResourceRouter(
+    "/requests",
+    model=EmploymentRequest,
+    unit_of_work=EmploymentUnitOfWork,
+    repository=lambda uow: uow.requests,
+    rule=DeviceSigned(),
+    after_rules=[Depends(opened_first)],
+)
+```
+
+A twin that asks for an authorization runs them too, as its rules ran:
+`asking_authorization(request)` tells it. Routes you add to the router
+yourself (`@requests.get(...)`) run only FastAPI's `dependencies`.
 
 ### Authorizations for one act
 
@@ -874,13 +901,23 @@ phones.upload_route(
   what the request says (its path, its headers), not from who sends it.
   It runs for every request, those the rules refuse included, as
   `before_rules` do.
+- `IdempotencyMiddleware` reads the body of a request with an
+  `Idempotency-Key` before the router: it has the route decide first,
+  from the request with its path's parameters, and reads the body within
+  the limit decided. The route takes that decision as its own, and
+  decides no more (*new in 2.11*; 2.10 read the body within the command
+  limit, so a keyed upload past it was 413). A decision that raises there
+  is left to the route, which decides again and answers it. A middleware
+  of the project's own that reads the body before the router does the
+  same with `decide_body_limit(scope)` (`domainkit.http.middleware`);
+  `routes_decide_first(app.routes)` says, once, whether any route
+  decides first, and so whether to ask at all.
 - What reads the body before it reads it within the limit of a command
-  route without `body_limit`: `IdempotencyMiddleware`, for a request with
-  an `Idempotency-Key`; a dependency of the resource's own; and a FastAPI
-  body parameter (`Body`, `Form`, `File`) declared in any of the route's
-  dependencies, which FastAPI reads before any dependency runs. The file
-  is still held to the limit decided. Where that read matters, keep the
-  command limit at or above the largest limit decided.
+  route without `body_limit`: a dependency of the resource's own, and a
+  FastAPI body parameter (`Body`, `Form`, `File`) declared in any of the
+  route's dependencies, which FastAPI reads before any dependency runs.
+  The file is still held to the limit decided. Where that read matters,
+  keep the command limit at or above the largest limit decided.
 - A limit decided once the reach holds, on a route whose rule reads the
   body, is still refused when the route is declared
   (`ImproperlyConfigured`), and the refusal names `BeforeRules`.
@@ -1268,6 +1305,11 @@ the representation sent: `ETag: W/"3-5d41402abc4b2a76"`. Two callers who
 see different fields of one version (see [field policies](#field-policies))
 get different tags.
 
+A field that a reader is not shown still moves the version it is tagged
+with when it changes. Mark one `Unversioned` (*new in 2.11*): its change
+alone leaves the version, and so every reader's tag
+([Fields that leave the version](databases.md#fields-that-leave-the-version)).
+
 - **`If-None-Match`** with the tag answers `304 Not Modified`, without a
   body, while the tag is current. Tags are compared weakly, as
   `@cache_page` compares its own: `"x"` and `W/"x"` match, and `*`
@@ -1280,6 +1322,13 @@ get different tags.
 - **`ResourceRouter(..., require_if_match=True)`** refuses writes to one
   aggregate that send no `If-Match`, or `If-Match: *`, which names no
   version: `428 precondition_required` (`PreconditionRequired`).
+- **`command_route(..., require_if_match=True)`** asks it of one route
+  alone (*new in 2.11*): a consent that must name the version of the
+  record it was given, on a resource whose other routes need none.
+  `require_if_match=False` lets one route go without, where the resource
+  requires it; an `If-Match` it is sent still holds its write. Its
+  [twin](#authorizations-for-one-act) asks it as the action says
+  (`Action(require_if_match=True)`).
 - **`ResourceRouter(..., last_modified="updated_at")`** names a datetime
   field. Reading one aggregate then sends `Last-Modified`, and
   `If-Modified-Since` with that date, or a later one, answers `304`, to
@@ -1711,6 +1760,8 @@ clients read it:
 | `basename`, `plural` | from the class name | The names in routes and paths. |
 | `parent`, `parent_field` | `None` | Nest under another resource. |
 | `tenant` | the parent's, or `None` | A `PathTenant`: the routes whose path holds its parameter are served as that tenant ([items that are tenants](#a-resource-whose-items-are-tenants)). |
+| `keep_responses` | `True` | `False` marks every route it declares `response_unkept`: `IdempotencyMiddleware` keeps a keyed write's key without its answer ([answers no key keeps](contrib/idempotency.md#answers-no-key-keeps)). *New in 2.11.* |
+| `after_rules` | `()` | FastAPI dependencies of every route the resource declares, run once its rules passed ([after the rules](#a-resources-dependencies-after-the-rules)). *New in 2.11.* |
 | `scope` | `None` | Criteria a caller may reach ([scope](#rules-on-objects-and-scope)). |
 | `policy` | `None` | A `FieldPolicy`. |
 | `require_if_match` | `False` | Writes to one aggregate need `If-Match` (428 without). |

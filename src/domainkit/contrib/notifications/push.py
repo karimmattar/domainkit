@@ -111,9 +111,11 @@ class Refusal:
 
 
 class _Options(BaseModel):
-    """What every service's options share."""
+    """What every service's options share; no value in an error (since 2.11)."""
 
-    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
+    model_config = ConfigDict(
+        frozen=True, extra="forbid", allow_inf_nan=False, hide_input_in_errors=True
+    )
 
     TIMEOUT: float = Field(default=TIMEOUT, gt=0, le=60)
 

@@ -191,6 +191,7 @@ __all__ = [
     "requires_authorization",
     "router",
     "spend_authorization",
+    "spent_authorization",
     "spent_in_code",
 ]
 
@@ -1353,6 +1354,27 @@ def spent_by_a_service(purpose: str) -> bool:
     calls ``spend_authorization`` says so with ``spent_in_code``.
     """
     return purpose in _spending_purposes
+
+
+def spent_authorization(action: Action | str) -> ActionAuthorization | None:
+    """The authorization the request's act of ``action`` spends, in its service.
+
+    Since 2.11 (user report A17): a decorated service or use case, or code
+    after ``spend_authorization``, keeps a proof of the act with it, as
+    ``provide`` gives it the caller: the authorization's ``id``, the
+    ``device_id`` of the phone that approved it, its key (``algorithm``,
+    ``public_key``), what it signed (``signed``, over the ``digest``),
+    its ``signature`` and ``signed_at``, and the ``methods`` that
+    confirmed it, as the rule read it. It is spent with the act, or just
+    before it. None where no act of the purpose took one: a call from
+    another route, a task, a test.
+    """
+    purpose = action.purpose if isinstance(action, Action) else action
+    kept = _kept.get()
+    accepted = None if kept is None else kept.accepted.get(purpose)
+    if accepted is None or not accepted.taken:
+        return None
+    return accepted.authorization
 
 
 def spent_in_code(action: Action) -> Action:

@@ -144,6 +144,7 @@ True False
 | Call | What it does |
 | --- | --- |
 | `await save(content, directory="", extension="", max_size=None)` | Stores bytes, or an async iterable of chunks, under a new name, and returns the name. Past `max_size` bytes, it raises `FileTooLarge` and keeps nothing. |
+| `await save(content, name=..., max_size=None)` | Stores it under a name your code makes, in place of a file that has it, and returns the name (*new in 2.11*). See below. |
 | `await open(name)` | Returns a `StoredFile` to `read()`, or to read with `chunks()`. Close it, or use `async with`. Raises `FileMissing`. |
 | `await size(name)` | The size in bytes. Raises `FileMissing`. |
 | `await exists(name)` | `True` if a file has the name. |
@@ -157,13 +158,20 @@ end.
 
 ### What a storage promises
 
-- **Names are made, never given.** A name is 32 random hex digits (128
+- **Names are made, never taken from a client.** A name is 32 random hex digits (128
   bits), in the directory you pass, with the extension you pass.
   Directories have up to 8 segments, and segments and extensions are
   plain (letters, digits, `_`, `-`). So no name can climb out of the
   storage, hide a file (`.htaccess`), or overwrite another. A malformed
   directory raises `ValueError: A storage directory is up to 8 segments
   of letters, digits, _ and -.`
+- **A name your code makes is checked as a made one** (*new in 2.11*).
+  `save(content, name="sources/<sha256>.pdf")` keeps a file under a name
+  made from what the code holds, such as the content's digest, so that a
+  file is kept once and found by its digest. It takes the place of a file
+  that has the name, whole or not at all; a malformed one raises
+  `ValueError`, and `directory` or `extension` beside it too. Never make
+  one from what a client sent.
 - **A name that could not have been made reads as missing.**
   `storage.open("../etc/passwd")` raises `FileMissing: No file has that
   name.`, which is a 404 `file_not_found` over HTTP.
@@ -598,7 +606,9 @@ A request of 2,200,179 bytes to this route gets 413
   is held to the route's limit too: the route is matched as the router
   will match it, into mounted applications and included routers. Where a
   mount or a router takes the path but no route of it can be told yet,
-  the strictest limit below it holds.
+  the strictest limit below it holds. A route that decides its limit from
+  the request alone (`BeforeRules`) decides it first, and holds the read
+  to it (*new in 2.11*).
 - Before routing, a declared length is checked against the largest limit
   of any route, or `MAX_REQUEST_BODY_SIZE` if that is larger. A route that
   never reads its body is not refused for a length that its own limit
@@ -1048,11 +1058,89 @@ With declarative models, the mapped attributes will do:
   failed, by then.
 - Without messaging, call `await remove_unreferenced([...])` yourself
   once the commit is done; nothing then runs it again after a failure.
+- A file that several rows share, kept under a name of your code's
+  (`save(name=...)`), is let go under a lock that the use cases that
+  keep a row of it take too, before they look for the file (*new in
+  2.11*). `remove_unreferenced_within(uow, names, storage="default")`
+  reads the columns on `uow`'s database in its transaction, on its
+  connection ([`within`](databases.md#locks)): a send that found the
+  file waits for the lock, and the rows `uow` wrote itself are seen. The
+  files go at once, before `uow` commits.
+
+  ```python
+  async with ContractsUnitOfWork() as uow:
+      await uow.lock("source:" + digest)
+      await remove_unreferenced_within(uow, [f"sources/{digest}.pdf"])
+      await uow.commit()
+  ```
 
 `forget_files()` forgets the declared columns (tests). Like
 django-cleanup, this removes a file once the change commits; unlike it,
 it checks the other rows first, as Active Storage's attachments keep a
 blob that another record holds.
+
+## Sealed files
+
+*New in 2.11.* A file that holds a person's data, a contract with their
+national ID or a payslip, outlives their erasure wherever it is stored in
+clear: in the bucket, its versions, and its backups. `SealedStorage` seals
+each file as it is saved, under the person's own key, the key
+[crypto-shredding](contrib/keys.md#erasing-a-person-crypto-shredding)
+destroys. Once `shred_subject` (or `manage.py privacy erase`) has run,
+no copy of the file opens again. It needs `domainkit.contrib.keys`.
+
+```python
+from domainkit.http.uploads import serve
+from domainkit.storage.sealed import SealedStorage
+
+storage = SealedStorage("contracts", subject=f"person:{person.id}")
+name = await storage.save(pdf, directory="signed", extension=".pdf")
+...
+return await serve(
+    SealedStorage("contracts"), contract.file_name, content_type="application/pdf"
+)
+```
+
+- `SealedStorage(storage, subject=...)` keeps its files in `storage` (an
+  alias or a `Storage`), sealed, under the names it gives them. It saves
+  for `subject` and opens any file it sealed, under the key that sealed
+  it: a `SealedStorage` without a subject serves, opens, and deletes, and
+  saves nothing.
+- The file is sealed in segments of 64 KiB, each authenticated on its own
+  (AES-256-GCM): it streams in and out a segment at a time, never whole
+  in memory, so `serve` answers it as it opens it, with its own length.
+  A segment changed, dropped or moved, a file cut short, or one renamed
+  or copied under another name, does not open: `DecryptionFailed`. A
+  file grows by 52 bytes, and 16 a segment.
+- A file whose subject was erased raises `FileShredded`, a `FileMissing`:
+  `serve` answers 404, as for a file deleted, and tells nothing of the
+  erasure. The sealed bytes stay until they are deleted.
+- The subject's key is read, and their first one made, in a transaction
+  of its own on `database` (`"default"`). Pass `connection=`, an
+  `AsyncConnection` in a transaction, to read it in the writer's own, as
+  an encrypted field's: a key made there goes if the transaction rolls
+  back. In a [tenant](tenancy.md)'s schema, pass the tenant's connection.
+- `url(name)` is `None`: a file a client would fetch itself is sealed.
+
+An upload is sealed as it is received, through the virus scan, when the
+route decides its storage per request from the aggregate it reached:
+
+```python
+router.upload_route(
+    AttachPayslip,
+    service=attach_payslip,
+    field="payslip",
+    types=[PDF],
+    max_size=5 * 1024 * 1024,
+    storage=lambda request, person: SealedStorage(
+        "employment", subject=f"person:{person.id}"
+    ),
+)
+```
+
+A value that is not a file, sealed for a person from async code, takes
+the key ring's `aseal` and `aopen`
+([From Python](contrib/keys.md#from-python)).
 
 ## Thumbnails
 

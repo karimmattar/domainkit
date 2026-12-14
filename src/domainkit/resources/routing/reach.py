@@ -312,11 +312,16 @@ async def conditionally[T](
     router: "ResourceRouter",
     context: RouteContext,
     change: Callable[[], Awaitable[T]],
+    *,
+    required: bool | None = None,
 ) -> T:
     """Run ``change``, holding the aggregate to the request's ``If-Match``.
 
+    ``required`` is the route's own say on whether ``If-Match`` is needed
+    (``command_route(require_if_match=...)``); None: the resource's.
+
     Raises:
-        PreconditionRequired: The resource requires ``If-Match``, and the
+        PreconditionRequired: The route requires ``If-Match``, and the
             request sent none, or ``*``, which names no version.
         PreconditionFailed: The aggregate is not at a version it names.
         RuntimeError: The service never loaded the aggregate, so
@@ -324,7 +329,9 @@ async def conditionally[T](
     """
     header = context.if_match
     versions = None if header is None else expected_versions(header)
-    if versions is None and router.require_if_match:
+    if required is None:
+        required = router.require_if_match
+    if versions is None and required:
         # ``*`` names no version: under the requirement it is no If-Match (WEB-22).
         raise PreconditionRequired
     if header is None:

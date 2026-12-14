@@ -29,7 +29,7 @@ from pypdf.generic import (
     RectangleObject,
 )
 
-from domainkit.documents import DocumentError, overlay_pdf, page_sizes
+from domainkit.documents import DocumentError, join_pdfs, overlay_pdf, page_sizes
 from domainkit.documents import pdf as pdf_module
 from domainkit.documents.pdf import Tally, bounded_reader
 
@@ -354,6 +354,95 @@ def test_overlays_by_page_go_on_their_pages_only() -> None:
 
     assert [shown(laid, index) for index in range(3)] == [[], [(7.0, 8.0)], []]
     assert len(PdfReader(io.BytesIO(laid)).pages) == 3
+
+
+def annotated(document: bytes) -> bytes:
+    """``document`` with a white square on each page, and a form of one field."""
+    writer = PdfWriter(clone_from=PdfReader(io.BytesIO(document)))
+    fields = ArrayObject()
+    for page in writer.pages:
+        square = writer._add_object(
+            DictionaryObject(
+                {
+                    NameObject("/Type"): NameObject("/Annot"),
+                    NameObject("/Subtype"): NameObject("/Square"),
+                    NameObject("/Rect"): RectangleObject((0, 0, 612, 792)),
+                    NameObject("/IC"): ArrayObject([NumberObject(1)] * 3),
+                }
+            )
+        )
+        page[NameObject("/Annots")] = ArrayObject([square])
+        fields.append(square)
+    writer.root_object[NameObject("/AcroForm")] = DictionaryObject(
+        {NameObject("/Fields"): fields}
+    )
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+def test_annotations_of_the_pages_laid_over_may_be_dropped() -> None:
+    """A white square over the page covers the overlay: dropped, with the form.
+
+    A reader draws a page's annotations over its content, the overlay's
+    included (user report U10). Pages not laid over keep theirs; by
+    default every page does, links included.
+    """
+    document = annotated(pdf(Page(), Page()))
+    sizes = page_sizes(document)
+    first = pdf(Page(width=sizes[0][0], height=sizes[0][1], content=text((7, 8))))
+
+    kept = PdfReader(io.BytesIO(overlay_pdf(document, {0: first})))
+    dropped = PdfReader(
+        io.BytesIO(overlay_pdf(document, {0: first}, annotations="drop"))
+    )
+
+    assert [len(page.get("/Annots", [])) for page in kept.pages] == [1, 1]
+    assert "/AcroForm" in kept.root_object
+    assert [len(page.get("/Annots", [])) for page in dropped.pages] == [0, 1]
+    assert "/AcroForm" not in dropped.root_object
+    with pytest.raises(ValueError, match='annotations is "keep" or "drop"'):
+        overlay_pdf(document, {0: first}, annotations="flatten")  # type: ignore[arg-type]
+
+
+def test_pdfs_are_joined_page_after_page() -> None:
+    """A template's pages, then a signatures page: one PDF (user report U7).
+
+    Each page as it was, rotated or not; annotations kept, or dropped with
+    the forms.
+    """
+    template = annotated(pdf(Page(content=text((10, 20))), Page(rotate=90)))
+    signatures = pdf(Page(width=300, height=400, content=text((5, 6), "SIGNED")))
+
+    joined = join_pdfs(template, signatures)
+    bare = join_pdfs(template, signatures, annotations="drop")
+
+    read = PdfReader(io.BytesIO(joined))
+    assert page_sizes(joined) == [(612.0, 792.0), (792.0, 612.0), (300.0, 400.0)]
+    assert shown(joined, 0) == [(10.0, 20.0)]
+    assert shown(joined, 2, "SIGNED") == [(5.0, 6.0)]
+    assert [len(page.get("/Annots", [])) for page in read.pages] == [1, 1, 0]
+    without = PdfReader(io.BytesIO(bare))
+    assert [len(page.get("/Annots", [])) for page in without.pages] == [0, 0, 0]
+    assert "/AcroForm" not in without.root_object
+    assert len(PdfReader(io.BytesIO(join_pdfs(signatures))).pages) == 1
+
+
+def test_pdfs_joined_are_read_within_their_bounds() -> None:
+    """Their object streams decode in all under ``max_decoded``; bad ones refused."""
+    document = streamed(600 * KiB)
+
+    assert len(page_sizes(join_pdfs(document, document, max_decoded=2 * MiB))) == 2
+    with pytest.raises(DocumentError, match="decode to more than 1,048,576"):
+        join_pdfs(document, document, max_decoded=MiB)
+    with pytest.raises(DocumentError, match=r"^Document 2 is not a PDF that can be"):
+        join_pdfs(pdf(Page()), b"not a pdf")
+    with pytest.raises(DocumentError, match=r"^Document 1 is encrypted"):
+        join_pdfs(pdf(Page(), password="pw"))
+    with pytest.raises(ValueError, match="one document or more"):
+        join_pdfs()
+    with pytest.raises(ValueError, match='annotations is "keep" or "drop"'):
+        join_pdfs(document, annotations="none")  # type: ignore[arg-type]
 
 
 def test_page_sizes_are_shown_sizes() -> None:

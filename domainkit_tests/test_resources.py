@@ -13,7 +13,7 @@ from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 import pytest
-from fastapi import APIRouter, FastAPI, Header, Query, Request
+from fastapi import APIRouter, Depends, FastAPI, Header, Query, Request
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from pydantic import BaseModel, Field
@@ -50,7 +50,11 @@ from domainkit.http.access import (
     open_routes,
 )
 from domainkit.http.errors import install_exception_handlers
-from domainkit.http.middleware import RequestBodyLimitMiddleware, route_body_limit
+from domainkit.http.middleware import (
+    RequestBodyLimitMiddleware,
+    keeps_response,
+    route_body_limit,
+)
 from domainkit.resources import (
     ALL_FIELDS,
     MERGE_PATCH,
@@ -567,6 +571,104 @@ def test_resources_may_require_if_match(
     assert header["description"].startswith("Required:")
 
 
+def test_one_command_route_may_require_if_match(
+    store: InMemoryGadgets, use_auth: UseAuth
+) -> None:
+    """``command_route(require_if_match=True)``, the resource's others not (A17).
+
+    A person's consent must name the party's version it read; the
+    resource's other routes must not. ``If-Match`` was asked of a whole
+    resource, or of an act, never of one route.
+    """
+    use_auth()
+    resource = gadgets(store)
+    resource.command_route(
+        RenameGadget,
+        service=rename,
+        body=RenameIn,
+        path="/rename",
+        require_if_match=True,
+    )
+    resource.command_route(RenameGadget, service=rename, body=RenameIn, path="/retitle")
+    client = client_of(resource)
+    gadget = next(iter(store.items.values()))
+    url = f"{LOCATION}{gadget.id}"
+
+    refused = client.post(f"{url}/rename", json={"name": "x"}, headers=as_("changer"))
+    blind = client.post(
+        f"{url}/rename", json={"name": "x"}, headers=as_("changer", **{"If-Match": "*"})
+    )
+    retitled = client.post(f"{url}/retitle", json={"name": "y"}, headers=as_("changer"))
+    renamed = client.post(
+        f"{url}/rename",
+        json={"name": "z"},
+        headers=as_("changer", **{"If-Match": '"1"'}),
+    )
+    paths = client.get("/openapi.json").json()["paths"]
+
+    assert (refused.status_code, refused.json()["code"]) == (
+        428,
+        "precondition_required",
+    )
+    assert blind.status_code == 428
+    assert retitled.status_code == 200
+    assert (renamed.status_code, gadget.name) == (200, "z")
+    required = paths["/gadgets/{gadget_id}/rename"]["post"]
+    optional = paths["/gadgets/{gadget_id}/retitle"]["post"]
+    assert "428" in required["responses"]
+    assert "428" not in optional["responses"]
+    [header] = [each for each in required["parameters"] if each["name"] == "If-Match"]
+    assert header["description"].startswith("Required:")
+
+
+def test_a_command_route_may_need_no_if_match_where_the_resource_requires_it(
+    store: InMemoryGadgets, use_auth: UseAuth
+) -> None:
+    """``require_if_match=False``: none needed; one sent still holds the write."""
+    use_auth()
+    resource = gadgets(store, require_if_match=True, crud=True, writable=ALL_FIELDS)
+    resource.command_route(
+        RenameGadget,
+        service=rename,
+        body=RenameIn,
+        path="/rename",
+        require_if_match=False,
+    )
+    client = client_of(resource)
+    gadget = next(iter(store.items.values()))
+    url = f"{LOCATION}{gadget.id}"
+
+    renamed = client.post(f"{url}/rename", json={"name": "x"}, headers=as_("changer"))
+    stale = client.post(
+        f"{url}/rename",
+        json={"name": "y"},
+        headers=as_("changer", **{"If-Match": '"0"'}),
+    )
+    patched = client.patch(url, json={"stock": 9}, headers=as_("changer"))
+
+    assert renamed.status_code == 200
+    assert stale.status_code == 412
+    assert patched.status_code == 428
+    assert gadget.name == "x"
+
+
+def test_only_a_command_on_one_item_may_require_if_match(
+    store: InMemoryGadgets,
+) -> None:
+    """The collection has no version to name; the option is a bool."""
+    resource = gadgets(store)
+
+    with pytest.raises(TypeError, match="acts on the collection"):
+        resource.command_route(MakeGadget, service=make, require_if_match=True)
+    with pytest.raises(TypeError, match="require_if_match is True, False or None"):
+        resource.command_route(
+            RenameGadget,
+            service=rename,
+            body=RenameIn,
+            require_if_match="yes",  # type: ignore[arg-type]
+        )
+
+
 def test_services_that_never_load_the_item_cannot_take_if_match(
     store: InMemoryGadgets, use_auth: UseAuth
 ) -> None:
@@ -645,6 +747,107 @@ def test_command_answers(store: InMemoryGadgets, use_auth: UseAuth) -> None:
     assert client.delete(item, headers=as_("changer")).status_code == 403
     assert client.delete(item, headers=as_("deleter")).status_code == 204
     assert gadget.is_deleted
+
+
+class Priced(BaseModel):
+    """An answer shown by an async ``from_domain``, as a read of another domain."""
+
+    name: str
+    listed_by: str
+
+    @classmethod
+    async def from_domain(cls, gadget: Gadget) -> "Priced":
+        """The gadget, and a name read elsewhere, awaited."""
+        await asyncio.sleep(0)
+        return cls(name=gadget.name, listed_by=f"shop of {gadget.name}")
+
+
+def test_a_writes_answer_may_be_shown_by_an_async_from_domain(
+    store: InMemoryGadgets, use_auth: UseAuth
+) -> None:
+    """``returns=`` a schema whose ``from_domain`` is a coroutine: awaited.
+
+    A value read from another domain, an async read, could be shown on the
+    lists (``present_many``) but not on a command's answer (user report D2).
+    """
+    use_auth()
+    resource = gadgets(store)
+    resource.command_route(
+        RenameGadget, service=rename, body=RenameIn, path="/rename", returns=Priced
+    )
+    client = client_of(resource)
+    gadget = next(iter(store.items.values()))
+
+    answer = client.post(
+        f"{LOCATION}{gadget.id}/rename", json={"name": "lamp"}, headers=as_("changer")
+    )
+
+    assert (answer.status_code, answer.json()) == (
+        200,
+        {"name": "lamp", "listed_by": "shop of lamp"},
+    )
+
+
+def test_a_resources_dependencies_may_run_after_its_rules(
+    store: InMemoryGadgets, use_auth: UseAuth
+) -> None:
+    """``after_rules=``: once the route's rules passed, before its own.
+
+    The router's ``dependencies`` run before every route's rules, so a
+    dependency that writes as the resource is read ran for a caller the
+    rules then refused (user report D2). Those after the rules run for the
+    callers the rules let through alone, on every route the resource
+    declares.
+    """
+    use_auth()
+    ran: list[str] = []
+
+    async def opened(request: Request) -> None:
+        ran.append(f"after {request.method} {request.headers.get('X-User')}")
+
+    async def own(request: Request) -> None:
+        ran.append("own")
+
+    resource = gadgets(store, after_rules=[Depends(opened)])
+    resource.command_route(
+        RenameGadget,
+        service=rename,
+        body=RenameIn,
+        path="/rename",
+        dependencies=[Depends(own)],
+    )
+    client = client_of(resource)
+    gadget = next(iter(store.items.values()))
+    item = f"{LOCATION}{gadget.id}"
+
+    assert client.get(item, headers=as_("nobody")).status_code == 401
+    assert client.post(
+        f"{item}/rename", json={"name": "n"}, headers=as_("viewer")
+    ).status_code in {403, 404}
+    assert ran == []
+    assert client.get(item, headers=as_("viewer")).status_code == 200
+    assert client.get(LOCATION, headers=as_("viewer")).status_code == 200
+    renamed = client.post(f"{item}/rename", json={"name": "n"}, headers=as_("changer"))
+    assert renamed.status_code == 200
+    assert ran == ["after GET viewer", "after GET viewer", "after POST changer", "own"]
+
+
+def test_a_resource_may_say_no_answer_of_its_is_kept(store: InMemoryGadgets) -> None:
+    """``keep_responses=False`` marks every route it declares ``response_unkept``.
+
+    ``IdempotencyMiddleware`` then keeps a keyed write's key without its
+    answer (user report D2); a resource that says nothing lets it keep them.
+    """
+    unkept = gadgets(store, keep_responses=False)
+    unkept.command_route(RenameGadget, service=rename, body=RenameIn, path="/rename")
+    kept = gadgets(store)
+
+    unkept_ends = [getattr(route, "endpoint", None) for route in unkept.routes]
+    kept_ends = [getattr(route, "endpoint", None) for route in kept.routes]
+    assert len(unkept_ends) == 3  # The list, the read, and the command.
+    assert not any(keeps_response({"endpoint": each}) for each in unkept_ends)
+    assert all(keeps_response({"endpoint": each}) for each in kept_ends)
+    assert keeps_response({})
 
 
 def test_command_declarations_are_checked(store: InMemoryGadgets) -> None:

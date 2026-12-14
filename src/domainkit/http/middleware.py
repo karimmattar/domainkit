@@ -25,12 +25,13 @@ import os
 import re
 import threading
 import time
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Sequence
 from typing import Any, Final
 
 import anyio.lowlevel
 from fastapi import status
 from starlette.middleware import cors
+from starlette.requests import Request
 from starlette.routing import Match
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -70,6 +71,10 @@ __all__ = [
     "RequestContextMiddleware",
     "SecurityHeadersMiddleware",
     "body_limit",
+    "decide_body_limit",
+    "keeps_response",
+    "response_unkept",
+    "routes_decide_first",
 ]
 
 REQUEST_ID_HEADER: Final = "X-Request-ID"
@@ -845,6 +850,9 @@ PER_REQUEST: Final = "__domainkit_body_limit_per_request__"
 """The endpoint attribute that marks a route deciding its body limit per request."""
 DECIDED: Final = "domainkit.body_limit"
 """Where a request keeps the body limit its route decided for it (``hold_body``)."""
+FIRST: Final = "__domainkit_body_limit_first__"
+"""The endpoint attribute that holds how its route decides its body limit from
+the request alone (``decides_body_limit(first=...)``)."""
 
 
 def body_limit[F: Callable[..., object]](size: int) -> Callable[[F], F]:
@@ -878,13 +886,48 @@ def body_limit[F: Callable[..., object]](size: int) -> Callable[[F], F]:
     return mark
 
 
+UNKEPT: Final = "__domainkit_response_unkept__"
+"""The endpoint attribute that marks a route whose answers are never kept."""
+
+
+def response_unkept[F: Callable[..., object]](endpoint: F) -> F:
+    """Mark ``endpoint`` as a route whose answers no middleware keeps (since 2.11).
+
+    ``IdempotencyMiddleware`` keeps a keyed write's answer, to replay it to
+    a retry, for ``TTL_SECONDS``, in plaintext: a route whose answer shows
+    a sealed value opened, or a secret answered once, is marked so, and
+    the key is kept without the answer, as for ``Cache-Control:
+    no-store``. A retry after the commit is then ``409
+    idempotency_response_unavailable``; the write never runs twice::
+
+        @router.post("/links", dependencies=[Depends(Require())])
+        @response_unkept
+        async def make_link(body: LinkIn) -> LinkOut: ...
+
+    ``ResourceRouter(keep_responses=False)`` marks every route it declares.
+    """
+    setattr(endpoint, UNKEPT, True)
+    return endpoint
+
+
+def keeps_response(scope: Scope) -> bool:
+    """Whether the route the request was routed to lets its answer be kept.
+
+    False once the router chose a route marked ``response_unkept`` (since
+    2.11).
+    """
+    return not getattr(scope.get("endpoint"), UNKEPT, False)
+
+
 def route_body_limit(route: object) -> int | None:
     """The body limit ``route``'s endpoint was given (``body_limit``), if any."""
     size: int | None = getattr(getattr(route, "endpoint", None), BODY_LIMIT, None)
     return size
 
 
-def decides_body_limit[F: Callable[..., object]](endpoint: F) -> F:
+def decides_body_limit[F: Callable[..., object]](
+    endpoint: F, *, first: Callable[[Request], Awaitable[int]] | None = None
+) -> F:
     """Mark ``endpoint`` as one whose route decides its body limit per request.
 
     The route holds each request's body to its own limit before reading it
@@ -892,9 +935,63 @@ def decides_body_limit[F: Callable[..., object]](endpoint: F) -> F:
     then refuses a declared length only past that before routing. Until
     the route decides, the endpoint's ``body_limit``, if it has one, or
     ``MAX_REQUEST_BODY_SIZE`` holds the body.
+
+    ``first`` (since 2.11) is how the route decides from the request alone
+    (an upload route's ``BeforeRules``): what reads the body before the
+    router matches decides with it first (``decide_body_limit``).
     """
     setattr(endpoint, PER_REQUEST, True)
+    if first is not None:
+        setattr(endpoint, FIRST, first)
     return endpoint
+
+
+async def decide_body_limit(scope: Scope) -> int | None:
+    """Hold the body to the limit its route decides from the request alone, now.
+
+    For what reads the body before the router matches
+    (``IdempotencyMiddleware``): the route that will serve ``scope``
+    decides as it would (``decides_body_limit(first=...)``), given the
+    request with its path's parameters, and the body is held to that
+    (``hold_body``), not to the limit of a route that has not decided.
+    The route then takes the limit decided, and decides no more. The
+    limit, or None where the route decides none from the request alone
+    (since 2.11).
+
+    Raises:
+        Exception: What the route's decision raises: the route, deciding
+            again, answers it.
+    """
+    if DECIDED in scope:
+        decided: int = scope[DECIDED]
+        return decided
+    route, matched = _matched_scope(scope)
+    first = getattr(getattr(route, "endpoint", None), FIRST, None)
+    if first is None:
+        return None
+    limit: int = await first(Request(matched))
+    hold_body(scope, limit)
+    return limit
+
+
+def routes_decide_first(routes: Iterable[object]) -> bool:
+    """Whether a route at or below ``routes`` decides its body limit first.
+
+    From the request alone, before the router (``decides_body_limit(first=...)``,
+    ``BeforeRules``). Until one does, ``decide_body_limit`` decides nothing,
+    and what reads the body before the router need not match the request's
+    route to ask it: ``IdempotencyMiddleware`` asks this once of the
+    application's routes, complete by the first request (ADR 0060). Mounts
+    and routers are walked into, as ``largest_body_limit`` walks them
+    (since 2.11).
+    """
+    pending = list(routes)
+    while pending:
+        route = pending.pop()
+        if getattr(getattr(route, "endpoint", None), FIRST, None) is not None:
+            return True
+        pending.extend(_inner_routes(route) or ())
+    return False
 
 
 def hold_body(scope: Scope, size: int) -> None:
@@ -969,12 +1066,21 @@ def _matched_route(scope: Scope) -> object:
     route itself. What cannot be told below a mount or router leaves that
     mount or router, whose strictest limit then holds (``smallest_body_limit``).
     """
+    return _matched_scope(scope)[0]
+
+
+def _matched_scope(scope: Scope) -> tuple[object, Scope]:
+    """``_matched_route``, and ``scope`` as the router will hand it to the route.
+
+    With the path's parameters, the endpoint, and what the routes matched
+    on the way add; ``scope`` itself where nothing matches.
+    """
     routes = getattr(getattr(scope.get("app"), "router", None), "routes", ())
     return _match_in(routes, scope)
 
 
-def _match_in(routes: Iterable[Any], scope: Scope) -> object:
-    """``_matched_route`` among ``routes``, and below the one that matches."""
+def _match_in(routes: Iterable[Any], scope: Scope) -> tuple[object, Scope]:
+    """``_matched_scope`` among ``routes``, and below the one that matches."""
     for route in routes:
         chosen = getattr(route, "_match", None)
         if callable(chosen):  # FastAPI's included router: it names the route.
@@ -987,11 +1093,12 @@ def _match_in(routes: Iterable[Any], scope: Scope) -> object:
         below: list[Any] | None = _inner_routes(route)
         if inner is not route:  # An included router chose it.
             below = None if _inner_routes(inner) is None else [inner]
+        matched = {**scope, **child}
         if below is None:
-            return inner
-        nested = _match_in(below, {**scope, **child})
-        return inner if nested is None else nested
-    return None
+            return inner, matched
+        nested, deeper = _match_in(below, matched)
+        return (inner, matched) if nested is None else (nested, deeper)
+    return None, scope
 
 
 class RequestBodyLimitMiddleware:
