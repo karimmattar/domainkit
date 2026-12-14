@@ -40,6 +40,18 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   (user report M1).
 - `Drained.waiting` (`domainkit.contrib.messaging.testing`): the messages
   a `drain(delayed=True)` left waiting for their time (user report M1).
+- `Storage.save(content, name=...)` keeps a file under a name the code
+  makes, such as the content's digest (`sources/<sha256>.pdf`), in place
+  of a file that has it, checked as a made name: a file kept once per
+  digest had no way to be written under it
+  ([Storages](docs/uploads.md#what-a-storage-promises)) (user report M1).
+- `remove_unreferenced_within(uow, names, storage)`
+  (`domainkit.storage.cleanup`) decides in `uow`'s transaction, under a
+  lock it holds: `remove_unreferenced` read the rows in a unit of work of
+  its own, so a file several sends share could go while a send that
+  found it committed
+  ([Removing files](docs/uploads.md#removing-files-a-change-dropped))
+  (user report M1).
 - `SqlAlchemyUnitOfWork(within=uow)` reads in another unit of work's
   transaction, on its connection, where that one is open on the same
   database: another domain's reads under a lock, or inside a route's unit

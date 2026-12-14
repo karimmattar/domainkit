@@ -194,6 +194,43 @@ async def test_size_limits_keep_nothing_larger(storage: Storage) -> None:
         assert leftovers(storage.location) == [exact]
 
 
+async def test_a_file_is_kept_under_a_name_the_caller_makes(storage: Storage) -> None:
+    """``save(name=...)`` writes there, in place of a file that has it (user report M1).
+
+    A file kept once per digest (``sources/<sha256>.pdf``) had no way to
+    be written under its name: ``save`` named each file itself.
+    """
+    name = "sources/" + "a" * 64 + ".pdf"
+
+    assert await storage.save(b"%PDF-1", name=name) == name
+    assert await storage.save(chunks(b"%PDF", b"-2"), name=name) == name
+
+    async with await storage.open(name) as file:
+        assert await file.read() == b"%PDF-2"
+    with pytest.raises(FileTooLarge):
+        await storage.save(b"%PDF-three", name=name, max_size=6)
+    async with await storage.open(name) as file:
+        assert await file.read() == b"%PDF-2"  # Whole or not at all.
+    if isinstance(storage, FileSystemStorage):
+        assert leftovers(storage.location) == ["sources", name]
+
+
+@pytest.mark.parametrize("name", ["../etc/passwd", ".hidden", "a.PNG", "a//b", ""])
+async def test_a_name_the_caller_makes_is_checked(storage: Storage, name: str) -> None:
+    """A malformed one is refused, and nothing is written."""
+    with pytest.raises(ValueError, match=r"^A storage name is up to 9 segments"):
+        await storage.save(b"x", name=name)
+    with pytest.raises(ValueError, match="not both"):
+        await storage.save(b"x", name="a.pdf", directory="sources")
+    with pytest.raises(ValueError, match="not both"):
+        await storage.save(b"x", name="a", extension=".pdf")
+    if isinstance(storage, MemoryStorage):
+        assert storage.files == {}
+    else:
+        assert isinstance(storage, FileSystemStorage)
+        assert leftovers(storage.location) == []
+
+
 # The file system ---------------------------------------------------------------------
 
 

@@ -144,6 +144,7 @@ True False
 | Call | What it does |
 | --- | --- |
 | `await save(content, directory="", extension="", max_size=None)` | Stores bytes, or an async iterable of chunks, under a new name, and returns the name. Past `max_size` bytes, it raises `FileTooLarge` and keeps nothing. |
+| `await save(content, name=..., max_size=None)` | Stores it under a name your code makes, in place of a file that has it, and returns the name (*new in 2.11*). See below. |
 | `await open(name)` | Returns a `StoredFile` to `read()`, or to read with `chunks()`. Close it, or use `async with`. Raises `FileMissing`. |
 | `await size(name)` | The size in bytes. Raises `FileMissing`. |
 | `await exists(name)` | `True` if a file has the name. |
@@ -157,13 +158,20 @@ end.
 
 ### What a storage promises
 
-- **Names are made, never given.** A name is 32 random hex digits (128
+- **Names are made, never taken from a client.** A name is 32 random hex digits (128
   bits), in the directory you pass, with the extension you pass.
   Directories have up to 8 segments, and segments and extensions are
   plain (letters, digits, `_`, `-`). So no name can climb out of the
   storage, hide a file (`.htaccess`), or overwrite another. A malformed
   directory raises `ValueError: A storage directory is up to 8 segments
   of letters, digits, _ and -.`
+- **A name your code makes is checked as a made one** (*new in 2.11*).
+  `save(content, name="sources/<sha256>.pdf")` keeps a file under a name
+  made from what the code holds, such as the content's digest, so that a
+  file is kept once and found by its digest. It takes the place of a file
+  that has the name, whole or not at all; a malformed one raises
+  `ValueError`, and `directory` or `extension` beside it too. Never make
+  one from what a client sent.
 - **A name that could not have been made reads as missing.**
   `storage.open("../etc/passwd")` raises `FileMissing: No file has that
   name.`, which is a 404 `file_not_found` over HTTP.
@@ -1048,6 +1056,21 @@ With declarative models, the mapped attributes will do:
   failed, by then.
 - Without messaging, call `await remove_unreferenced([...])` yourself
   once the commit is done; nothing then runs it again after a failure.
+- A file that several rows share, kept under a name of your code's
+  (`save(name=...)`), is let go under a lock that the use cases that
+  keep a row of it take too, before they look for the file (*new in
+  2.11*). `remove_unreferenced_within(uow, names, storage="default")`
+  reads the columns on `uow`'s database in its transaction, on its
+  connection ([`within`](databases.md#locks)): a send that found the
+  file waits for the lock, and the rows `uow` wrote itself are seen. The
+  files go at once, before `uow` commits.
+
+  ```python
+  async with ContractsUnitOfWork() as uow:
+      await uow.lock("source:" + digest)
+      await remove_unreferenced_within(uow, [f"sources/{digest}.pdf"])
+      await uow.commit()
+  ```
 
 `forget_files()` forgets the declared columns (tests). Like
 django-cleanup, this removes a file once the change commits; unlike it,

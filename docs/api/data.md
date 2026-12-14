@@ -385,6 +385,7 @@ Removing the stored files a committed change dropped, once no row keeps them.
 - `forget_files`: Forget the columns declared for `storage`, or for every storage (tests).
 - `keeps_files`: Declare that `columns` hold names of `storage`'s files, one per row.
 - `remove_unreferenced`: Delete each of `names` from `storage` that no row keeps.
+- `remove_unreferenced_within`: Delete each of `names` that no row keeps, read in `uow`'s transaction.
 
 ## `domainkit.storage.gcs`
 

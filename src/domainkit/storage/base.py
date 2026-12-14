@@ -4,7 +4,9 @@
 Names are paths of plain segments (letters, digits, ``_``, ``-``), the last
 one with an optional extension: ``avatars/3f2a...9c.png``. Nothing a client
 sends becomes part of one, so no name can climb out of the storage, hide a
-file (``.htaccess``), or collide with another.
+file (``.htaccess``), or collide with another. Code may keep a file under
+a name it makes from what it holds (``save(name=...)``), such as the
+content's digest, checked as every other.
 """
 
 import re
@@ -153,17 +155,36 @@ class Storage(ABC):
         directory: str = "",
         extension: str = "",
         max_size: int | None = None,
+        name: str | None = None,
     ) -> str:
         """Store ``content`` under a new random name, and return the name.
 
         The file appears whole or not at all. Past ``max_size`` bytes,
         saving stops and nothing is kept.
 
+        ``name`` (since 2.11) stores it under that name instead, in place
+        of a file that has it: a name the caller makes from what it holds
+        (the content's digest, ``sources/<sha256>.pdf``, so that a file is
+        kept once), never from what a client sent. It takes no
+        ``directory`` or ``extension``.
+
         Raises:
             FileTooLarge: The content went over ``max_size``.
-            ValueError: ``directory`` or ``extension`` is malformed.
+            ValueError: ``directory`` or ``extension`` is malformed, or
+                ``name`` is, or is given beside them.
         """
-        name = new_name(directory, extension)
+        if name is None:
+            name = new_name(directory, extension)
+        elif directory or extension:
+            raise ValueError(
+                "save takes a name, or a directory and an extension to make "
+                "one, not both."
+            )
+        elif not NAME.fullmatch(name):
+            raise ValueError(
+                "A storage name is up to 9 segments of letters, digits, _ and "
+                "-, the last with an optional extension."
+            )
         await self._write(name, _limited(_pieces(content), max_size))
         return name
 
@@ -206,7 +227,11 @@ class Storage(ABC):
 
     @abstractmethod
     async def _write(self, name: str, chunks: AsyncIterator[bytes]) -> None:
-        """Store ``chunks`` under the new ``name``, whole or not at all."""
+        """Store ``chunks`` under ``name``, whole or not at all.
+
+        The name is a new one, or one the caller chose (``save(name=...)``):
+        the file then takes the place of one that has it.
+        """
 
     @abstractmethod
     async def _open(self, name: str) -> StoredFile:
