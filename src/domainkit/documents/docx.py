@@ -78,6 +78,25 @@ W_P: Final = f"{{{W}}}p"
 W_T: Final = f"{{{W}}}t"
 W_BR: Final = f"{{{W}}}br"
 W_TAB: Final = f"{{{W}}}tab"
+W_VAL: Final = f"{{{W}}}val"
+W_TYPE: Final = f"{{{W}}}type"
+W_DEFAULT: Final = f"{{{W}}}default"
+W_STYLE_ID: Final = f"{{{W}}}styleId"
+W_RPR: Final = f"{{{W}}}rPr"
+W_PPR: Final = f"{{{W}}}pPr"
+W_PSTYLE: Final = f"{{{W}}}pStyle"
+W_RSTYLE: Final = f"{{{W}}}rStyle"
+W_BASED_ON: Final = f"{{{W}}}basedOn"
+W_STYLE: Final = f"{{{W}}}style"
+W_DOC_DEFAULTS: Final = f"{{{W}}}docDefaults"
+W_RPR_DEFAULT: Final = f"{{{W}}}rPrDefault"
+HIDING: Final = (f"{{{W}}}vanish", f"{{{W}}}specVanish", f"{{{W}}}webHidden")
+"""The run properties that hide a run's text: hidden text, a hidden paragraph
+mark's, and text hidden on the web."""
+OFF: Final = frozenset({"0", "false", "off"})
+"""How a toggle property is turned off (``w:val``)."""
+STYLE_DEPTH: Final = 64
+"""How many styles a ``basedOn`` chain is read through: Word allows fewer."""
 XML_SPACE: Final = "{http://www.w3.org/XML/1998/namespace}space"
 CONTENT_TYPES: Final = "[Content_Types].xml"
 OVERRIDE: Final = (
@@ -97,7 +116,12 @@ FILLED: Final = (
 MC: Final = "http://schemas.openxmlformats.org/markup-compatibility/2006"
 MC_ALTERNATE: Final = f"{{{MC}}}AlternateContent"
 MC_BRANCHES: Final = (f"{{{MC}}}Choice", f"{{{MC}}}Fallback")
+MC_FALLBACK: Final = MC_BRANCHES[1]
 MC_IGNORABLE: Final = f"{{{MC}}}Ignorable"
+STYLES: Final = "/styles"
+"""How a relationship to the main part's styles ends its type."""
+DEFAULT_STYLES: Final = "word/styles.xml"
+"""Where Word keeps the styles, read where no relationship names them."""
 RELATIONSHIP: Final = (
     "{http://schemas.openxmlformats.org/package/2006/relationships}Relationship"
 )
@@ -159,7 +183,18 @@ class Placeholders:
     branch, another reader may show another), or in an element of a
     namespace ``mc:Ignorable`` names (a reader that does not know it skips
     it). ``fill_docx`` fills them as any other: a value written there is
-    handed over unseen, so refuse such a template (user report U10)."""
+    handed over unseen, so refuse such a template (user report U10).
+
+    Since 2.12 also: in an ``mc:AlternateContent`` with no ``mc:Fallback``
+    (a reader that does not know what its choices require shows none), in
+    an element of a namespace an ``mc:Ignorable`` below the part's root
+    names, and in text hidden by its formatting (``w:vanish``,
+    ``w:specVanish``, ``w:webHidden``), set on its run or through a style.
+    A style is read as hiding text where any of the run's styles or the
+    document's defaults turns one on, and the run does not turn it off: a
+    toggle two styles turn on, which Word reads as off, is reported too.
+    Text hidden by a table's style, a field's result, or a font's colour
+    is not read: refuse what the template's own check finds there."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -430,12 +465,16 @@ def _filled(
         for name, value in values.items()
     }
     parts = _filled_parts(etree, archive, budget)
-    related = None if unseen is None else _related(etree, archive, budget)
+    related, styles = (
+        (None, _Styles()) if unseen is None else _related(etree, archive, budget)
+    )
     for info in parts:
         root = _xml(etree, archive, info, budget)
         if unseen is not None:
             shown = related is None or info.filename.lower() in related
-            unseen.update(dict.fromkeys(_unseen_in(etree, root, whole=not shown)))
+            unseen.update(
+                dict.fromkeys(_unseen_in(etree, root, whole=not shown, styles=styles))
+            )
         if _fill(etree, root, values, found, malformed, budget, costs):
             changed[info.filename] = etree.tostring(
                 root.getroottree(),
@@ -726,16 +765,38 @@ def _related(
     etree: Any,  # noqa: ANN401 - lxml has no types.
     archive: zipfile.ZipFile,
     budget: _Budget,
-) -> set[str] | None:
-    """The parts a reader shows: the package's main part, and those it relates.
+) -> "tuple[set[str] | None, _Styles]":
+    """The parts a reader shows, and how the styles hide text.
 
-    Lower-case names, as ``_filled_parts`` gives them. None where the
-    package names no main part: then which a reader shows is not known.
+    The parts: the package's main part, and those it relates, by
+    lower-case name as ``_filled_parts`` gives them; None where the
+    package names no main part, as then which a reader shows is not
+    known. The styles: the part the main part relates as its styles, or
+    ``word/styles.xml`` where none does, read within ``ArchiveLimits`` of
+    their own, so that the parts are counted as ``fill_docx`` counts them.
+
+    Raises:
+        DocumentError: The styles are past the limits, or not XML.
     """
     by_lower = {info.filename.lower(): info for info in archive.infolist()}
+    shown, styles = _shown_parts(etree, archive, budget, by_lower)
+    found = by_lower.get(styles or DEFAULT_STYLES)
+    if found is None:
+        return shown, _Styles()
+    own = _Budget(budget.limits)  # Not the parts': as fill_docx counts them.
+    return shown, _styles(_xml(etree, archive, found, own))
+
+
+def _shown_parts(
+    etree: Any,  # noqa: ANN401 - lxml has no types.
+    archive: zipfile.ZipFile,
+    budget: _Budget,
+    by_lower: dict[str, zipfile.ZipInfo],
+) -> tuple[set[str] | None, str | None]:
+    """The parts a reader shows (``_related``), and the styles' part named."""
     package = by_lower.get("_rels/.rels")
     if package is None:
-        return None
+        return None, None
     main = next(
         (
             _target("", each)
@@ -745,9 +806,10 @@ def _related(
         None,
     )
     if main is None:
-        return None
+        return None, None
     folder, _, base = main.rpartition("/")
     shown = {main}
+    styles = None
     rels = by_lower.get(
         f"{folder}/_rels/{base}.rels" if folder else f"_rels/{base}.rels"
     )
@@ -755,7 +817,91 @@ def _related(
         for each in _xml(etree, archive, rels, budget).iter(RELATIONSHIP):
             if each.get("TargetMode") != "External":
                 shown.add(_target(folder, each))
-    return shown
+                if styles is None and (each.get("Type") or "").endswith(STYLES):
+                    styles = _target(folder, each)
+    return shown, styles
+
+
+@dataclass(frozen=True, slots=True)
+class _Styles:
+    """How a document's styles hide text, as ``_styles`` reads them."""
+
+    defaults: frozenset[str] = frozenset()
+    """The hiding properties the document's default run properties turn on."""
+    hiding: Mapping[str, Mapping[str, bool]] = field(default_factory=dict)
+    """Each style's own hiding properties, by id: on or off."""
+    based_on: Mapping[str, str] = field(default_factory=dict)
+    """The style each style is based on, by id."""
+    paragraph: str | None = None
+    """The default paragraph style's id."""
+
+    def turned_on(self, style: str | None) -> frozenset[str]:
+        """The hiding properties ``style`` turns on, through its ``basedOn``.
+
+        The nearest style that sets one decides it; a chain that loops, or
+        runs past ``STYLE_DEPTH``, is read as far as it goes.
+        """
+        decided: dict[str, bool] = {}
+        seen: set[str] = set()
+        while style is not None and style not in seen and len(seen) < STYLE_DEPTH:
+            seen.add(style)
+            for name, on in self.hiding.get(style, {}).items():
+                decided.setdefault(name, on)
+            style = self.based_on.get(style)
+        return frozenset(name for name, on in decided.items() if on)
+
+    def hides(self, run: Any, paragraph_style: str | None) -> bool:  # noqa: ANN401 - lxml.
+        """Whether ``run``, in a paragraph of ``paragraph_style``, is hidden.
+
+        Its own properties decide those they set; any other its character
+        style, its paragraph's style (the default one without), or the
+        document's defaults turn on hides it.
+        """
+        properties = run.find(W_RPR)
+        own = {} if properties is None else _hiding(properties)
+        character = None
+        if properties is not None and (named := properties.find(W_RSTYLE)) is not None:
+            character = named.get(W_VAL)
+        styled = (
+            self.defaults
+            | self.turned_on(paragraph_style or self.paragraph)
+            | self.turned_on(character)
+        )
+        return any(own.get(name, name in styled) for name in HIDING)
+
+
+def _hiding(properties: Any) -> dict[str, bool]:  # noqa: ANN401 - lxml.
+    """The hiding properties a ``w:rPr`` sets, each on or off."""
+    return {
+        child.tag: (child.get(W_VAL) or "").strip().lower() not in OFF
+        for child in properties
+        if child.tag in HIDING
+    }
+
+
+def _styles(root: Any) -> _Styles:  # noqa: ANN401 - lxml.
+    """How the styles part ``root`` hides text."""
+    defaults: frozenset[str] = frozenset()
+    for each in root.iterchildren(W_DOC_DEFAULTS):
+        for default in each.iterchildren(W_RPR_DEFAULT):
+            for properties in default.iterchildren(W_RPR):
+                set_ = _hiding(properties)
+                defaults = frozenset(name for name, on in set_.items() if on)
+    hiding: dict[str, dict[str, bool]] = {}
+    based_on: dict[str, str] = {}
+    paragraph = None
+    for style in root.iterchildren(W_STYLE):
+        ident = style.get(W_STYLE_ID)
+        if ident is None:
+            continue
+        properties = style.find(W_RPR)
+        hiding[ident] = {} if properties is None else _hiding(properties)
+        if (base := style.find(W_BASED_ON)) is not None and base.get(W_VAL):
+            based_on[ident] = base.get(W_VAL)
+        default = (style.get(W_DEFAULT) or "").strip().lower()
+        if style.get(W_TYPE) == "paragraph" and default in {"1", "true", "on"}:
+            paragraph = paragraph or ident
+    return _Styles(defaults, hiding, based_on, paragraph)
 
 
 def _target(folder: str, relationship: Any) -> str:  # noqa: ANN401 - lxml.
@@ -770,48 +916,87 @@ def _unseen_in(
     root: Any,  # noqa: ANN401 - lxml has no types.
     *,
     whole: bool,
+    styles: _Styles,
 ) -> set[str]:
     """The placeholders of a part a reader may never show; all of them if ``whole``.
 
     Those in one branch of an ``mc:AlternateContent`` and not in each of
-    the others, and those in an element of a namespace the part's
-    ``mc:Ignorable`` names. One walk of the tree, as ``_paragraphs``: each
+    the others (with no ``mc:Fallback``, a reader may show none), those in
+    an element of a namespace an ``mc:Ignorable`` of it or of an element
+    it sits in names, and those whose text a run's formatting hides, as
+    ``styles`` read it. One walk of the tree, as ``_paragraphs``: each
     paragraph's names go to the branch or element it sits in, and each
     branch's or element's to the one it sits in, when it ends.
     """
     if whole:
         return _named(etree, root)
-    prefixes = (root.get(MC_IGNORABLE) or "").split()
-    ignorable = {root.nsmap.get(prefix) for prefix in prefixes} - {None}
     unseen: set[str] = set()
     paragraphs: list[list[Any]] = []
+    hidden: list[list[bool]] = []
+    paragraph_styles: list[str | None] = []
     held: list[_Held] = []
+    ignorable: list[tuple[Any, frozenset[str]]] = []
     for event, element in etree.iterwalk(root, events=("start", "end")):
         tag = element.tag if isinstance(element.tag, str) else ""
+        if event == "start" and (declared := element.get(MC_IGNORABLE)) is not None:
+            within = ignorable[-1][1] if ignorable else frozenset()
+            named = {element.nsmap.get(prefix) for prefix in declared.split()}
+            ignorable.append((element, within | (named - {None})))
+        elif event == "end" and ignorable and ignorable[-1][0] is element:
+            ignorable.pop()
         if tag == W_T:
             if event == "start":
                 if paragraphs:
                     paragraphs[-1].append(element)
+                    run = element.getparent()  # A w:r, as Word writes it.
+                    hidden[-1].append(styles.hides(run, paragraph_styles[-1]))
                 if held and held[-1].paragraphs == len(paragraphs):
                     held[-1].loose.append(element)
         elif tag == W_P:
             if event == "start":
                 paragraphs.append([])
-            elif held:
-                held[-1].names |= _names(paragraphs.pop())
+                hidden.append([])
+                paragraph_styles.append(_paragraph_style(element))
             else:
-                paragraphs.pop()
+                texts, flags = paragraphs.pop(), hidden.pop()
+                paragraph_styles.pop()
+                unseen |= _hidden_names(texts, flags)
+                if held:
+                    held[-1].names |= _names(texts)
         elif event == "end":
             if held and held[-1].element is element:
                 unseen |= held.pop().ended(held[-1] if held else None, tag)
         elif (
             tag == MC_ALTERNATE
             or (tag in MC_BRANCHES and held and held[-1].branches is not None)
-            or tag[1:].partition("}")[0] in ignorable
+            or (ignorable and tag[1:].partition("}")[0] in ignorable[-1][1])
         ):
             branches: list[set[str]] | None = [] if tag == MC_ALTERNATE else None
             held.append(_Held(element, len(paragraphs), branches))
     return unseen
+
+
+def _paragraph_style(paragraph: Any) -> str | None:  # noqa: ANN401 - lxml.
+    """The id of the style ``paragraph`` names in its ``w:pPr``, if any."""
+    properties = paragraph.find(W_PPR)
+    named = None if properties is None else properties.find(W_PSTYLE)
+    return None if named is None else named.get(W_VAL)
+
+
+def _hidden_names(texts: list[Any], hidden: list[bool]) -> set[str]:
+    """The names of the placeholders the texts write with any text ``hidden``."""
+    if not any(hidden):
+        return set()
+    pieces = [text.text or "" for text in texts]
+    joined = "".join(pieces)
+    ends = list(accumulate(len(piece) for piece in pieces))
+    names: set[str] = set()
+    for match in PLACEHOLDER.finditer(joined):
+        first = bisect_right(ends, match.start())
+        last = bisect_right(ends, match.end() - 1)
+        if any(hidden[first : last + 1]):
+            names.add(match[1])
+    return names
 
 
 @dataclass(slots=True)
@@ -827,18 +1012,23 @@ class _Held:
     """For an ``mc:AlternateContent``, the names of each branch ended."""
     names: set[str] = field(default_factory=set)
     loose: list[Any] = field(default_factory=list)
+    fell_back: bool = False
+    """For an ``mc:AlternateContent``, whether an ``mc:Fallback`` ended in it."""
 
     def ended(self, within: "_Held | None", tag: str) -> set[str]:
         """Its names a reader may never show, given to what it sits ``within``.
 
-        An ``mc:AlternateContent`` gives those not in each of its branches,
-        an ignorable element all of its own, a branch none: its names go
-        to the ``mc:AlternateContent`` it is a branch of.
+        An ``mc:AlternateContent`` gives those not in each of its branches
+        (with no ``mc:Fallback``, a reader that knows no choice shows none:
+        all of them), an ignorable element all of its own, a branch none:
+        its names go to the ``mc:AlternateContent`` it is a branch of.
         """
         self.names |= _names(self.loose)
         unseen: set[str] = set()
         if self.branches:
             first, *others = self.branches
+            if not self.fell_back:
+                others.append(set())
             unseen = self.names - first.intersection(*others)
         elif self.branches is None and tag not in MC_BRANCHES:
             unseen = self.names
@@ -846,6 +1036,7 @@ class _Held:
             within.names |= self.names
             if tag in MC_BRANCHES and within.branches is not None:
                 within.branches.append(self.names)
+                within.fell_back = within.fell_back or tag == MC_FALLBACK
         return unseen
 
 

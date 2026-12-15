@@ -23,6 +23,18 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   ([Text a person typed](docs/auth/actions.md#text-a-person-typed), ADR
   0180's amendment of 2026-12-15) (user report A17).
 
+### Fixed
+
+- `Placeholders.unseen` names three more places a reader may never show:
+  any branch of an `mc:AlternateContent` with no `mc:Fallback` (one lone
+  `mc:Choice`, intersected with no other branch, was itself); an element
+  of a namespace an `mc:Ignorable` below the part's root names (only the
+  root's was read); and text its formatting hides (`w:vanish`,
+  `w:specVanish`, `w:webHidden`), on its run or through a style, the
+  default paragraph style or the document's defaults. `placeholders`
+  reads the styles part for it, within `ArchiveLimits` of its own
+  ([Filling a Word document](docs/documents.md#filling-a-word-document)) (user report U10).
+
 ## [2.11.0] - 2026-12-15
 
 2.11 follows up a project's notes on 2.10 (A17, D2, M1, N3, R1, R2, U7,
