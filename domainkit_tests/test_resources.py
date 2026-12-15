@@ -2,6 +2,7 @@
 
 import asyncio
 import dataclasses
+import inspect
 import json
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -69,6 +70,7 @@ from domainkit.resources import (
     to_domain,
 )
 from domainkit.resources.access import HasModelPermission, content_type_of, rules_for
+from domainkit.resources.routing.presenting import awaited
 from domainkit.resources.routing.reach import checks_objects
 from domainkit_tests.conftest import UseAuth
 from domainkit_tests.gadgets import (
@@ -807,6 +809,37 @@ def test_a_resources_own_async_from_domain_shows_its_reads_and_lists(
     assert (item.status_code, item.json()) == (200, shown)
     assert listed.status_code == 200
     assert shown in listed.json()["items"]
+
+
+def test_a_pages_schemas_are_awaited_in_order_and_none_is_left_unawaited() -> None:
+    """``awaited``: one that raises closes those not yet started.
+
+    A page whose ``from_domain`` is a coroutine makes each before any is
+    awaited; one that raises leaves no other never awaited (a warning).
+    """
+    ran: list[str] = []
+
+    async def show(name: str) -> Priced:
+        ran.append(name)
+        if name == "broken":
+            raise LookupError(name)
+        return Priced(name=name, listed_by="shop")
+
+    ready = Priced(name="ready", listed_by="shop")
+    shown = asyncio.run(awaited([show("a"), ready, show("b")]))
+    left = show("never")
+    made = [show("first"), show("broken"), left]
+
+    with pytest.raises(LookupError, match="broken"):
+        asyncio.run(awaited(made))
+
+    assert shown == [
+        Priced(name="a", listed_by="shop"),
+        ready,
+        Priced(name="b", listed_by="shop"),
+    ]
+    assert ran == ["a", "b", "first", "broken"]
+    assert inspect.getcoroutinestate(left) == inspect.CORO_CLOSED  # Never run.
 
 
 def test_a_resources_dependencies_may_run_after_its_rules(
