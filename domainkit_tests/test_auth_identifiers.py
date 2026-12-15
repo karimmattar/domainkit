@@ -2,7 +2,9 @@
 
 import pytest
 
+from domainkit.apps import registry
 from domainkit.checks import CheckFailed
+from domainkit.conf import override_settings
 from domainkit.contrib.auth import (
     IdentifierRequired,
     InvalidMobileNumber,
@@ -11,8 +13,9 @@ from domainkit.contrib.auth import (
     normalize_mobile_number,
 )
 from domainkit.contrib.auth.events import MobileNumberVerified
-from domainkit.contrib.auth.settings import identifier_fields
+from domainkit.contrib.auth.settings import configured_identifiers, identifier_fields
 from domainkit.contrib.auth.testing import fill_identifier
+from domainkit.exceptions import ImproperlyConfigured
 from domainkit_tests.conftest import UseAuth
 
 HASH = PasswordHash("pbkdf2_sha256$1$salt$hash")
@@ -276,3 +279,26 @@ def test_a_test_user_given_none_for_an_identifier_keeps_none(
     given: dict[str, object] = {"mobile_number": None}
     fill_identifier(User, "user-1", given)
     assert given == {"mobile_number": None}
+
+
+def test_a_user_is_named_without_the_auth_domain_installed(
+    use_auth: UseAuth,
+) -> None:
+    """A model used alone reads no setting; ``AUTH`` invalid is refused.
+
+    User report A27.
+
+    ``get_username`` reads ``AUTH.IDENTIFIERS``, which needs the domain:
+    a project's test of its own models may not install it.
+    """
+    user = User.create(password=HASH, mobile_number="+33612345678", email="a@b.example")
+    registry.clear()
+    assert configured_identifiers() == ()
+    assert user.get_username() == "a@b.example"
+
+    use_auth()
+    with (
+        override_settings(AUTH={"IDENTIFIERS": []}),
+        pytest.raises(ImproperlyConfigured, match="Invalid AUTH settings"),
+    ):
+        user.get_username()
