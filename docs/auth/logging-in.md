@@ -663,7 +663,8 @@ How a reset works:
    gets a text message through `domainkit.contrib.notifications`; any
    other identifier gets a mail to the account's address. An email
    address names the one account that has it, even where addresses do
-   not log in. A user whose stored address cannot take mail, from before
+   not log in, unless `AUTH.RESET_BY_ANY_EMAIL` is `False` (since 2.12):
+   then a reset reaches an account by its `AUTH.IDENTIFIERS` alone. A user whose stored address cannot take mail, from before
    addresses were checked, is skipped with a warning that names the
    user's id, never the address. So is an address or a number the user
    never proved (`email_verified`, `mobile_number_verified`), since 2.4:

@@ -631,7 +631,8 @@ async def send_password_reset_code(
 
     The ``domainkit.auth.send_password_reset_code`` task. The account must
     be active, with a usable password. An email address names the one
-    account that has it, even where addresses do not log in. A mobile number gets a text
+    account that has it, even where addresses do not log in, unless
+    ``AUTH.RESET_BY_ANY_EMAIL`` is False (since 2.12). A mobile number gets a text
     message; an email address, or any other identifier, a mail to the
     account's address. Nothing goes where nothing can be sent, nor to an
     address or a number the user never proved (``reaches_proved``).
@@ -639,7 +640,9 @@ async def send_password_reset_code(
     """
     async with AuthUnitOfWork() as uow:
         user = await uow.users.find_by_identifier(identifier)
-        if user is None and "@" in identifier:  # By any address, as 1.x's links.
+        if (
+            user is None and "@" in identifier and auth_settings().RESET_BY_ANY_EMAIL
+        ):  # By any address, as 1.x's links.
             found = await uow.users.find_by_email(identifier)
             user = found[0] if len(found) == 1 else None
         if user is None or not (user.is_active and user.has_usable_password()):

@@ -31,6 +31,7 @@ On this page you find:
 | `AUTH["AUTHORIZATIONS"]["SPACED_CUT"]`: typed text read as a screen cuts it with the spaced readings too (new in 2.12) | [auth.md](../auth.md#settings), [actions.md](../auth/actions.md#text-a-person-typed) |
 | `AUTH["AUTHORIZATIONS"]["HELD_TTL"]` (an act held for approval keeps its authorization) and `["ACTIONS"]` (each act its own `TTL` and `METHODS`), new in 2.7 | [auth.md](../auth.md#settings) |
 | `AUTH["AUTHORIZATIONS"]["NAMED_PERMISSIONS"]` (keys a screen names wherever it would count them) and `AUTH["STAFF_REUSES_COUNT_AS_PASSWORD_CHECKS"]` (staff reuses of a user's old passwords counted with the user's own), new in 2.8 | [auth.md](../auth.md#settings) |
+| `AUTH["STAFF_FIELDS"]` (what staff search and `GET /users/names` gives) and `AUTH["RESET_BY_ANY_EMAIL"]` (a reset by an address that is no identifier), new in 2.12 | [auth.md](../auth.md#settings) |
 | `AUTH["NAME_FIELDS"]`: the fields the admin API's `GET /users/names` names a user by, among those `GET /users` shows (new in 2.8) | [auth.md](../auth.md#settings), [routes.md](../auth/routes.md#the-admin-api) |
 | `DEVICES`'s keys, `DEVICES["PUSH_TOKEN_CHECK"]` (push tokens checked with their service when registered) among them | [devices.md](../auth/devices.md#settings) |
 | `CIBA`'s keys, `CIBA["PUSH_TEXTS"]` (each kind of request's push text) among them | [ciba.md](../auth/ciba.md#settings) |

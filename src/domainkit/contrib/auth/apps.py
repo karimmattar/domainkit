@@ -719,6 +719,7 @@ class AuthConfig(DomainConfig):
                 )
             )
         errors.extend(self._name_field_errors(config))
+        errors.extend(self._staff_field_errors(config))
         if config.CLIENT_CERT.HEADER is not None and not config.CLIENT_CERT.PROXIES:
             errors.append(
                 CheckMessage(
@@ -804,6 +805,41 @@ class AuthConfig(DomainConfig):
             for case, text in advice.items()
             if (names := cases.get(case))
         ]
+
+    def _staff_field_errors(self, config: AuthSettings) -> list[CheckMessage]:
+        """What ``auth.E013`` refuses of ``AUTH.STAFF_FIELDS`` (since 2.12).
+
+        Staff search them, and ``GET /users/names`` gives them: text that
+        ``GET /users`` shows, stored in a column of the user table, each
+        named once.
+        """
+        if config.STAFF_FIELDS is None:
+            return []
+        model = self.user_model
+        stored = set(self.user_table.c.keys())
+        refused = [
+            name
+            for name in config.STAFF_FIELDS
+            if _name_field_case(model, name) is not None or name not in stored
+        ]
+        errors = []
+        if refused:
+            errors.append(
+                CheckMessage(
+                    "auth.E013",
+                    f"AUTH.STAFF_FIELDS names {', '.join(map(repr, refused))}, "
+                    f"which staff cannot search: name text fields of "
+                    f"{model.__name__} that GET /users shows and its table stores.",
+                )
+            )
+        if len(set(config.STAFF_FIELDS)) != len(config.STAFF_FIELDS):
+            errors.append(
+                CheckMessage(
+                    "auth.E013",
+                    "AUTH.STAFF_FIELDS names a field twice: name each once.",
+                )
+            )
+        return errors
 
     def _deployed_errors(self, config: AuthSettings) -> list[CheckMessage]:
         """What staging and production refuse besides."""

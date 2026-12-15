@@ -30,6 +30,19 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   copy of the referenced field on each row
   ([Filters over HTTP](docs/queries.md#filters-over-http)) (user report
   D2).
+- `AUTH["STAFF_FIELDS"]`: the fields staff find users by on the admin
+  API, besides the username, and that `GET /users/names` gives as a
+  user's `identifiers`; `AUTH.IDENTIFIERS` without it, as before. A
+  project that logs in by number lets staff find someone by their
+  address, and shows it on a page of people. `check` refuses a field the
+  admin API does not show, that holds no text or has no column
+  (`auth.E013`) ([The admin API](docs/auth/routes.md#the-admin-api))
+  (user report A27).
+- `AUTH["RESET_BY_ANY_EMAIL"]`: `False` has a password reset reach an
+  account by its `AUTH.IDENTIFIERS` alone, where an email address that is
+  no identifier mailed the one account that holds it; `True` by default,
+  as before ([Password reset](docs/auth/logging-in.md#password-reset))
+  (user report A27).
 
 ### Fixed
 
@@ -42,6 +55,19 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   default paragraph style or the document's defaults. `placeholders`
   reads the styles part for it, within `ArchiveLimits` of its own
   ([Filling a Word document](docs/documents.md#filling-a-word-document)) (user report U10).
+- Where `AUTH.IDENTIFIERS` is set, `AbstractUser.get_username` names a
+  user without a username by the first of them they hold (`named_by`),
+  where it named them by their email address before their mobile number
+  whatever logs in: the device proof a login hands out was signed for the
+  address and never held for the number the next login typed, and
+  screens, passkeys, authenticator apps and `UserDeleted` named the
+  address. `update` refuses a change that leaves a user who held one of
+  `AUTH.IDENTIFIERS` with none (`IdentifierRequired`), where staff
+  clearing the number left an account no one logs into. Without the
+  setting, both are as before (user report A27).
+- `domainkit.contrib.auth.testing.create_user` leaves an identifier given
+  as `None` so, where it filled the first of `AUTH.IDENTIFIERS`: a test
+  makes a user without a number through it (user report A27).
 
 ## [2.11.0] - 2026-12-15
 
