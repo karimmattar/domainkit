@@ -10,6 +10,33 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ## [Unreleased]
 
+## [2.11.0] - 2026-12-15
+
+2.11 follows up a project's notes on 2.10 (A17, D2, M1, N3, R1, R2, U7,
+U10), with nothing that breaks a 2.10 project's code. A file that holds
+a person's data is sealed under their key as it is saved, streamed a
+segment at a time, and opens no more once they are erased
+(`SealedStorage`, ADR 0202); an event may carry a value digested under a
+key no one without the data keys can test (`keyed_digest`). A row's keep
+may end with the row, and the domain may purge it its own way; a domain
+may keep what the law asks of a person while the rest of them is erased,
+and `erase_subject` runs every domain's hooks before it blanks the
+fields. A resource runs dependencies after its rules, asks `If-Match` of
+one command route, keeps an answer out of the idempotency store, shows
+its answers through an async `from_domain`, filters on a referenced
+aggregate (`Referenced`), and leaves the version as it was for a field
+that is `Unversioned`. A use case reads the authorization its act
+spends, and screens read a bracket, a heavy plus, an address's end and a
+spaced name's end as a reader does (ADR 0180's amendment of 2026-12-14).
+Word templates name the placeholders a reader never shows, PDFs are
+joined and overlaid without their annotations, and a value is isolated
+in its direction. Dates by CLDR's skeletons or a pattern; a unit of work
+that reads in another's transaction; a project's own append-only tables
+held as the audit trail's are; the SMS providers' base made public; and
+a backend's options refused at startup without their values. No
+migration: read [upgrading.md](docs/upgrading.md#210-to-211) before you
+deploy.
+
 ### Added
 
 - `shows_link(text, length, *, spaced_cut=True)`
@@ -195,6 +222,10 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   `money-write` rungs, 1,988, 2,590 and 2,113), and their budgets are
   lowered to hold it
   ([What a request costs](docs/performance.md#what-a-request-costs)).
+- The top-level domains `holds_link` reads are IANA's list of
+  2026-12-14: `xihuan`, withdrawn, is no longer one, so `evil.xihuan`
+  holds no link. Unicode's confusable letters are unchanged
+  ([Making a release](docs/versioning.md#making-a-release)).
 
 ### Fixed
 
@@ -10177,7 +10208,8 @@ First version, extracted from a production service template.
 - `domainkit.testing`: a pytest plugin with migrated `database` and `client`
   fixtures, used by the tests `startdomain` generates.
 
-[Unreleased]: https://github.com/karimmattar/domainkit/compare/v2.10.0...HEAD
+[Unreleased]: https://github.com/karimmattar/domainkit/compare/v2.11.0...HEAD
+[2.11.0]: https://github.com/karimmattar/domainkit/compare/v2.10.0...v2.11.0
 [2.10.0]: https://github.com/karimmattar/domainkit/compare/v2.9.0...v2.10.0
 [2.9.0]: https://github.com/karimmattar/domainkit/compare/v2.8.2...v2.9.0
 [2.8.2]: https://github.com/karimmattar/domainkit/compare/v2.8.1...v2.8.2
