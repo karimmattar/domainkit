@@ -22,6 +22,14 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   `check_typed(text, spaced_cut=...)` decides for one call
   ([Text a person typed](docs/auth/actions.md#text-a-person-typed), ADR
   0180's amendment of 2026-12-15) (user report A17).
+- `Filter(..., referenced=("contract_id", Contract))` filters a field of
+  the aggregate a `Reference` names: each value becomes 2.11's
+  `Referenced(reference, model, criteria)`, one `EXISTS` in SQL, and the
+  parameter is typed from that aggregate's field. A `FilterSet` filtered
+  its own model's fields and its children's alone, so a listing kept a
+  copy of the referenced field on each row
+  ([Filters over HTTP](docs/queries.md#filters-over-http)) (user report
+  D2).
 
 ### Fixed
 

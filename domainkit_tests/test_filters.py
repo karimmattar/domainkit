@@ -1,6 +1,7 @@
 """FilterSets: typed, bounded filters, ordering, and search from the query string."""
 
 import logging
+from dataclasses import field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated, Any
@@ -10,7 +11,16 @@ import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
-from domainkit.ddd import AggregateRoot, Digits, MaxLength, ValueObject
+from domainkit.ddd import (
+    AggregateRoot,
+    Digits,
+    Entity,
+    MaxLength,
+    Reference,
+    Referenced,
+    UnknownField,
+    ValueObject,
+)
 from domainkit.ddd.query import F, Ordering, Selection
 from domainkit.http.errors import install_exception_handlers
 from domainkit.http.filters import Filter, FilterSet, InvalidFilter
@@ -22,10 +32,12 @@ from domainkit.http.pagination import (
     cursor_length,
     longest_ordering,
 )
+from domainkit.money import Money
 from domainkit_tests.gadgets import (
     MADE,
     Color,
     Gadget,
+    GadgetId,
     InMemoryGadgets,
     Size,
     make_gadget,
@@ -611,3 +623,101 @@ def test_filter_sets_without_a_model_are_bases() -> None:
     assert set(Concrete.filters) == {"name"}
     assert Filter().lookups == (Filter("exact").lookups[0],)
     assert Filter("gt", "gt").lookups == (Filter("gt").lookups[0],)
+
+
+class Note(Entity[int]):
+    """A child entity that references a gadget."""
+
+    gadget_id: Reference[GadgetId]
+
+
+class Review(AggregateRoot[UUID]):
+    """An aggregate that references a gadget, and mentions others in notes."""
+
+    stars: int
+    gadget_id: Reference[GadgetId]
+    notes: list[Note] = field(default_factory=list)
+
+
+class Till(AggregateRoot[GadgetId]):
+    """An aggregate with an amount, which a review could reference."""
+
+    total: Money
+
+
+def test_a_filter_reaches_the_aggregate_a_reference_names() -> None:
+    """``referenced=``: a ``Referenced`` condition, typed from the aggregate.
+
+    User report D2.
+
+    A ``FilterSet`` filtered its own model's fields and its children's
+    alone; a condition on a referenced aggregate's field needed a copy of
+    it on each row.
+    """
+
+    class ReviewFilters(FilterSet):
+        model = Review
+        stars = Filter("gte")
+        color = Filter("exact", "in", referenced=("gadget_id", Gadget))
+        made = Filter("gt", field="made_at", referenced=("gadget_id", Gadget))
+        mentioned = Filter(
+            "iexact", field="name", referenced=("notes.gadget_id", Gadget)
+        )
+
+    filters = ReviewFilters(stars__gte=3, color=Color.BLUE, mentioned__iexact="red")
+
+    assert filters.criteria == (
+        (F("stars") >= 3)
+        & Referenced("gadget_id", Gadget, F("color") == Color.BLUE)
+        & Referenced("notes.gadget_id", Gadget, F("name").iexact("red"))
+    )
+    assert ReviewFilters(made__gt=LATER).criteria == Referenced(
+        "gadget_id", Gadget, F("made_at") > LATER
+    )
+    assert ReviewFilters.filters["color__in"][2].kind is Color
+    with pytest.raises(InvalidFilter, match="does not fit its field"):
+        ReviewFilters(color="mauve")
+
+
+def test_a_referenced_filter_is_checked_when_declared() -> None:
+    """A reference, a field of the aggregate it names, and no amount."""
+    declarations: list[tuple[Filter, str]] = [
+        (Filter(referenced=("stars", Gadget)), "stars is not a Reference"),
+        (Filter(referenced=("gizmo_id", Gadget)), "Review has no field 'gizmo_id'"),
+        (Filter(field="colour", referenced=("gadget_id", Gadget)), "no field 'colour'"),
+        (
+            Filter("icontains", field="price", referenced=("gadget_id", Gadget)),
+            "icontains needs a text field",
+        ),
+        (
+            Filter("gte", field="total", referenced=("gadget_id", Till)),
+            "a money field is filtered on the set's own model",
+        ),
+    ]
+    for each, message in declarations:
+        with pytest.raises((TypeError, UnknownField), match=message):
+            type("Broken", (FilterSet,), {"model": Review, "x": each})
+
+
+def test_a_referenced_filter_is_a_typed_query_parameter() -> None:
+    """Over HTTP, OpenAPI types it from the referenced aggregate's field."""
+
+    class ReviewFilters(FilterSet):
+        model = Review
+        color = Filter("exact", referenced=("gadget_id", Gadget))
+
+    app = FastAPI()
+    install_exception_handlers(app)
+
+    @app.get("/reviews")
+    def listing(filters: Annotated[ReviewFilters, Depends()]) -> list[str]:
+        return [str(filters.criteria)]
+
+    client = TestClient(app)
+    taken = client.get("/reviews", params={"color": "blue"})
+    refused = client.get("/reviews", params={"color": "mauve"})
+
+    assert taken.status_code == 200
+    assert "Referenced" in taken.json()[0]
+    assert refused.status_code == 422
+    assert refused.json()["code"] == "validation_error"
