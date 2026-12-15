@@ -36,6 +36,52 @@ never published), with each section below.
    for the deployment checks this version adds.
 7. Deploy as usual: [operations.md](operations.md#migrations-in-a-rollout).
 
+## 2.11 to 2.12
+
+2.12 answers a project's notes on 2.11 (A17, A27, D2, U10). There is no
+migration to make and no dependency's bound moves, and each new setting
+defaults to 2.11's behaviour. One fix changes what a user is called in
+projects that log in by mobile number first; read the first item if
+`AUTH.IDENTIFIERS` lists `mobile_number` before `email`.
+
+- **A user is named by what they log in with.** Where
+  `AUTH.IDENTIFIERS` is set, `AbstractUser.get_username` names a user
+  without a username by the first of those fields they hold
+  (`named_by`); 2.11 named them by their email address before their
+  number, whatever logged in. Projects without `IDENTIFIERS`, or with
+  `email` first (as `domainkit init` writes), see no change. Where
+  `mobile_number` comes first, a user with both is now named by the
+  number, and:
+    - a remembered device stops holding once: its cookie was signed for
+      the old name, so each such user passes the new-device step again
+      at their next login (`AUTH.DEVICE_TTL`);
+    - an authenticator app keeps the label it was set up with, while a
+      new set-up shows the number; a new passkey is named by the number;
+    - `UserCreated`, `UserDeleted`, the admin API's `username` and
+      screens' names show the number: a handler or report keyed on the
+      address reads `email` instead.
+- **An update that leaves no way to log in is refused.** Where
+  `AUTH.IDENTIFIERS` is set, `update` raises `IdentifierRequired` for a
+  change that clears every one of them a user held (staff clearing the
+  number of someone who logs in by it), and the admin API answers it as
+  it answers any `IdentifierRequired`; 2.11 saved the change. A refused
+  update changes no field and records no event (it kept the other fields
+  it changed in 2.11).
+- **`testing.create_user` and `fill_identifier` leave an identifier
+  given as `None` or `""` as given.** A test that passed
+  `mobile_number=None` and relied on the helper to fill one now makes a
+  user without it: leave the key out to have it filled.
+- **New settings, off by default**: `AUTH.AUTHORIZATIONS.SPACED_CUT`
+  (typed text read as a screen cuts it with the spaced readings),
+  `AUTH.STAFF_FIELDS` (what staff search; checked by `auth.E013`, and
+  `auth.W011` warns of a field search skips), and
+  `AUTH.RESET_BY_ANY_EMAIL` (`True`, as before).
+- **`Placeholders.unseen` names more placeholders**: those in an
+  `mc:AlternateContent` with no fallback, under a nested `mc:Ignorable`,
+  and in text hidden by its formatting. A project that refuses a
+  template with unseen placeholders may refuse one it took in 2.11:
+  open it in Word and unhide or move the field.
+
 ## 2.10 to 2.11
 
 2.11 follows up a project's notes on 2.10 (A17, D2, M1, N3, R1, R2, U7,

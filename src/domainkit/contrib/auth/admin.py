@@ -373,9 +373,17 @@ class UserNameOut(BaseModel):
     stripped and joined by a space (``first_name`` and ``last_name`` by
     default), of the text ``/users`` shows (``admin_fields``, the username);
     else null."""
-    identifiers: dict[str, JsonValue]
+    identifiers: dict[str, JsonValue] = Field(
+        description=(
+            "The user's fields staff find them by (AUTH.STAFF_FIELDS, else "
+            "AUTH.IDENTIFIERS) that /users shows, by name. Since 2.12 they may "
+            "include fields that log no one in, such as an email address where "
+            "people log in by their number."
+        )
+    )
     """The fields of ``AUTH.STAFF_FIELDS`` (``AUTH.IDENTIFIERS`` without it)
-    among those ``/users`` shows, by name."""
+    among those ``/users`` shows, by name: not only fields that log in
+    (since 2.12), whatever the key says."""
 
     @classmethod
     def of(cls, user: AbstractBaseUser) -> Self:

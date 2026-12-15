@@ -742,26 +742,29 @@ class AbstractUser(AbstractBaseUser):
         Raises:
             IdentifierRequired: The change would leave the user without a
                 username, an email, or a mobile number, or without any of
-                ``AUTH.IDENTIFIERS`` they held.
+                ``AUTH.IDENTIFIERS`` they held. Nothing is changed then.
         """
-        email, mobile_number = self.email, self.mobile_number
-        configured = configured_identifiers()
-        before = {name: getattr(self, name, None) for name in configured}
-        super().update(**fields)
-        if not any(getattr(self, name) for name in self.IDENTIFIER_FIELDS):
-            self.email, self.mobile_number = email, mobile_number
+        self.check_editable(fields)
+        after = {name: self.clean_field(name, value) for name, value in fields.items()}
+
+        def held(name: str) -> object:
+            return after[name] if name in after else getattr(self, name, None)
+
+        # Refused before anything changes (since 2.12): no field set, no
+        # UserUpdated recorded, for a caller that goes on after the error.
+        if not any(held(name) for name in self.IDENTIFIER_FIELDS):
             raise IdentifierRequired(
                 "Keep a username, an email address, or a mobile number."
             )
-        if any(before.values()) and not any(
-            getattr(self, name, None) for name in configured
+        configured = configured_identifiers()
+        if any(getattr(self, name, None) for name in configured) and not any(
+            held(name) for name in configured
         ):
-            self.email, self.mobile_number = email, mobile_number
-            for name, value in before.items():
-                setattr(self, name, value)
             raise IdentifierRequired(
                 f"Keep one of {', '.join(configured)}: the user logs in with it."
             )
+        email, mobile_number = self.email, self.mobile_number
+        super().update(**fields)
         if self.email != email:
             self.record(
                 EmailChanged(

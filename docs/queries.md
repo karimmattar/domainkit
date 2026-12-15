@@ -356,6 +356,9 @@ page = await uow.parties.paginate(
   `items`). Without them, evaluating it in Python raises `InvalidQuery`.
 - The field must be a `Reference`, and the referenced aggregate's `id`
   of its type; anything else raises `InvalidQuery` before any SQL runs.
+  A `Reference` does not record which aggregate it names, so a model
+  whose `id` has the same type (two UUID ids) is not refused: name the
+  one the reference was declared for.
 
 ### Your own criteria in SQL
 
@@ -723,6 +726,15 @@ entity's (`"lines.product_id"`); a row that references none meets no such
 filter. A money field is not filtered so (its currency is the set's own
 model's), and the in-memory repository evaluates `Referenced` only with
 `among=`, so test such a listing against the database.
+
+Two cautions. A client can test the referenced field's values through
+the filter, whatever it may read of that aggregate: `Referenced` keeps
+to the tenant and leaves soft-deleted rows out, but declare such a
+filter only on a field the listing's readers may know. And the model
+given is not checked against the one the `Reference` names, beyond the
+type of its `id`: where two aggregates' ids are both UUIDs,
+`referenced=("customer_id", Contract)` is accepted and matches the wrong
+rows, so name the model the reference was declared for.
 
 **Searching through a reference.** An aggregate refers to another by id,
 often in another domain or database: a membership's `user_id`, a

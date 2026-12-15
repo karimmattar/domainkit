@@ -43,6 +43,10 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   no identifier mailed the one account that holds it; `True` by default,
   as before ([Password reset](docs/auth/logging-in.md#password-reset))
   (user report A27).
+- `auth.W011` warns of an `AUTH.STAFF_FIELDS` field stored encrypted
+  without a blind index, which staff search skips, so no one was found
+  by it without a word of why
+  ([checks](docs/reference/checks.md)) (2.12 review, L2).
 
 ### Changed
 
@@ -74,6 +78,10 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   `AUTH.IDENTIFIERS` with none (`IdentifierRequired`), where staff
   clearing the number left an account no one logs into. Without the
   setting, both are as before (user report A27).
+- `AbstractUser.update` refused with `IdentifierRequired` changes nothing:
+  it kept the other fields it was given, and recorded `UserUpdated`, so a
+  caller that went on after the error saved half a change (2.12 review,
+  M1).
 - `domainkit.contrib.auth.testing.create_user` leaves an identifier given
   as `None` so, where it filled the first of `AUTH.IDENTIFIERS`: a test
   makes a user without a number through it (user report A27).
