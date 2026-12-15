@@ -18,6 +18,7 @@ from pydantic import (
 )
 
 from domainkit.apps import registry
+from domainkit.exceptions import ImproperlyConfigured
 from domainkit.utils.rates import parse_rate
 
 PBKDF2: str = "domainkit.contrib.auth.hashers.PBKDF2PasswordHasher"
@@ -838,11 +839,18 @@ def configured_identifiers() -> tuple[str, ...]:
     """``AUTH.IDENTIFIERS`` where auth is installed and it is set (since 2.12).
 
     For the user model, which a project may use without the auth domain
-    installed (a test of its own models): then nothing is configured.
+    installed (a test of its own models): then nothing is configured. It
+    is read on every ``get_username``: one cached lookup.
+
+    Raises:
+        ImproperlyConfigured: ``AUTH`` is installed and invalid.
     """
-    if not any(config.settings_class is AuthSettings for config in registry):
+    try:
+        return auth_settings().IDENTIFIERS or ()
+    except ImproperlyConfigured:
+        if registry.is_installed("domainkit.contrib.auth"):
+            raise
         return ()
-    return auth_settings().IDENTIFIERS or ()
 
 
 def staff_fields(model: type[Any]) -> tuple[str, ...]:

@@ -627,6 +627,8 @@ class AbstractUser(AbstractBaseUser):
         ``IDENTIFIER_FIELDS``, as before.
         """
         configured = configured_identifiers()
+        if not configured:
+            return cls.IDENTIFIER_FIELDS
         first = (
             (cls.USERNAME_FIELD,) if cls.USERNAME_FIELD in cls.IDENTIFIER_FIELDS else ()
         )
@@ -635,8 +637,13 @@ class AbstractUser(AbstractBaseUser):
     def get_username(self) -> str:
         """The first identifier the user has, in ``named_by``'s order.
 
-        Without ``AUTH.IDENTIFIERS``: username, email, or mobile number.
+        Without ``AUTH.IDENTIFIERS``: username, email, or mobile number. A
+        username names the user before the settings are read.
         """
+        if self.USERNAME_FIELD in self.IDENTIFIER_FIELDS and (
+            username := getattr(self, self.USERNAME_FIELD, None)
+        ):
+            return str(username)
         for name in self.named_by():
             if value := getattr(self, name, None):
                 return str(value)
