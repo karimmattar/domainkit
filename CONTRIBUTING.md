@@ -25,7 +25,7 @@ Each `make` command runs what CI runs, the same way:
 | `make lint` | `poetry check --lock`, `ruff check`, `ruff format --check`, `mypy` (strict), `deptry` | `lint` |
 | `make test` | the suite on SQLite and in-memory fakes, in random order, with coverage | `test (3.13)`, `test (3.14)`, `test (3.15)` |
 | `make integration` | the suite against PostgreSQL, PostGIS, immudb, Redis, Valkey, RabbitMQ, Kafka, and ElasticMQ (SQS) from `compose.yaml`, with `redis-server`, `nats-server`, and SoftHSM installed (the broker and key tests start their own); a skipped test fails | `integration` |
-| `make cov` | both runs combined, which must cover 98%, and every line the change adds since `origin/stg` (`BASE=`) | `coverage` |
+| `make cov` | both runs combined, which must cover 98%, and every line the change adds since `origin/main` (`BASE=`) | `coverage` |
 | `make bench` | Python calls and round trips per request against `benchmarks/budgets.toml`; then the rungs under load against `benchmarks/load.toml` | `bench` |
 | `make docs` | the documentation site, with every link and public name checked | `docs-site` |
 | `make audit` | pip-audit of the lock, and gitleaks over the history | `audit` |
@@ -46,11 +46,9 @@ to `.ci/`. `make services-down` stops them and drops their data.
   on the wall clock: use `domainkit.clock.freeze_time`, events, or fakes
   that block until released. New code is covered 100%, branches included,
   by the runs with and without servers together: on a pull request to
-  `stg`, CI's `coverage` job fails on a line it adds or changes under
+  `main`, CI's `coverage` job fails on a line it adds or changes under
   `src/` that no job ran, or that left a branch untaken
-  ([ADR 0191](docs/adr/0191-gate-the-lines-a-change-adds.md)); the
-  release's pull request to `main` is not held to it (`make cov
-  BASE=origin/main` checks a release by hand). An old line partly covered
+  ([ADR 0191](docs/adr/0191-gate-the-lines-a-change-adds.md)). An old line partly covered
   that you edit counts as added; a branch only a timing reaches, or a line
   only `test (3.14t)`, `newest` or `oldest` runs (they gather no
   coverage), takes a test or `# pragma: no cover` with its reason. A helper
@@ -103,8 +101,8 @@ to `.ci/`. `make services-down` stops them and drops their data.
   or setting is named on its page of `docs/reference/` (`docs/reference.md`
   lists them). The pages describe the release they ship with, as of its
   tag: what a 1.x minor adds says *New in 1.x* where it is described, and a
-  fix to the pages of a released version goes to `stg` and its next patch
-  release. Pages link to each other by relative paths; the README links to
+  fix to the pages of a released version goes to `main` and its next
+  patch release. Pages link to each other by relative paths; the README links to
   the files of `main` by absolute URLs, which CI's `build` points at the
   release's tag before it builds, so the PyPI page opens that release's
   pages (INFRA-22). Code names a page as `docs/<page>.md` (with its
@@ -139,9 +137,9 @@ to `.ci/`. `make services-down` stops them and drops their data.
   never rewritten: add a dated "Amendment" section and update its status.
 - **Commits.** Small and logical, each with a subject in the imperative
   ("Add ...", "Refuse ...") and a body that says why.
-- **Pull requests.** Branch from `stg` and open the pull request against
-  `stg`: it gathers the changes of the next release. `main` holds what was
-  last released, and changes only by a pull request from `stg` when a
-  release is made ([Making a release](docs/versioning.md#making-a-release)).
-  The template asks what changed, why, and how it was tested. Every check
-  must pass; `stg` and `main` take squash merges only.
+- **Pull requests.** Branch from `main` and open the pull request against
+  `main`: it gathers the changes of the next release, and a release is a
+  tag on its release commit
+  ([Making a release](docs/versioning.md#making-a-release)). The template
+  asks what changed, why, and how it was tested. Every check must pass;
+  `main` takes squash merges only.

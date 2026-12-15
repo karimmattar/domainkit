@@ -28,8 +28,8 @@ INTEGRATION_ENV := \
 	DOMAINKIT_TEST_KAFKA_URL=kafka://localhost:9092 \
 	DOMAINKIT_TEST_SQS_URL=sqs://test:test@us-east-1?endpoint=http://localhost:9324
 
-# What "make cov" reads a change's added lines against: pull requests go to stg.
-BASE ?= origin/stg
+# What "make cov" reads a change's added lines against: pull requests go to main.
+BASE ?= origin/main
 
 .DEFAULT_GOAL := help
 .PHONY: help install lint fix test integration services services-down cov bench docs docs-serve audit mutants check

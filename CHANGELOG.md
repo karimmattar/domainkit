@@ -10,6 +10,15 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ## [Unreleased]
 
+### Changed
+
+- Pull requests go to `main`, and a release is a tag on its release
+  commit: the `stg` branch is gone. CI runs on pushes to `main` only, the
+  `coverage` job holds every pull request to `main` to the lines it adds
+  (ADR 0191's amendment), `make cov` reads against `origin/main`, and
+  Renovate opens its pull requests against the default branch
+  ([Making a release](docs/versioning.md#making-a-release)).
+
 ## [2.11.0] - 2026-12-15
 
 2.11 follows up a project's notes on 2.10 (A17, D2, M1, N3, R1, R2, U7,
