@@ -970,6 +970,66 @@ def test_a_cut_may_be_read_with_the_spaced_readings() -> None:
     assert not shows_link("Approved, see notes", spaced_cut=True)
 
 
+SPACED_NOTE: Final = (
+    "Your licence lapses at noon today: renew it online at evil. "
+    "commercial-registry desk"
+)
+"""A note a screen cuts to ``… at evil. com…``: a link to a reader."""
+
+
+def test_typed_text_may_be_read_as_a_screen_cuts_it_with_the_spaced_readings(
+    use_auth: UseAuth,
+) -> None:
+    """``check_typed(spaced_cut=True)`` refuses ``… evil. com…`` (user report A17).
+
+    2.11 read a stored text's cut so (``shows_link(spaced_cut=True)``),
+    but what a person typed was still read without the spaced readings.
+    """
+    use_auth(AUTHORIZATIONS={"TYPED_LINKS": "refused"})
+
+    check_typed(SPACED_NOTE)
+    check_typed(SPACED_NOTE, spaced_cut=False)
+    with pytest.raises(LinkNotShown):
+        check_typed(SPACED_NOTE, spaced_cut=True)
+    check_typed("Approved, see notes", spaced_cut=True)
+
+
+def test_spaced_cut_has_every_typed_check_read_a_cut_spaced(
+    use_auth: UseAuth,
+) -> None:
+    """``AUTHORIZATIONS.SPACED_CUT``: ``check_typed``, ``Typed`` values, their lines.
+
+    A screen's ``Typed`` value and a ``TypedName`` are read as
+    ``check_typed`` reads them; ``spaced_cut=False`` still reads a cut
+    without (user report A17).
+    """
+    name = TypedName(f"(7) {SPACED_NOTE}", SPACED_NOTE, SPACED_NOTE)
+    use_auth(AUTHORIZATIONS={"TYPED_LINKS": "refused"})
+    assert laid_out({"Note": Typed(SPACED_NOTE)}, whole=False)
+    assert laid_out({"Adds": [name]}, whole=False)
+
+    use_auth(AUTHORIZATIONS={"TYPED_LINKS": "refused", "SPACED_CUT": True})
+
+    with pytest.raises(LinkNotShown):
+        check_typed(SPACED_NOTE)
+    check_typed(SPACED_NOTE, spaced_cut=False)
+    with pytest.raises(LinkNotShown):
+        laid_out({"Note": Typed(SPACED_NOTE)}, whole=False)
+    with pytest.raises(LinkNotShown):
+        laid_out({"Adds": [name]}, whole=False)
+    check_typed("Approved, see notes")
+    assert laid_out({"Note": Typed("Approved, see notes")})
+
+
+def test_spaced_cut_alone_refuses_nothing(use_auth: UseAuth) -> None:
+    """Without ``TYPED_LINKS`` refused, ``SPACED_CUT`` shows typed text as typed."""
+    use_auth(AUTHORIZATIONS={"SPACED_CUT": True})
+
+    check_typed(SPACED_NOTE)
+    check_typed(SPACED_NOTE, spaced_cut=True)
+    assert laid_out({"Note": Typed(SPACED_NOTE)}, whole=False)
+
+
 GROUP_ID: Final = UUID("12345678-1234-5678-1234-567812341234")
 """A group's id whose item ends in four digits: ``(…1234)``."""
 

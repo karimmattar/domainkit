@@ -47,7 +47,7 @@ from ..models import (
     same_email,
 )
 from ..principals import HANDLED, PASSWORD, invalidate_after_commit, user_target
-from ..settings import auth_settings, identifier_fields
+from ..settings import auth_settings, identifier_fields, staff_fields
 from ..tables import (
     auth_codes,
     authorizations,
@@ -630,8 +630,11 @@ class PermissionStore:
 
 
 def searched_fields(model: type[AbstractBaseUser]) -> tuple[str, ...]:
-    """The fields staff find users by: the username, then ``AUTH.IDENTIFIERS``."""
-    return tuple(dict.fromkeys((model.USERNAME_FIELD, *identifier_fields(model))))
+    """The fields staff find users by: the username, then ``AUTH.STAFF_FIELDS``.
+
+    ``AUTH.IDENTIFIERS`` without ``STAFF_FIELDS``, as before 2.12.
+    """
+    return tuple(dict.fromkeys((model.USERNAME_FIELD, *staff_fields(model))))
 
 
 def user_search(model: type[AbstractBaseUser], search: str) -> Criteria:

@@ -55,6 +55,7 @@ from .exceptions import (
     InvalidUsername,
     UnknownUserField,
 )
+from .settings import configured_identifiers
 
 __all__ = [
     "AbstractBaseUser",
@@ -562,7 +563,8 @@ class AbstractUser(AbstractBaseUser):
         "mobile_number",
     )
     """The fields that can identify a user (``AUTH.IDENTIFIERS`` picks among
-    them); a user has at least one of them."""
+    them); a user has at least one of them. Where ``AUTH.IDENTIFIERS`` is
+    set, its fields come next after the username (since 2.12: ``named_by``)."""
     EDITABLE_FIELDS: ClassVar[frozenset[str]] = frozenset(
         {"email", "mobile_number", "first_name", "last_name"}
     )
@@ -614,9 +616,35 @@ class AbstractUser(AbstractBaseUser):
             )
         return super().create(password=password, **fields)
 
+    @classmethod
+    def named_by(cls) -> tuple[str, ...]:
+        """The fields that name a user, in order (since 2.12).
+
+        The username first, as ever, then ``AUTH.IDENTIFIERS`` where it is
+        set, then the rest of ``IDENTIFIER_FIELDS``: a project that logs in
+        by number names a user without a username by their number, though
+        they have an address too (user report A27). Without the setting,
+        ``IDENTIFIER_FIELDS``, as before.
+        """
+        configured = configured_identifiers()
+        if not configured:
+            return cls.IDENTIFIER_FIELDS
+        first = (
+            (cls.USERNAME_FIELD,) if cls.USERNAME_FIELD in cls.IDENTIFIER_FIELDS else ()
+        )
+        return tuple(dict.fromkeys((*first, *configured, *cls.IDENTIFIER_FIELDS)))
+
     def get_username(self) -> str:
-        """The first identifier the user has: username, email, or mobile number."""
-        for name in self.IDENTIFIER_FIELDS:
+        """The first identifier the user has, in ``named_by``'s order.
+
+        Without ``AUTH.IDENTIFIERS``: username, email, or mobile number. A
+        username names the user before the settings are read.
+        """
+        if self.USERNAME_FIELD in self.IDENTIFIER_FIELDS and (
+            username := getattr(self, self.USERNAME_FIELD, None)
+        ):
+            return str(username)
+        for name in self.named_by():
             if value := getattr(self, name, None):
                 return str(value)
         return ""
@@ -706,16 +734,33 @@ class AbstractUser(AbstractBaseUser):
         once, as staff set it; a user's own change waits for its code
         instead (``/email-verification``, ``change_email``; ADR 0153).
 
+        Where ``AUTH.IDENTIFIERS`` is set (since 2.12), a user who holds one
+        of its fields keeps one: staff clearing the mobile number a user logs
+        in with, who has an address too, would leave an account no one logs
+        into (user report A27).
+
         Raises:
             IdentifierRequired: The change would leave the user without a
-                username, an email, or a mobile number.
+                username, an email, or a mobile number, or without any of
+                ``AUTH.IDENTIFIERS`` they held.
         """
         email, mobile_number = self.email, self.mobile_number
+        configured = configured_identifiers()
+        before = {name: getattr(self, name, None) for name in configured}
         super().update(**fields)
         if not any(getattr(self, name) for name in self.IDENTIFIER_FIELDS):
             self.email, self.mobile_number = email, mobile_number
             raise IdentifierRequired(
                 "Keep a username, an email address, or a mobile number."
+            )
+        if any(before.values()) and not any(
+            getattr(self, name, None) for name in configured
+        ):
+            self.email, self.mobile_number = email, mobile_number
+            for name, value in before.items():
+                setattr(self, name, value)
+            raise IdentifierRequired(
+                f"Keep one of {', '.join(configured)}: the user logs in with it."
             )
         if self.email != email:
             self.record(

@@ -341,6 +341,40 @@ def test_users_known_by_an_address_or_a_number_are_found_and_listed(
     assert len(set(by_number)) == 5
 
 
+def test_staff_find_users_by_the_fields_staff_fields_names(api: Api) -> None:
+    """``AUTH.STAFF_FIELDS``: searched, and given as ``identifiers``.
+
+    User report A27.
+
+    A project that logs in by number found no one by their address, which
+    support is often given, and ``/users/names`` gave the number alone.
+    """
+    client = api(IDENTIFIERS=("mobile_number",))
+    headers = staff("admin", "auth.view_user", mobile_number="+201000000001")
+    create_user(None, mobile_number="+201001234567", email="nina@example.com")
+    url = f"{ADMIN}/users"
+
+    def found(search: str) -> list[Any]:
+        response = client.get(
+            f"{url}/names", params={"search": search}, headers=headers
+        )
+        assert response.status_code == 200, response.text
+        return [each["identifiers"] for each in response.json()["items"]]
+
+    assert found("nina") == []
+    assert found("1001234") == [{"mobile_number": "+201001234567"}]
+
+    client = api(
+        IDENTIFIERS=("mobile_number",), STAFF_FIELDS=("mobile_number", "email")
+    )
+    assert found("NINA") == [
+        {"mobile_number": "+201001234567", "email": "nina@example.com"}
+    ]
+    assert found("+20 100 123 4567") == found("nina")
+    listed = client.get(url, params={"search": "nina"}, headers=headers).json()
+    assert [each["username"] for each in listed["items"]] == ["+201001234567"]
+
+
 def test_encrypted_identifiers_are_searched_by_whole_value_or_not_at_all(
     api: Api, monkeypatch: pytest.MonkeyPatch
 ) -> None:

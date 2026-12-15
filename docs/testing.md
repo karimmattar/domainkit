@@ -623,7 +623,11 @@ def test_owners_create(client: TestClient) -> None:
   unusable one. With one, it is hashed with `AUTH.PASSWORD_HASHERS`, so
   the test can log in through `/auth/login`. `superuser=True` makes a
   superuser, and staff where the model has staff. Keyword arguments set
-  the user's fields; the username is unique unless given.
+  the user's fields; the username is unique unless given. A user whose
+  username is not one of `AUTH.IDENTIFIERS` gets the first of them
+  (`<username>@example.com`, a `+1555…` number), unless the fields name
+  one: since 2.12 one given as `None` stays so, for a user made without
+  it.
 - `await create_group(*permissions, name=None)` stores a group granted
   the permissions.
 - `authenticated_as(user)` gives a client that sends an access token for

@@ -247,6 +247,32 @@ def test_a_username_gets_its_code_by_mail(identity: Api) -> None:
     assert user_of(frank).email_verified is False  # It may have changed since.
 
 
+def test_an_address_that_is_no_identifier_may_reset_nothing(identity: Api) -> None:
+    """``RESET_BY_ANY_EMAIL=False``: a reset reaches identifiers alone.
+
+    User report A27.
+
+    By default an address names the one account that holds it, proved,
+    even where addresses log no one in, as 1.x's links did.
+    """
+    create_user("hana", email="hana@example.com")
+    client = identity(IDENTIFIERS=("username",), CODES_TO_UNPROVED=True)
+    ask_reset(client, identifier="hana@example.com")
+    run_worker()
+    assert len(mail.outbox) == 1
+
+    mail.outbox.clear()
+    client = identity(
+        IDENTIFIERS=("username",), CODES_TO_UNPROVED=True, RESET_BY_ANY_EMAIL=False
+    )
+    ask_reset(client, identifier="hana@example.com")
+    run_worker()
+    assert mail.outbox == []
+    ask_reset(client, identifier="hana")
+    run_worker()
+    assert len(mail.outbox) == 1
+
+
 def test_a_username_without_an_address_gets_nothing(identity: Api) -> None:
     """Nowhere to send the code: nothing is sent, nothing is kept."""
     create_user("jo")

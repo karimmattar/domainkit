@@ -74,6 +74,7 @@ def docx(
     footer: str | None = None,
     footnotes: str | None = None,
     main: str = MAIN,
+    styles: str = "",
     extra: Mapping[str, bytes] | None = None,
 ) -> bytes:
     """A Word document of ``body``'s paragraphs, and the other parts given."""
@@ -103,7 +104,8 @@ def docx(
         archive.writestr("[Content_Types].xml", content_types)
         for name, text in parts.items():
             archive.writestr(name, text)
-        archive.writestr("word/styles.xml", part("styles", ""))
+        if "word/styles.xml" not in (extra or {}):
+            archive.writestr("word/styles.xml", part("styles", styles))
         for name, data in (extra or {}).items():
             archive.writestr(name, data)
     return out.getvalue()
@@ -1040,6 +1042,199 @@ def test_branches_nested_deep_are_weighed_in_one_walk() -> None:
     assert placeholders(docx(outer)).unseen == ("inner",)
 
 
+def test_a_choice_with_no_fallback_is_unseen() -> None:
+    """A reader that does not know what a lone choice requires shows nothing.
+
+    One branch, intersected with no other, was itself: 2.11 reported none
+    of it (user report U10). Two choices and no fallback are unseen alike;
+    a fallback, though empty, is a branch as before.
+    """
+    lone = (
+        "<w:p><mc:AlternateContent>"
+        '<mc:Choice Requires="w14"><w:r><w:t>{{lone}}</w:t></w:r></mc:Choice>'
+        "</mc:AlternateContent></w:p>"
+    )
+    two = (
+        "<w:p><mc:AlternateContent>"
+        '<mc:Choice Requires="w14"><w:r><w:t>{{a}}</w:t></w:r></mc:Choice>'
+        '<mc:Choice Requires="wps"><w:r><w:t>{{a}}</w:t></w:r></mc:Choice>'
+        "</mc:AlternateContent></w:p>"
+    )
+    empty = (
+        "<w:p><mc:AlternateContent>"
+        '<mc:Choice Requires="w14"><w:r><w:t>{{b}}</w:t></w:r></mc:Choice>'
+        "<mc:Fallback/></mc:AlternateContent></w:p>"
+    )
+
+    assert placeholders(docx(lone + runs("{{plain}}"))).unseen == ("lone",)
+    assert placeholders(docx(two)).unseen == ("a",)
+    assert placeholders(docx(empty)).unseen == ("b",)
+    assert (
+        placeholders(docx("<w:p>" + alternate("{{c}}", "{{c}}") + "</w:p>")).unseen
+        == ()
+    )
+
+
+def test_an_ignorable_below_the_root_is_read_where_it_is_declared() -> None:
+    """``mc:Ignorable`` on any element names namespaces for it and what it holds.
+
+    2.11 read the part's root alone (user report U10). Outside the element
+    that declares it, the namespace is read as the root says.
+    """
+    body = (
+        '<w:sdt xmlns:x="urn:example:x" mc:Ignorable="x">'
+        "<w:sdtContent><x:wrap>"
+        + runs("{{hidden}}")
+        + "</x:wrap></w:sdtContent></w:sdt>"
+        '<x:wrap xmlns:x="urn:example:x">' + runs("{{shown}}") + "</x:wrap>"
+        '<w:sdt xmlns:x="urn:example:x" mc:Ignorable="x"><w:sdtContent>'
+        '<w:sdt mc:Ignorable="w14"><w:sdtContent><x:wrap>'
+        + runs("{{outer}}")
+        + "</x:wrap></w:sdtContent></w:sdt></w:sdtContent></w:sdt>"
+        '<w:sdt mc:Ignorable="nothing"><w:sdtContent>'
+        + runs("{{named}}")
+        + "</w:sdtContent></w:sdt>"
+    )
+
+    assert placeholders(docx(body)).unseen == ("hidden", "outer")
+
+
+STYLES: Final = (
+    '<w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val="22"/></w:rPr>'
+    "</w:rPrDefault></w:docDefaults>"
+    '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"/>'
+    '<w:style w:type="character" w:styleId="Secret"><w:rPr><w:vanish/></w:rPr>'
+    "</w:style>"
+    '<w:style w:type="character" w:styleId="Deeper"><w:basedOn w:val="Secret"/>'
+    "</w:style>"
+    '<w:style w:type="character" w:styleId="Shown"><w:basedOn w:val="Secret"/>'
+    '<w:rPr><w:vanish w:val="false"/></w:rPr></w:style>'
+    '<w:style w:type="paragraph" w:styleId="Web"><w:rPr><w:webHidden/></w:rPr>'
+    "</w:style>"
+    '<w:style w:type="character" w:styleId="Loop"><w:basedOn w:val="Loop"/>'
+    "</w:style>"
+    '<w:style w:type="character"><w:rPr><w:vanish/></w:rPr></w:style>'
+)
+"""Hiding styles: a character style, one based on it, one that turns it off,
+a paragraph style hidden on the web, a style based on itself, one unnamed."""
+
+
+def styled(text: str, props: str = "", paragraph: str = "") -> str:
+    """A paragraph of one run of ``text``, with run and paragraph properties."""
+    ppr = f'<w:pPr><w:pStyle w:val="{paragraph}"/></w:pPr>' if paragraph else ""
+    rpr = f"<w:rPr>{props}</w:rPr>" if props else ""
+    return f"<w:p>{ppr}<w:r>{rpr}<w:t>{text}</w:t></w:r></w:p>"
+
+
+def test_text_hidden_by_its_formatting_is_unseen() -> None:
+    """``w:vanish``, ``w:specVanish``, ``w:webHidden``: on the run, or by a style.
+
+    2.11 read no formatting (user report U10). A run's own property decides
+    what it sets; a style turns one on through its ``basedOn``; a
+    paragraph's style hides its runs, as the document's defaults would.
+    """
+    body = (
+        styled("{{vanish}}", "<w:vanish/>")
+        + styled("{{spec}}", '<w:specVanish w:val="1"/>')
+        + styled("{{web}}", '<w:webHidden w:val="on"/>')
+        + styled("{{off}}", '<w:vanish w:val="0"/>')
+        + styled("{{style}}", '<w:rStyle w:val="Secret"/>')
+        + styled("{{based}}", '<w:rStyle w:val="Deeper"/>')
+        + styled("{{undone}}", '<w:rStyle w:val="Shown"/>')
+        + styled("{{direct}}", '<w:rStyle w:val="Secret"/><w:vanish w:val="off"/>')
+        + styled("{{paragraph}}", paragraph="Web")
+        + styled("{{loop}}", '<w:rStyle w:val="Loop"/>')
+        + styled("{{unknown}}", '<w:rStyle w:val="Nothing"/>')
+        + styled("{{plain}}", "<w:b/>")
+    )
+
+    listed = placeholders(docx(body, styles=STYLES))
+
+    assert listed.unseen == ("vanish", "spec", "web", "style", "based", "paragraph")
+    assert set(listed.names) - set(listed.unseen) == {
+        "off", "undone", "direct", "loop", "unknown", "plain",
+    }  # fmt: skip
+
+
+def test_a_placeholder_partly_hidden_is_unseen() -> None:
+    """One of the runs it is split over hidden: the value may be written there."""
+    split = (
+        "<w:p><w:r><w:t>{{sp</w:t></w:r><w:r><w:rPr><w:vanish/></w:rPr>"
+        "<w:t>lit}} and {{after}}</w:t></w:r><w:r><w:t> {{before}}</w:t></w:r></w:p>"
+    )
+
+    assert placeholders(docx(split)).unseen == ("split", "after")
+
+
+def test_the_defaults_and_the_default_paragraph_style_hide_text() -> None:
+    """The document's default run properties, or the default paragraph style."""
+    defaults = (
+        "<w:docDefaults><w:rPrDefault><w:rPr><w:vanish/></w:rPr>"
+        "</w:rPrDefault></w:docDefaults>"
+    )
+    normal = (
+        '<w:style w:type="paragraph" w:default="true" w:styleId="Normal">'
+        "<w:rPr><w:vanish/></w:rPr></w:style>"
+        '<w:style w:type="paragraph" w:styleId="Body"/>'
+    )
+
+    assert placeholders(docx(styled("{{a}}"), styles=defaults)).unseen == ("a",)
+    assert (
+        placeholders(
+            docx(styled("{{a}}", '<w:vanish w:val="false"/>'), styles=defaults)
+        ).unseen
+        == ()
+    )
+    assert placeholders(docx(styled("{{a}}"), styles=normal)).unseen == ("a",)
+    assert (
+        placeholders(docx(styled("{{a}}", paragraph="Body"), styles=normal)).unseen
+        == ()
+    )
+
+
+def test_the_styles_are_the_part_the_body_relates() -> None:
+    """A relationship names the styles, wherever they are; else Word's own place."""
+    hidden = part("styles", '<w:docDefaults><w:rPrDefault><w:rPr><w:vanish/>'
+                  "</w:rPr></w:rPrDefault></w:docDefaults>").encode()  # fmt: skip
+    package = relationships(("officeDocument", "word/document.xml"))
+    elsewhere = docx(
+        runs("{{a}}"),
+        extra={
+            "_rels/.rels": package,
+            "word/_rels/document.xml.rels": relationships(
+                ("styles", "/custom/looks.xml")
+            ),
+            "custom/looks.xml": hidden,
+        },
+    )
+    unrelated = docx(
+        runs("{{a}}"),
+        extra={
+            "_rels/.rels": package,
+            "word/_rels/document.xml.rels": relationships(("styles", "looks.xml")),
+            "word/styles.xml": hidden,
+        },
+    )
+
+    assert placeholders(elsewhere).unseen == ("a",)
+    assert placeholders(unrelated).unseen == ()
+    assert placeholders(
+        docx(runs("{{a}}"), extra={"word/styles.xml": hidden})
+    ).unseen == ("a",)
+
+
+def test_the_styles_are_read_within_limits_of_their_own() -> None:
+    """Past them, ``placeholders`` refuses; a document's parts count as ever."""
+    big = "".join(
+        f'<w:style w:type="character" w:styleId="s{each}"/>' for each in range(200)
+    )
+    template = docx(runs("{{a}}"), styles=big)
+
+    with pytest.raises(DocumentError, match="elements, texts"):
+        placeholders(template, limits=ArchiveLimits(max_nodes=300))
+    assert fill_docx(template, {"a": "1"}, limits=ArchiveLimits(max_nodes=300))
+
+
 def test_parts_are_read_in_a_stable_order_whatever_the_content_types_say() -> None:
     """The body, headers, footers, footnotes, endnotes; each kind by name.
 
@@ -1151,7 +1346,8 @@ def test_a_crafted_documents_xml_is_refused_before_it_is_parsed(
             call()
     with pytest.raises(DocumentError, match=r"more than 1,000,000 elements, texts"):
         placeholders(bomb, limits=ArchiveLimits(max_xml_bytes=64 * 1024 * 1024))
-    assert parsed == ["[Content_Types].xml"] * 3
+    types, styles = "[Content_Types].xml", "word/styles.xml"
+    assert parsed == [types, styles, types, types, styles]
 
 
 @pytest.mark.parametrize(
@@ -1188,7 +1384,11 @@ def test_the_nodes_are_counted_on_the_bytes_before_parsing(
 def test_the_bytes_are_counted_in_all_before_each_part_is_inflated(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The body, then a header: each counted as stated, the header never inflated."""
+    """The body, then a header: each counted as stated, the header never inflated.
+
+    The styles are read before the body, for the text they hide, within
+    limits of their own (user report U10).
+    """
     template = docx(runs("{{a}}" + "x" * 5_000), header=runs("x" * 5_000))
     sizes = {
         name: len(read(template, name))
@@ -1206,7 +1406,7 @@ def test_the_bytes_are_counted_in_all_before_each_part_is_inflated(
 
     with pytest.raises(DocumentError, match="XML is larger than"):
         placeholders(template, limits=limits)
-    assert inflated == ["[Content_Types].xml", "word/document.xml"]
+    assert inflated == ["[Content_Types].xml", "word/styles.xml", "word/document.xml"]
 
 
 @pytest.mark.parametrize("brace", ["{{", "&#123;&#123;", "{&#123;"])
@@ -1233,6 +1433,8 @@ def test_only_the_parts_read_are_inflated_whole(
     """The others are checked a piece at a time, and inflated once, as written.
 
     2.7 held every part inflated, 256 MiB at most, for the whole call.
+    ``placeholders`` reads the styles too, for the text they hide (user
+    report U10).
     """
     template = docx(
         runs("{{a}}"),
@@ -1250,7 +1452,7 @@ def test_only_the_parts_read_are_inflated_whole(
     read_parts = ["[Content_Types].xml", "word/document.xml", "word/header1.xml"]
 
     placeholders(template)
-    assert inflated == read_parts
+    assert inflated == [*read_parts[:1], "word/styles.xml", *read_parts[1:]]
     inflated.clear()
     filled = fill_docx(template, {"a": "1"})
     with zipfile.ZipFile(io.BytesIO(filled)) as archive:

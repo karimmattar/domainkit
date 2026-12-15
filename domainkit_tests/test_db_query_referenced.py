@@ -31,6 +31,7 @@ from domainkit.ddd import (
     UnknownField,
 )
 from domainkit.ddd.query import Criteria
+from domainkit.http.filters import Filter, FilterSet
 from domainkit_tests.gadgets import (
     Color,
     Gadget,
@@ -232,3 +233,36 @@ async def test_a_referenced_condition_is_refused_where_it_cannot_hold() -> None:
     sql = str(compile_criteria(unread.bind(Review), Review, "postgresql"))
     assert "EXISTS" in sql
     assert "framework_test_gadgets_1.deleted_at IS NULL" in sql
+
+
+async def test_a_filter_set_reaches_a_referenced_aggregate_in_sql(
+    tables: None,
+) -> None:
+    """``Filter(referenced=...)``'s criteria, in one query (user report D2).
+
+    The reviews of a blue gadget, of a gadget mentioned by name, and those
+    of no gadget a read reaches (soft-deleted) meet neither.
+    """
+
+    class ReviewFilters(FilterSet):
+        model = Review
+        stars = Filter("gte")
+        color = Filter("exact", referenced=("gadget_id", Gadget))
+        mentioned = Filter(
+            "exact", field="name", referenced=("mentions.gadget_id", Gadget)
+        )
+
+    red, blue, gone = made()
+    items = dataset(red, blue, gone)
+    async with ReviewsUnitOfWork() as uow:
+        await uow.gadgets.add_all([red, blue, gone])
+        await uow.reviews.add_all(items)
+        await uow.commit()
+    async with ReviewsUnitOfWork() as uow:
+        blues = await uow.reviews.filter(ReviewFilters(color=Color.BLUE).query())
+        loved = await uow.reviews.filter(
+            ReviewFilters(stars__gte=3, mentioned="red").query()
+        )
+
+    assert {each.id for each in blues} == {items[1].id, items[4].id}
+    assert {each.id for each in loved} == {items[2].id, items[4].id}

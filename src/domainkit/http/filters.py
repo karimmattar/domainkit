@@ -52,7 +52,7 @@ from decimal import Decimal
 from enum import Enum
 from inspect import Parameter, Signature
 from itertools import islice
-from typing import Annotated, Any, ClassVar, Final, Literal
+from typing import Annotated, Any, ClassVar, Final, Literal, cast
 
 from fastapi import Depends, Request, status
 from fastapi import Query as QueryParameter
@@ -76,6 +76,7 @@ from domainkit.ddd.query import (
     Lookup,
     Or,
     Ordering,
+    Referenced,
     Selection,
     Within,
     resolve,
@@ -185,14 +186,29 @@ class Filter:
     a child entity's (``"lines.sku"``). ``exact`` is the bare parameter
     (``?status=open``); every other lookup is ``<name>__<lookup>``.
     ``range`` is not offered: use ``gte`` and ``lte``.
+
+    ``referenced=("contract_id", Contract)`` (since 2.12) filters a field
+    of the aggregate a ``Reference`` names, not of the set's model:
+    ``Filter("exact", field="status", referenced=("contract_id",
+    Contract))`` keeps the rows whose contract's status is the one given,
+    as ``Referenced("contract_id", Contract, F("status") == value)``, one
+    ``EXISTS`` in SQL. The reference may be a child entity's
+    (``"lines.product_id"``); the field is typed from the referenced
+    aggregate. A row that references none meets no such filter.
     """
 
     def __init__(
-        self, *lookups: Lookup | str, field: str | None = None, max_length: int = 200
+        self,
+        *lookups: Lookup | str,
+        field: str | None = None,
+        max_length: int = 200,
+        referenced: tuple[str, type] | None = None,
     ) -> None:
         """Allow ``lookups`` (default: ``exact``) on ``field``.
 
-        ``max_length`` bounds text values.
+        ``max_length`` bounds text values. ``referenced`` is a
+        ``Reference`` field of the set's model and the aggregate it names,
+        whose ``field`` is filtered.
         """
         self.lookups = tuple(
             dict.fromkeys(Lookup(each) for each in lookups or ("exact",))
@@ -210,6 +226,7 @@ class Filter:
             )
         self.field = field
         self.max_length = max_length
+        self.referenced = referenced
         self.name = ""
 
     def __set_name__(self, owner: type, name: str) -> None:
@@ -442,7 +459,11 @@ class FilterSet:
             if field.kind is Money and lookup is not Lookup.ISNULL:
                 amounts.setdefault(each, []).append((lookup, argument))
             elif name not in compared:
-                parts.append(F(each.field or name).lookup(lookup, argument))
+                condition: Criteria = F(each.field or name).lookup(lookup, argument)
+                if each.referenced is not None:
+                    reference, model = each.referenced
+                    condition = Referenced(reference, model, condition)
+                parts.append(condition)
         parts.extend(self._money(each, given) for each, given in amounts.items())
         if self.search:
             parts.extend(self._search())
@@ -591,15 +612,40 @@ def _currency_parameters(
 def _checked(model: type, each: Filter, lookup: Lookup) -> FieldInfo:
     """The field ``each`` filters, if ``lookup`` applies to it.
 
+    The field is the referenced aggregate's, given ``referenced``.
+
     Raises:
-        TypeError: It does not.
+        TypeError: It does not, or ``referenced`` names no ``Reference``,
+            or a money field: amounts compare within a currency on the
+            set's own model alone.
     """
+    if each.referenced is not None:
+        model = _referenced(model, each)
     field = resolve(model, each.field or each.name)[-1]
+    if each.referenced is not None and field.kind is Money:
+        raise TypeError(
+            f"{each.name}: a money field is filtered on the set's own model, "
+            "with its currency."
+        )
     if lookup in TEXT_LOOKUPS and not field.text:
         raise TypeError(f"{each.name}: {lookup} needs a text field.")
     if lookup in ORDERING_LOOKUPS and not field.orderable:
         raise TypeError(f"{each.name}: {lookup} needs a field whose values sort.")
     return field
+
+
+def _referenced(model: type, each: Filter) -> type:
+    """The aggregate ``each.referenced`` names, through a ``Reference`` of ``model``.
+
+    Raises:
+        TypeError: It is not one.
+    """
+    reference, target = cast("tuple[str, type]", each.referenced)
+    if not resolve(model, reference)[-1].reference:
+        raise TypeError(
+            f"{each.name}: {reference} is not a Reference to filter through."
+        )
+    return target
 
 
 def _orderable(model: type, name: str) -> None:

@@ -383,7 +383,11 @@ AUTH = {"ADMIN_ACTION": True, "AUTHORIZATIONS": {"TYPED_LINKS": "refused"}}
   *New in 2.11*: `spaced_cut=True` reads the cut with the spaced readings
   too, so that a note cut at `… evil. com…`, which a reader takes for
   `evil.com`, shows one; prose a line cuts so (`Ltd. com…`) shows one as
-  well, and is reworded.
+  well, and is reworded. *New in 2.12*: what a person types is read so
+  too under `AUTH["AUTHORIZATIONS"]["SPACED_CUT"] = True`: `check_typed`,
+  a screen's `Typed` values and the lines that show them, so that what is
+  refused typed and what is hidden stored are one; `check_typed(text,
+  spaced_cut=True)` asks it of one call.
 - **`numbers=False`** (since 2.10), on `holds_link` and `shows_link`, for
   a field whose digits are a licence's or a file's number
   (`No. 123 456 789`, `2026/0045`): seven digits or more are a number to
@@ -1211,6 +1215,7 @@ An app that confirms its own way (the phone of
 | `AUTHORIZATIONS.METHODS` | `["otp"]` | What confirming one proves, unless its action names others: `otp`, `pwd`, `phone`. |
 | `AUTHORIZATIONS.WHOLE` | `False` | The framework's acts show what they do whole, or are refused (`422 too_much_to_show`); off, what does not fit is cut and counted. |
 | `AUTHORIZATIONS.TYPED_LINKS` | `"shown"` | `"refused"`: text a person typed for the act that holds a link, an email address, or a number to call is refused (`422 link_not_shown`). |
+| `AUTHORIZATIONS.SPACED_CUT` | `False` | Under `TYPED_LINKS` refused, a cut of typed text is read with the spaced readings too (`… evil. com…`), as `shows_link(..., spaced_cut=True)` reads stored text (new in 2.12). |
 | `AUTHORIZATIONS.HELD_TTL` | `None` | How long past its expiry an authorization is kept while its act waits for approval; a week at most. |
 | `AUTHORIZATIONS.ACTIONS` | `{}` | Per act, by purpose, its own `TTL` and `METHODS`. |
 | `MFA.RATE` | `"10/hour"` | Wrong codes per user, confirmations included. |

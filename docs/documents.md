@@ -412,9 +412,23 @@ may never show them, though `fill_docx` fills them there as anywhere:
   types name but no relationship of the body does, or a second body;
 - in one branch of an `mc:AlternateContent` and not in each of the
   others: Word writes a text box twice, its own and a fallback for older
-  readers, and each reader shows one of them;
-- in an element of a namespace the part's `mc:Ignorable` names, which a
-  reader that does not know it skips.
+  readers, and each reader shows one of them; *since 2.12*, in any
+  branch of one with no `mc:Fallback`, which a reader that does not know
+  what its choices require shows nothing of;
+- in an element of a namespace an `mc:Ignorable` names, which a reader
+  that does not know it skips: the part's root's, and *since 2.12* one
+  declared on any element, for it and what it holds;
+- *since 2.12*, in text its formatting hides: `w:vanish` (hidden text),
+  `w:specVanish` or `w:webHidden`, set on its run, or through its
+  character style, its paragraph's style (the default paragraph style
+  without one), a style either is based on, or the document's default
+  run properties. A run's own property decides what it sets (`<w:vanish
+  w:val="false"/>` shows it); any style that turns one on hides it,
+  though Word reads a toggle two styles turn on as off. A placeholder
+  split over runs is unseen if any of them is hidden. The styles are the
+  part the body relates as its styles, or `word/styles.xml`, read within
+  `limits` of their own, so that the parts are counted as `fill_docx`
+  counts them.
 
 A value written there reaches whoever gets the file, unseen by whoever
 reviewed it. Refuse a template a user uploaded with `unseen` names, as
@@ -431,6 +445,10 @@ if found.unseen:
 A name shown in one place and hidden in another is in `unseen`. Without
 the package's relationships (`_rels/.rels`), which every Word document
 has, every part is taken as shown.
+
+What `unseen` does not read is the template's own check to make: text
+hidden by a table's style, a field's result (`IF`), a font's colour or
+size, or a drawing laid over it.
 
 ## Laying text over a PDF
 

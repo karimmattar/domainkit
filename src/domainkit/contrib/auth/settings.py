@@ -18,6 +18,7 @@ from pydantic import (
 )
 
 from domainkit.apps import registry
+from domainkit.exceptions import ImproperlyConfigured
 from domainkit.utils.rates import parse_rate
 
 PBKDF2: str = "domainkit.contrib.auth.hashers.PBKDF2PasswordHasher"
@@ -363,6 +364,13 @@ class AuthorizationsSettings(BaseModel):
     that holds a link, an email address, or a number to call: shows it as
     typed, as before 2.8, or refuses the act when it is asked for (``422
     link_not_shown``, ADR 0180)."""
+    SPACED_CUT: bool = False
+    """Read the lines a screen cuts typed text to with the spaced readings
+    too (since 2.12), as ``shows_link(..., spaced_cut=True)`` reads stored
+    text: ``check_typed``, a screen's ``Typed`` values, and its lines of
+    them, under ``TYPED_LINKS`` refused. A note cut to ``… at evil. com…``
+    is refused; so is prose a line cuts so (``Ltd. com…``), reworded. Off:
+    a cut is read without them, as before 2.12 (user report A17)."""
     HELD_TTL: timedelta | None = Field(default=None, gt=timedelta(0), le=MAX_HELD_TTL)
     """How long past its expiry a confirmed authorization is kept while its
     act waits for approval (approvals' ``approval_pending``, a guard
@@ -674,7 +682,25 @@ class AuthSettings(BaseModel):
     IDENTIFIERS: tuple[str, ...] | None = Field(default=None, min_length=1)
     """The user fields that identify a user, in the order a login tries
     them, such as ``("email", "mobile_number")`` (ADR 0126). None: the user
-    model's ``USERNAME_FIELD`` alone, as before 1.8."""
+    model's ``USERNAME_FIELD`` alone, as before 1.8. Where set, since 2.12,
+    ``AbstractUser`` names a user by the first of them it holds
+    (``get_username``), and ``update`` keeps one of them."""
+    STAFF_FIELDS: tuple[Annotated[str, Field(min_length=1)], ...] | None = Field(
+        default=None, min_length=1, max_length=MAX_NAME_FIELDS
+    )
+    """The fields staff find users by on the admin API (``?search=``),
+    besides the username, and that ``GET /users/names`` gives as a user's
+    ``identifiers`` (since 2.12), such as ``("mobile_number", "email")``
+    where people log in by their number alone. Each must hold text that
+    ``GET /users`` shows, and a column of the user table, or ``check``
+    refuses to start (``auth.E013``). None: ``IDENTIFIERS``, as before
+    2.12 (user report A27)."""
+    RESET_BY_ANY_EMAIL: bool = True
+    """A password reset asked by an email address that is no identifier
+    mails the one account that holds it, proved, as 1.x's links did. False
+    (since 2.12): a reset reaches an account by its ``IDENTIFIERS`` alone,
+    so that every code that opens an account goes to what logs in to it
+    (user report A27)."""
     NAME_FIELDS: (
         tuple[
             Annotated[
@@ -807,3 +833,27 @@ def identifier_fields(model: type[Any]) -> tuple[str, ...]:
     """``AUTH.IDENTIFIERS``, or the ``USERNAME_FIELD`` of ``model`` without it."""
     configured = auth_settings().IDENTIFIERS
     return configured if configured is not None else (model.USERNAME_FIELD,)
+
+
+def configured_identifiers() -> tuple[str, ...]:
+    """``AUTH.IDENTIFIERS`` where auth is installed and it is set (since 2.12).
+
+    For the user model, which a project may use without the auth domain
+    installed (a test of its own models): then nothing is configured. It
+    is read on every ``get_username``: one cached lookup.
+
+    Raises:
+        ImproperlyConfigured: ``AUTH`` is installed and invalid.
+    """
+    try:
+        return auth_settings().IDENTIFIERS or ()
+    except ImproperlyConfigured:
+        if registry.is_installed("domainkit.contrib.auth"):
+            raise
+        return ()
+
+
+def staff_fields(model: type[Any]) -> tuple[str, ...]:
+    """``AUTH.STAFF_FIELDS``, or ``identifier_fields(model)`` (since 2.12)."""
+    configured = auth_settings().STAFF_FIELDS
+    return configured if configured is not None else identifier_fields(model)

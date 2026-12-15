@@ -2,7 +2,9 @@
 
 import pytest
 
+from domainkit.apps import registry
 from domainkit.checks import CheckFailed
+from domainkit.conf import override_settings
 from domainkit.contrib.auth import (
     IdentifierRequired,
     InvalidMobileNumber,
@@ -11,8 +13,9 @@ from domainkit.contrib.auth import (
     normalize_mobile_number,
 )
 from domainkit.contrib.auth.events import MobileNumberVerified
-from domainkit.contrib.auth.settings import identifier_fields
+from domainkit.contrib.auth.settings import configured_identifiers, identifier_fields
 from domainkit.contrib.auth.testing import fill_identifier
+from domainkit.exceptions import ImproperlyConfigured
 from domainkit_tests.conftest import UseAuth
 
 HASH = PasswordHash("pbkdf2_sha256$1$salt$hash")
@@ -191,3 +194,111 @@ def test_test_users_get_an_identifier_the_project_names(use_auth: UseAuth) -> No
     by_name: dict[str, object] = {}
     fill_identifier(User, "user-1", by_name)
     assert by_name == {"first_name": "user-1"}
+
+
+def test_staff_fields_name_text_the_admin_api_shows(use_auth: UseAuth) -> None:
+    """``auth.E013``: a field staff cannot search, or one named twice.
+
+    User report A27.
+    """
+    use_auth(STAFF_FIELDS=("mobile_number", "email"))
+    with pytest.raises(CheckFailed) as refused:
+        use_auth(STAFF_FIELDS=("email", "nickname", "password", "is_staff", "groups"))
+    with pytest.raises(CheckFailed) as twice:
+        use_auth(STAFF_FIELDS=("email", "email"))
+
+    [problem] = refused.value.messages
+    assert getattr(problem, "id", None) == "auth.E013"
+    assert str(problem).startswith(
+        "AUTH.STAFF_FIELDS names 'nickname', 'password', 'is_staff', 'groups', "
+        "which staff cannot search"
+    )
+    [problem] = twice.value.messages
+    assert getattr(problem, "id", None) == "auth.E013"
+    assert "names a field twice" in str(problem)
+
+
+def test_a_user_is_named_by_the_identifier_they_log_in_with(
+    use_auth: UseAuth,
+) -> None:
+    """``AUTH.IDENTIFIERS`` after the username, then the others (user report A27).
+
+    A user who logs in by number and has an address was named by the
+    address: the device proof a login hands out was signed for it, and
+    never held for the number the next login typed.
+    """
+    both = User.create(password=HASH, mobile_number="+33612345678", email="a@b.example")
+    named = User.create(
+        password=HASH, username="ann", mobile_number="+33612345679", email="c@d.example"
+    )
+    use_auth()
+    assert both.get_username() == "a@b.example"
+    assert User.named_by() == User.IDENTIFIER_FIELDS
+
+    use_auth(IDENTIFIERS=("mobile_number",))
+    assert both.get_username() == "+33612345678"
+    assert str(both) == "+33612345678"
+    assert named.get_username() == "ann"
+    assert User.named_by() == ("username", "mobile_number", "email")
+
+
+def test_an_update_keeps_an_identifier_a_user_logs_in_with(
+    use_auth: UseAuth,
+) -> None:
+    """Clearing the number of a user who logs in by it is refused (user report A27).
+
+    They kept an address, which logs no one in: the account was neither
+    ended nor refused. Without ``AUTH.IDENTIFIERS``, or for a user who held
+    none of them, any one of the three is kept, as before.
+    """
+    user = User.create(password=HASH, mobile_number="+33612345678", email="a@b.example")
+    legacy = User.create(password=HASH, email="e@f.example")
+    use_auth()
+    user.update(mobile_number=None)
+    assert user.mobile_number is None
+
+    use_auth(IDENTIFIERS=("mobile_number",))
+    user = User.create(password=HASH, mobile_number="+33612345678", email="a@b.example")
+    with pytest.raises(IdentifierRequired, match="Keep one of mobile_number"):
+        user.update(mobile_number=None, email="x@y.example")
+    assert (user.mobile_number, user.email) == ("+33612345678", "a@b.example")
+    user.update(mobile_number="+33612345670", email="")
+    assert user.mobile_number == "+33612345670"
+    legacy.update(email="g@h.example")
+    assert legacy.email == "g@h.example"
+
+
+def test_a_test_user_given_none_for_an_identifier_keeps_none(
+    use_auth: UseAuth,
+) -> None:
+    """``create_user(mobile_number=None)`` makes a user without one.
+
+    User report A27.
+    """
+    use_auth(IDENTIFIERS=("mobile_number",))
+    given: dict[str, object] = {"mobile_number": None}
+    fill_identifier(User, "user-1", given)
+    assert given == {"mobile_number": None}
+
+
+def test_a_user_is_named_without_the_auth_domain_installed(
+    use_auth: UseAuth,
+) -> None:
+    """A model used alone reads no setting; ``AUTH`` invalid is refused.
+
+    User report A27.
+
+    ``get_username`` reads ``AUTH.IDENTIFIERS``, which needs the domain:
+    a project's test of its own models may not install it.
+    """
+    user = User.create(password=HASH, mobile_number="+33612345678", email="a@b.example")
+    registry.clear()
+    assert configured_identifiers() == ()
+    assert user.get_username() == "a@b.example"
+
+    use_auth()
+    with (
+        override_settings(AUTH={"IDENTIFIERS": []}),
+        pytest.raises(ImproperlyConfigured, match="Invalid AUTH settings"),
+    ):
+        user.get_username()

@@ -702,6 +702,28 @@ Other parameters are left alone: `limit`, `cursor`, the route's own, and
 has that field or not. So answers tell clients nothing of the model's
 other fields.
 
+**Filtering through a reference.** *New in 2.12.* A filter may name a
+field of the aggregate a `Reference` names, in the same database:
+`referenced=(reference, model)` makes each value a `Referenced`
+condition ([A condition on a referenced aggregate](#a-condition-on-a-referenced-aggregate)),
+one `EXISTS` in SQL:
+
+```python
+class PartyFilters(FilterSet):
+    model = ContractParty
+    contract_status = Filter(
+        "exact", "in", field="status", referenced=("contract_id", Contract)
+    )
+```
+
+`?contract_status=sent` keeps the parties of contracts still sent, with
+no copy of the contract's status on each party. The parameter is typed
+from the referenced aggregate's field; the reference may be a child
+entity's (`"lines.product_id"`); a row that references none meets no such
+filter. A money field is not filtered so (its currency is the set's own
+model's), and the in-memory repository evaluates `Referenced` only with
+`among=`, so test such a listing against the database.
+
 **Searching through a reference.** An aggregate refers to another by id,
 often in another domain or database: a membership's `user_id`, a
 document's `company_id`. No join reaches what that id names.

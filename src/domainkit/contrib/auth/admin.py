@@ -116,7 +116,7 @@ from .models import (
     same_email,
 )
 from .repositories import GroupRepository, user_search
-from .settings import auth_settings, identifier_fields
+from .settings import auth_settings, identifier_fields, staff_fields
 from .tables import listing_field
 from .throttling import Attempt, Limit, attempt
 from .tokens import LoginMethod, LoginOrigin, logging_in
@@ -374,7 +374,8 @@ class UserNameOut(BaseModel):
     default), of the text ``/users`` shows (``admin_fields``, the username);
     else null."""
     identifiers: dict[str, JsonValue]
-    """The fields of ``AUTH.IDENTIFIERS`` among those ``/users`` shows, by name."""
+    """The fields of ``AUTH.STAFF_FIELDS`` (``AUTH.IDENTIFIERS`` without it)
+    among those ``/users`` shows, by name."""
 
     @classmethod
     def of(cls, user: AbstractBaseUser) -> Self:
@@ -395,7 +396,7 @@ class UserNameOut(BaseModel):
             name=_name(user, shown | ({model.USERNAME_FIELD} - HIDDEN_FIELDS)),
             identifiers={
                 name: jsonable(getattr(user, name))
-                for name in identifier_fields(model)
+                for name in staff_fields(model)
                 if name in shown
             },
         )

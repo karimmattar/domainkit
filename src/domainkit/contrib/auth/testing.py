@@ -70,12 +70,13 @@ def fill_identifier(
 ) -> None:
     """Give a test user one of ``AUTH.IDENTIFIERS``, if its username is not one.
 
-    Nothing changes when ``fields`` gives one already. The first identifier
+    Nothing changes when ``fields`` gives one already, or names one, ``None``
+    included (since 2.12): a test makes a user without it so. The first identifier
     gets ``<username>@example.com`` for an email field, a number for
     ``mobile_number``, or the username for any other field.
     """
     identifiers = identifier_fields(model)
-    if model.USERNAME_FIELD in identifiers or any(fields.get(n) for n in identifiers):
+    if model.USERNAME_FIELD in identifiers or any(n in fields for n in identifiers):
         return
     first = identifiers[0]
     if first == "mobile_number":
