@@ -379,7 +379,7 @@ async def test_cluster_stores_never_cross_slots_in_one_command() -> None:
     client.split_reads = []
     store = ClusterStore(client)
     try:
-        await store.set_many({"a": b"1", "b": b"2"}, 1000)
+        await store.set_many({"a": b"1", "b": b"2"}, 3_600_000)
         assert await store.get_many(["a", "b", "missing"]) == [b"1", b"2", None]
         assert await store.incr("n", 2, None) == 2
         assert await store.clear("") == 3
