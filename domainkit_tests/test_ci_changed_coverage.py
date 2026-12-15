@@ -249,7 +249,7 @@ def test_a_change_passes_once_its_lines_and_branches_have_run(
 
 
 def test_ci_and_make_cov_hold_a_change_to_every_line_it_adds() -> None:
-    """On pull requests, against the base branch; ``make cov`` against ``stg``."""
+    """On pull requests, against the base branch; ``make cov`` against ``main``."""
     coverage = jobs()["coverage"]
     [checkout] = [
         step
@@ -264,10 +264,9 @@ def test_ci_and_make_cov_hold_a_change_to_every_line_it_adds() -> None:
     makefile = (ROOT / "Makefile").read_text()
 
     assert checkout["with"]["fetch-depth"] == 2  # The merge commit and its base.
-    # Pull requests to stg: the release's, from stg to main, holds the
-    # whole release in its diff.
+    # Pull requests to main, where every change goes.
     assert gate["if"] == (
-        "github.event_name == 'pull_request' && github.base_ref == 'stg'"
+        "github.event_name == 'pull_request' && github.base_ref == 'main'"
     )
     assert "changed_coverage.py HEAD^1 coverage.json" in gate["run"]
     assert "coverage json -q -o coverage.json --fail-under=0" in gate["run"]
@@ -277,4 +276,4 @@ def test_ci_and_make_cov_hold_a_change_to_every_line_it_adds() -> None:
         recipe[-1]
         == "$(RUN) python .github/scripts/changed_coverage.py $(BASE) coverage.json"
     )
-    assert "BASE ?= origin/stg" in makefile
+    assert "BASE ?= origin/main" in makefile

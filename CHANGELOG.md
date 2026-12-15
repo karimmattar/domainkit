@@ -44,6 +44,15 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   as before ([Password reset](docs/auth/logging-in.md#password-reset))
   (user report A27).
 
+### Changed
+
+- Pull requests go to `main`, and a release is a tag on its release
+  commit: the `stg` branch is gone. CI runs on pushes to `main` only, the
+  `coverage` job holds every pull request to `main` to the lines it adds
+  (ADR 0191's amendment), `make cov` reads against `origin/main`, and
+  Renovate opens its pull requests against the default branch
+  ([Making a release](docs/versioning.md#making-a-release)).
+
 ### Fixed
 
 - `Placeholders.unseen` names three more places a reader may never show:
