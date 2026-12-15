@@ -1749,7 +1749,7 @@ clients read it:
 | `unit_of_work` | (required) | A FastAPI dependency that returns a unit of work. A class is called without arguments. |
 | `repository` | (required) | Picks the repository from a unit of work: `lambda uow: uow.products`. |
 | `schema` | `schema_for(model)` | The read schema. |
-| `present` | `schema.from_domain` | Turns an aggregate into the schema. |
+| `present` | `schema.from_domain` | Turns an aggregate into the schema. One that returns a coroutine is awaited (*new in 2.11*). |
 | `present_many` | `None` | Async, in `present`'s place: turns the aggregates of one answer into their schemas, in one call ([a page at once](#a-page-at-once)). |
 | `rule` | `None` | A rule for every route, `ModelActions`, or `MemberActions`. |
 | `filters` | `None` | A `FilterSet`, or a dependency that returns a `Selection` or criteria. |

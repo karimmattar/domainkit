@@ -1121,6 +1121,7 @@ return await serve(
   an encrypted field's: a key made there goes if the transaction rolls
   back. In a [tenant](tenancy.md)'s schema, pass the tenant's connection.
 - `url(name)` is `None`: a file a client would fetch itself is sealed.
+- The format, and why, is [ADR 0202](adr/0202-seal-a-persons-files-in-authenticated-segments-under-a-key-made-from-theirs.md).
 
 An upload is sealed as it is received, through the virus scan, when the
 route decides its storage per request from the aggregate it reached:

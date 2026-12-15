@@ -10,8 +10,11 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any, Final
 
-type PurgeRow = Callable[[Any], Awaitable[object]]
-"""A domain's own purge of one row, given its primary key (a tuple if composite)."""
+type PurgeRow = Callable[[Any], Awaitable[bool | None]]
+"""A domain's own purge of one row, given its primary key (a tuple if composite).
+
+It answers False for a row it leaves, which is then not counted purged.
+"""
 
 _TEXT: Final = re.compile(r"[^\x00-\x1f\x7f]{1,255}")
 
@@ -50,7 +53,8 @@ class Retention:
     domain's own purge of one row, in place of deleting it: it is given
     the row's primary key, and does what purging it takes (destroys its
     key, appends to a register, lets its files go), in its own
-    transactions. A row it leaves is asked again on the next purge::
+    transactions. A row it leaves, answering False, is not counted purged
+    and is asked again on the next purge::
 
         Retention(aggregate=Contract, field="purge_after", purge=purge_contract)
     """

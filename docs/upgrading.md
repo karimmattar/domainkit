@@ -36,6 +36,57 @@ never published), with each section below.
    for the deployment checks this version adds.
 7. Deploy as usual: [operations.md](operations.md#migrations-in-a-rollout).
 
+## 2.10 to 2.11
+
+2.11 follows up a project's notes on 2.10 (A17, D2, M1, N3, R1, R2, U7,
+U10), with nothing that breaks a 2.10 project's code. There is no
+migration to make, no setting to add, and no dependency's bound moves.
+Each item of this list says what a project that relied on 2.10's
+behaviour sees change, and what to do.
+
+- **`erase_subject` runs every domain's hooks before it erases the
+  fields.** The `on_erase_subject` hooks of the domains that hold no
+  erasure ran after the aggregates' `Personal` fields were blank in
+  2.10; they now run before, after those of the domains that hold
+  erasures, as before. A hook can read the person's address or number,
+  to find the copies it keeps under them
+  ([Erasure](privacy.md#erasure-privacy-erase)).
+- **A bracket marks a number to call only after a plus**, with
+  `holds_link(text, numbers=False)` and `shows_link`'s: `(02) 2345 6789`,
+  `No. (2026) 0045678` and `Amount (1234567)` hold no link there, as a
+  bare local number did not. A field read so that refused them takes
+  them from 2.11. With `numbers` (the default), brackets mark a call as
+  before.
+- **More text holds a link** (security), with `TYPED_LINKS` refused
+  where it is typed: a heavy plus (`➕`, U+2795) and the other signs that
+  look like a plus (`PLUSES`) start a number to call as `+` does, and an
+  address ends at a middle dot, a bullet, or a dot that looks like one
+  (`ENDS`), so `Renew at 1.2.3.4·5` holds `1.2.3.4`. Text that 2.10 took
+  is refused (`422 link_not_shown`): write it otherwise. A name a spaced
+  dot joins ends at its top-level domain only whole once more: `Missing
+  page 2 . co-signer` holds no link, as in 2.9.
+- **A backend's options refused at startup name no value.** A backend
+  whose options pydantic refuses (`NOTIFICATIONS.SMS_BACKEND`,
+  `PUSH_BACKEND`, `MAIL.BACKEND`) raises `ImproperlyConfigured` naming
+  each option and what is wrong with it, from nothing: 2.10 printed
+  pydantic's own message, with every option given, a token included. A
+  test that matched pydantic's text matches the option's name.
+- **A keyed upload is held to the limit its route decides.** Where an
+  upload route decides its body limit before its rules (`BeforeRules`),
+  `IdempotencyMiddleware` holds a keyed request's body to that limit,
+  not to the command limit: a command limit raised to let keyed uploads
+  through ([2.9 to 2.10](#29-to-210)) can come down again
+  ([A body limit decided before the rules](resources.md#a-body-limit-decided-before-the-rules)).
+- **`drain(delayed=True)` leaves waiting what cannot run yet.** A round
+  whose every run asked to run later (`RunLater`) or was held back by its
+  rate ends the drain, and `Drained.waiting` holds those messages: 2.10
+  raised `QueuedWorkFailed` under a frozen clock. A test that expected
+  that error reads `waiting` instead
+  ([Testing](contrib/messaging.md#testing)).
+
+The rest is new, and asks nothing of a project that does not use it:
+see the [changelog](../CHANGELOG.md).
+
 ## 2.9 to 2.10
 
 2.10 follows up a project's notes on 2.9. Each item of this list says

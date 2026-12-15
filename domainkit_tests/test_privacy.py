@@ -1123,19 +1123,21 @@ def test_a_row_kept_until_its_own_date_is_purged_by_its_domain(
 
     A contract's span hangs on how it ended, and purging one is more than
     deleting its row (user report R1). The keys are read a batch at a time,
-    each after the last: a row the purge leaves is not asked again.
+    each after the last: a row the purge leaves is not asked again, and
+    not counted purged.
     """
     monkeypatch.setattr(operations, "BATCH_SIZE", 2)
     purged: list[uuid.UUID] = []
 
-    async def purge_visit(visit_id: uuid.UUID) -> None:
+    async def purge_visit(visit_id: uuid.UUID) -> bool | None:
         purged.append(visit_id)
         if visit_id.int == 3:
-            return  # Left, as a purge that cannot yet go on leaves it.
+            return False  # Left, as a purge that cannot yet go on leaves it.
         async with connections.engine().begin() as connection:
             await connection.execute(
                 sa_delete(tables.visits).where(tables.visits.c.id == visit_id)
             )
+        return None
 
     from domainkit_tests.sample_domains.patients.models import Visit
 
@@ -1164,7 +1166,7 @@ def test_a_row_kept_until_its_own_date_is_purged_by_its_domain(
         ("patients.patients_daily_counts", "would delete", 8),
     ]
     assert [(r.policy, r.action, r.count, r.before) for r in done] == [
-        ("patients.patients_visits", "purged", 5, NOW),
+        ("patients.patients_visits", "purged", 4, NOW),
         ("patients.patients_daily_counts", "deleted", 8, NOW.date()),
     ]
     assert [each.int for each in purged] == [1, 2, 3, 4, 5]

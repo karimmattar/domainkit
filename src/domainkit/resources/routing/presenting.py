@@ -14,7 +14,7 @@ import inspect
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from email.utils import format_datetime, parsedate_to_datetime
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, cast
 from urllib.parse import quote
 from weakref import WeakKeyDictionary
 
@@ -233,7 +233,11 @@ async def documents(
     """
     many = router.present_many
     if many is None:
-        shown = [router.present(each) for each in aggregates]
+        made = [router.present(each) for each in aggregates]
+        if made and inspect.isawaitable(made[0]):
+            shown = await awaited(made)
+        else:
+            shown = cast("list[BaseModel]", made)
     elif not aggregates:
         shown = []
     else:
@@ -251,6 +255,21 @@ async def documents(
         dump(router, context, aggregate, each, hidden, include)
         for aggregate, each in zip(aggregates, shown, strict=True)
     ]
+
+
+async def awaited(made: list[Any]) -> list[BaseModel]:
+    """Each schema a coroutine ``from_domain`` makes, awaited in order.
+
+    Asked only where the first is awaitable, so a page that a synchronous
+    ``present`` shows costs one check, not one an aggregate. Those not
+    started when one raises are closed, so none is left never awaited.
+    """
+    try:
+        return [await each if inspect.isawaitable(each) else each for each in made]
+    finally:
+        for each in made:
+            if inspect.iscoroutine(each):
+                each.close()  # Nothing, for one that ran.
 
 
 def dump(

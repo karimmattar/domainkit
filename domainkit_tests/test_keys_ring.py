@@ -263,6 +263,10 @@ def test_a_keyed_digest_is_one_no_candidate_can_be_tried_against() -> None:
     assert digest_matches("2026-12-14", "variables.value", old)
     with pytest.raises(ValueError, match="names its purpose"):
         keyed_digest("2026-12-14", "")
+    with pytest.raises(ValueError, match="holds no NUL"):
+        keyed_digest("c", "a\x00b")  # Else it is keyed_digest("b\x00c", "a").
+    with pytest.raises(ValueError, match="holds no NUL"):
+        digest_matches("c", "a\x00b", digest)
 
 
 def test_a_subjects_key_is_made_once_and_seals_their_values() -> None:

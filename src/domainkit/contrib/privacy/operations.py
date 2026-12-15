@@ -685,8 +685,8 @@ async def _purge_old(
         async with connections.engine(alias).connect() as connection:
             found = [tuple(row) for row in await connection.execute(query)]
         for row in found:
-            await purge_row(row[0] if len(keys) == 1 else row)
-            progress.count += 1
+            if await purge_row(row[0] if len(keys) == 1 else row) is not False:
+                progress.count += 1
         if len(found) < BATCH_SIZE:
             return
         after = found[-1]
