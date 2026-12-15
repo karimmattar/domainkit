@@ -195,6 +195,10 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   `money-write` rungs, 1,988, 2,590 and 2,113), and their budgets are
   lowered to hold it
   ([What a request costs](docs/performance.md#what-a-request-costs)).
+- The top-level domains `holds_link` reads are IANA's list of
+  2026-12-14: `xihuan`, withdrawn, is no longer one, so `evil.xihuan`
+  holds no link. Unicode's confusable letters are unchanged
+  ([Making a release](docs/versioning.md#making-a-release)).
 
 ### Fixed
 
