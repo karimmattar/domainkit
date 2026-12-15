@@ -1,6 +1,6 @@
 # 0180. Refuse links a person typed for a screen, and a reason past a line
 
-- Status: Accepted; amended 2026-11-18, 2026-11-23 and 2026-12-14 (at the end)
+- Status: Accepted; amended 2026-11-18, 2026-11-23, 2026-12-14 and 2026-12-15 (at the end)
 - Date: 2026-11-17
 - Amends: [0173](0173-show-an-act-whole-or-refuse-it.md)
 
@@ -454,3 +454,25 @@ reader sees:
   length, under `READ_AT_MOST`.
 - **New names**: `spaced_cut` on `shows_link`; `ENDS` and `PLUSES`.
 
+
+## Amendment (2026-12-15): typed text's cut read spaced
+
+2.11's `spaced_cut` read a stored text's cut with the spaced readings,
+but `check_typed` and a screen's `Typed` values still read their cuts
+without them: a project that hid `… evil. com…` stored had to refuse it
+typed by a check of its own (user report A17).
+
+### Decision
+
+- **`AUTH.AUTHORIZATIONS.SPACED_CUT`** (off by default): under
+  `TYPED_LINKS` refused, `check_typed`, a screen's `Typed` values and the
+  lines that show them read their cuts with the spaced readings too.
+- **`check_typed(text, *, spaced_cut=None)`** decides for one call; None
+  reads the setting.
+
+### Consequences
+
+- **No behaviour change** by default. With the setting on, prose a line
+  cuts so (`Ltd. com…`) is refused where it is typed, as `shows_link`
+  hides it stored, and is reworded.
+- **New names**: `SPACED_CUT`, and `spaced_cut` on `check_typed`.

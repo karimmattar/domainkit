@@ -448,7 +448,7 @@ def _plain(seen: str, *, spaced: bool = False) -> str:
     return plain
 
 
-def check_typed(text: str) -> None:
+def check_typed(text: str, *, spaced_cut: bool | None = None) -> None:
     """Run the checks a screen runs on ``text``, which a person typed (since 2.8).
 
     For text typed where no screen shows it yet, which one will (a
@@ -461,33 +461,47 @@ def check_typed(text: str) -> None:
     character it does not print shows as a backslash and its code, which
     ends a name (a word joiner after ``evil.com``).
 
+    ``spaced_cut=True`` (since 2.12) reads each cut with the spaced
+    readings too, as ``shows_link(..., spaced_cut=True)`` reads stored
+    text: ``… renew it online at evil. commercial-registry`` cut to ``…
+    at evil. com…`` holds one. None: ``AUTH.AUTHORIZATIONS.SPACED_CUT``,
+    which a screen's ``Typed`` values read too.
+
     Raises:
         LinkNotShown: ``TYPED_LINKS`` is ``"refused"``, and it or a cut of
             it holds a link.
         Exception: What an ``on_typed_text`` check raises.
     """
-    if _links_refused() and (holds_link(text) or _cut_holds_link(_printable(text))):
-        raise LinkNotShown
+    if _links_refused():
+        spaced = _spaced_cut() if spaced_cut is None else spaced_cut
+        if holds_link(text) or _cut_holds_link(_printable(text), spaced=spaced):
+            raise LinkNotShown
     _check_by_hooks(text)
 
 
-def _cut_holds_link(shown: str) -> bool:
+def _cut_holds_link(shown: str, *, spaced: bool = False) -> bool:
     """Whether ``shown``, a text as a screen prints it, holds a link as shown.
 
     Whole, or cut and ended with ``…`` past its ``SHORTEST_CUT``-th
     character, as a line may cut it, no longer than it shows
-    (``LINE_LENGTH``); without the spaced readings.
+    (``LINE_LENGTH``); with the spaced readings only if ``spaced``.
     """
     ends = range(SHORTEST_CUT, min(len(shown), LINE_LENGTH))
     cuts = (shown[:end] + CUT for end in ends)
-    return any(_holds_link(each, spaced=False) for each in (shown, *cuts))
+    return any(_holds_link(each, spaced=spaced) for each in (shown, *cuts))
+
+
+def _spaced_cut() -> bool:
+    """Whether a cut of typed text is read spaced too (``SPACED_CUT``, since 2.12)."""
+    return auth_settings().AUTHORIZATIONS.SPACED_CUT
 
 
 def _check_typed(values: Iterable[object]) -> None:
     """Each ``Typed`` value of ``values``, or item of one, checked as typed.
 
     A ``TypedName``'s name alone: whole, as stored, and as its text shows
-    it, whole or as a line may cut it (``_cut_holds_link``).
+    it, whole or as a line may cut it (``_cut_holds_link``), spaced as
+    ``SPACED_CUT`` says.
 
     Raises:
         LinkNotShown: ``TYPED_LINKS`` is ``"refused"`` and one holds a link.
@@ -499,7 +513,10 @@ def _check_typed(values: Iterable[object]) -> None:
             refused = _links_refused() if refused is None else refused
             if isinstance(text, TypedName):
                 shown = _printable(text.shown)
-                if refused and (holds_link(text.name) or _cut_holds_link(shown)):
+                if refused and (
+                    holds_link(text.name)
+                    or _cut_holds_link(shown, spaced=_spaced_cut())
+                ):
                     raise LinkNotShown
                 _check_by_hooks(text.name)
                 continue
@@ -517,7 +534,8 @@ def _check_shown(values: list[object], lines: list[tuple[str, str, int]]) -> Non
     is not read again, with the ids and counts beside them. A
     ``TypedName`` that is its name alone (``list_item(name, typed=True)``)
     has no id or count beside it, and its line is read as any typed
-    text's: two names joined may hold what neither does.
+    text's: two names joined may hold what neither does. A line is read
+    with the spaced readings only under ``SPACED_CUT`` (since 2.12).
 
     Raises:
         LinkNotShown: ``TYPED_LINKS`` is ``"refused"`` and such a line
@@ -535,7 +553,7 @@ def _check_shown(values: list[object], lines: list[tuple[str, str, int]]) -> Non
     if (
         typed
         and _links_refused()
-        and any(_holds_link(line, spaced=False) for line in shown)
+        and any(_holds_link(line, spaced=_spaced_cut()) for line in shown)
     ):
         raise LinkNotShown
 

@@ -363,6 +363,13 @@ class AuthorizationsSettings(BaseModel):
     that holds a link, an email address, or a number to call: shows it as
     typed, as before 2.8, or refuses the act when it is asked for (``422
     link_not_shown``, ADR 0180)."""
+    SPACED_CUT: bool = False
+    """Read the lines a screen cuts typed text to with the spaced readings
+    too (since 2.12), as ``shows_link(..., spaced_cut=True)`` reads stored
+    text: ``check_typed``, a screen's ``Typed`` values, and its lines of
+    them, under ``TYPED_LINKS`` refused. A note cut to ``… at evil. com…``
+    is refused; so is prose a line cuts so (``Ltd. com…``), reworded. Off:
+    a cut is read without them, as before 2.12 (user report A17)."""
     HELD_TTL: timedelta | None = Field(default=None, gt=timedelta(0), le=MAX_HELD_TTL)
     """How long past its expiry a confirmed authorization is kept while its
     act waits for approval (approvals' ``approval_pending``, a guard

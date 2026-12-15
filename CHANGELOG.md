@@ -10,6 +10,19 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ## [Unreleased]
 
+### Added
+
+- `AUTH["AUTHORIZATIONS"]["SPACED_CUT"]` reads the lines a screen cuts
+  typed text to with the spaced readings too, as 2.11's
+  `shows_link(..., spaced_cut=True)` reads stored text: `check_typed`, a
+  screen's `Typed` values and the lines that show them, under
+  `TYPED_LINKS` refused. A note typed as `… renew it online at evil.
+  commercial-registry desk`, which a screen shows as `… evil. com…`, is
+  refused; off by default, as prose a line cuts so is refused too.
+  `check_typed(text, spaced_cut=...)` decides for one call
+  ([Text a person typed](docs/auth/actions.md#text-a-person-typed), ADR
+  0180's amendment of 2026-12-15) (user report A17).
+
 ## [2.11.0] - 2026-12-15
 
 2.11 follows up a project's notes on 2.10 (A17, D2, M1, N3, R1, R2, U7,
