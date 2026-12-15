@@ -10,6 +10,22 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ## [Unreleased]
 
+## [2.12.0] - 2026-12-15
+
+2.12 answers a project's notes on 2.11 (A17, A27, D2, U10), with nothing
+that breaks a 2.11 project's code. Where `AUTH.IDENTIFIERS` is set, a
+user is named by the first of them they hold, and an update that leaves
+them none is refused and changes nothing; staff find users by
+`AUTH.STAFF_FIELDS`, a password reset may reach an account by its
+identifiers alone (`AUTH.RESET_BY_ANY_EMAIL`), and typed text can be read
+as a screen cuts it (`SPACED_CUT`). A `Filter` filters a field of the
+aggregate a `Reference` names, and `Placeholders.unseen` names three more
+places a reader never shows. Pull requests and releases go to `main`:
+the `stg` branch is gone. The top-level domains are IANA's list of
+2026-12-15, unchanged. No migration: read
+[upgrading.md](docs/upgrading.md#211-to-212) before you deploy, above
+all a project whose `AUTH.IDENTIFIERS` lists `mobile_number` first.
+
 ### Added
 
 - `AUTH["AUTHORIZATIONS"]["SPACED_CUT"]` reads the lines a screen cuts
@@ -10284,7 +10300,8 @@ First version, extracted from a production service template.
 - `domainkit.testing`: a pytest plugin with migrated `database` and `client`
   fixtures, used by the tests `startdomain` generates.
 
-[Unreleased]: https://github.com/karimmattar/domainkit/compare/v2.11.0...HEAD
+[Unreleased]: https://github.com/karimmattar/domainkit/compare/v2.12.0...HEAD
+[2.12.0]: https://github.com/karimmattar/domainkit/compare/v2.11.0...v2.12.0
 [2.11.0]: https://github.com/karimmattar/domainkit/compare/v2.10.0...v2.11.0
 [2.10.0]: https://github.com/karimmattar/domainkit/compare/v2.9.0...v2.10.0
 [2.9.0]: https://github.com/karimmattar/domainkit/compare/v2.8.2...v2.9.0
