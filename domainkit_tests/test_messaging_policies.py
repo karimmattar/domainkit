@@ -574,8 +574,24 @@ async def test_enqueue_cut_off_as_it_commits_is_in_doubt(
     the work: a request is not told to retry. A ``COMMIT`` the database
     refused, and a failure before it, are not in doubt.
     """
-    monkeypatch.setattr(AsyncTransaction, "__aexit__", never_answers)
-    bound = deadlines.timeout(0.1, until_commit=True)
+    bound = deadlines.timeout(60, until_commit=True)
+
+    async def cut_at_commit(
+        transaction: AsyncTransaction,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        """Run the deadline out as ``COMMIT`` is sent, however long it took to get here.
+
+        A wall-clock budget could run out before ``enqueue`` reached its
+        ``COMMIT`` on a slow runner, and then nothing was in doubt.
+        """
+        if kind is None and bound._timer is not None:
+            bound._timer.reschedule(asyncio.get_running_loop().time())
+        await never_answers(transaction, kind, error, traceback)
+
+    monkeypatch.setattr(AsyncTransaction, "__aexit__", cut_at_commit)
     with pytest.raises(TimeoutError) as cut:
         async with bound:
             await enqueue(low, label="queued")

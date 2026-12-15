@@ -23,6 +23,7 @@ from domainkit.conf import DEPLOYED_ENVIRONMENTS, settings
 from domainkit.conf.global_settings import REDIS_SCHEMES
 from domainkit.contrib.contenttypes.sync import has_tables
 from domainkit.db import SqlAlchemyUnitOfWork, metadata
+from domainkit.db.encrypted import EncryptedType
 from domainkit.db.hooks import (
     on_committed,
     on_migrated,
@@ -460,6 +461,7 @@ class AuthConfig(DomainConfig):
         (``auth.W009``). Anywhere, a backend that does not list its grants
         on objects (``auth.W007``), and members' keys without the list of a
         user's tenants (``auth.W010``): only superusers then change users;
+        a staff field search skips (``auth.W011``, since 2.12);
         and ``AUTHENTICATION_EXEMPT_PATHS`` naming some of ``PROBE_PATHS``,
         not all (``probes.W001``, as ``check`` says of the framework's lists).
         """
@@ -487,6 +489,7 @@ class AuthConfig(DomainConfig):
                     "the function that lists the tenants a user belongs to.",
                 )
             )
+        unlisted.extend(self._unsearched_staff_fields())
         probes = probes_left_out(
             "AUTH.AUTHENTICATION_EXEMPT_PATHS",
             auth_settings().AUTHENTICATION_EXEMPT_PATHS,
@@ -840,6 +843,35 @@ class AuthConfig(DomainConfig):
                 )
             )
         return errors
+
+    def _unsearched_staff_fields(self) -> list[CheckMessage]:
+        """``auth.W011``: ``AUTH.STAFF_FIELDS`` stored where search never looks.
+
+        A field stored encrypted without a blind index is skipped by staff
+        search (``user_search``): its ciphertext holds no part of the value.
+        """
+        names = auth_settings().STAFF_FIELDS
+        if names is None:
+            return []
+        columns = self.user_table.c
+        unsearched = [
+            name
+            for name in dict.fromkeys(names)
+            if name in columns
+            and isinstance(kind := columns[name].type, EncryptedType)
+            and kind.blind_index is None
+        ]
+        if not unsearched:
+            return []
+        return [
+            CheckMessage(
+                "auth.W011",
+                f"AUTH.STAFF_FIELDS names {', '.join(map(repr, unsearched))}, "
+                "stored encrypted without a blind index: staff search never "
+                "finds a user by it. Give the column a blind index, or leave it "
+                "out.",
+            )
+        ]
 
     def _deployed_errors(self, config: AuthSettings) -> list[CheckMessage]:
         """What staging and production refuse besides."""

@@ -1,5 +1,7 @@
 """Users identified by the fields a project chooses (ADR 0126)."""
 
+from typing import Any
+
 import pytest
 
 from domainkit.apps import registry
@@ -218,6 +220,40 @@ def test_staff_fields_name_text_the_admin_api_shows(use_auth: UseAuth) -> None:
     assert "names a field twice" in str(problem)
 
 
+def test_a_staff_field_search_skips_is_warned_of(
+    use_auth: UseAuth, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``auth.W011``: a staff field stored encrypted without a blind index.
+
+    Staff search skips it, so no one is ever found by it (2.12 review, L2).
+    """
+    from sqlalchemy import Column, MetaData, String, Table
+
+    from domainkit.contrib.auth.apps import AuthConfig
+    from domainkit.db.encrypted import EncryptedType
+
+    use_auth(STAFF_FIELDS=("mobile_number", "email"))
+    config = registry.get_domain_config("auth")
+    assert isinstance(config, AuthConfig)
+
+    def stored(**kinds: Any) -> Table:  # noqa: ANN401 - column types.
+        names = ("username", "email", "mobile_number")
+        return Table(
+            "users",
+            MetaData(),
+            *(Column(name, kinds.get(name, String())) for name in names),
+        )
+
+    assert not [w for w in config.weak_settings() if "STAFF_FIELDS" in w]
+    indexed = EncryptedType(subject="id", blind_index="email_index")
+    monkeypatch.setattr(config, "user_table", stored(email=indexed))
+    assert not [w for w in config.weak_settings() if "STAFF_FIELDS" in w]
+    monkeypatch.setattr(config, "user_table", stored(email=EncryptedType(subject="id")))
+    [warning] = [w for w in config.weak_settings() if "STAFF_FIELDS" in w]
+    assert getattr(warning, "id", None) == "auth.W011"
+    assert str(warning).startswith("AUTH.STAFF_FIELDS names 'email', stored encrypted")
+
+
 def test_a_user_is_named_by_the_identifier_they_log_in_with(
     use_auth: UseAuth,
 ) -> None:
@@ -266,6 +302,32 @@ def test_an_update_keeps_an_identifier_a_user_logs_in_with(
     assert user.mobile_number == "+33612345670"
     legacy.update(email="g@h.example")
     assert legacy.email == "g@h.example"
+
+
+def test_a_refused_update_changes_nothing(use_auth: UseAuth) -> None:
+    """An update ``IdentifierRequired`` refuses sets no field and records nothing.
+
+    It kept the other fields it changed, and its ``UserUpdated``: a caller
+    that went on after the error saved them (2.12 review, M1).
+    """
+    use_auth(IDENTIFIERS=("mobile_number",))
+    user = User.create(
+        password=HASH,
+        mobile_number="+33612345678",
+        email="a@b.example",
+        first_name="Ann",
+    )
+    user.pull_events()
+    with pytest.raises(IdentifierRequired, match="Keep one of mobile_number"):
+        user.update(mobile_number=None, first_name="Bob")
+    with pytest.raises(IdentifierRequired, match="Keep a username"):
+        user.update(mobile_number=None, email="", first_name="Bob")
+    assert (user.mobile_number, user.email, user.first_name) == (
+        "+33612345678",
+        "a@b.example",
+        "Ann",
+    )
+    assert user.pull_events() == []
 
 
 def test_a_test_user_given_none_for_an_identifier_keeps_none(
