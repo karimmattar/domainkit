@@ -19,7 +19,7 @@ never with a pass.
 
 Usage: ``python .github/scripts/changed_coverage.py BASE [REPORT]``, from
 the repository's root: ``BASE`` is the commit to compare with
-(``HEAD^1`` on a pull request's merge commit, ``origin/stg`` for
+(``HEAD^1`` on a pull request's merge commit, ``origin/main`` for
 ``make cov``), ``REPORT`` the JSON report (``coverage.json``).
 """
 

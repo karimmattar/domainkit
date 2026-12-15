@@ -1,6 +1,6 @@
 # 0191. Gate the lines a change adds
 
-- Status: Accepted
+- Status: Accepted; amended 2026-12-15 (at the end)
 - Date: 2026-11-18
 - Amends: [0106](0106-mutate-what-a-pull-request-changes.md)
 
@@ -103,3 +103,12 @@ ESEC/FSE 2019: <https://research.google/pubs/code-coverage-at-google/>.
 [3] coverage.py, "Measuring subprocesses" and `[run] patch`:
 <https://coverage.readthedocs.io/en/latest/subprocess.html>,
 <https://coverage.readthedocs.io/en/latest/config.html#config-run-patch>.
+
+## Amendment (2026-12-15, 2.11)
+
+- `stg` is gone: every pull request goes to `main`, and a release is the
+  tag on its release commit
+  ([Making a release](../versioning.md#making-a-release)). The
+  `coverage` job holds a pull request to `main` to every line it adds or
+  changes, the release's included, and `make cov` reads against
+  `origin/main`.
