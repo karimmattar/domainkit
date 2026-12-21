@@ -36,6 +36,20 @@ never published), with each section below.
    for the deployment checks this version adds.
 7. Deploy as usual: [operations.md](operations.md#migrations-in-a-rollout).
 
+## 2.12 to 2.13
+
+2.13 lets a signup give optional fields a user model names
+(`SIGNUP_OPTIONAL_FIELDS`, ADR 0203). There is no migration to make and no
+dependency's bound moves, and a model that lists none behaves as in 2.12.
+
+- **`first_name` and `last_name` hold at most 150 characters.** That is
+  their columns' length on `AbstractUser`: on PostgreSQL a longer one
+  already failed to store. Now it is `422 invalid_field`, at signup and in
+  the admin API. On SQLite, which does not hold text to its length, a
+  user who has a longer one keeps it, but a change that sets one again is
+  refused: look for them with
+  `SELECT id FROM <user table> WHERE length(first_name) > 150 OR length(last_name) > 150`.
+
 ## 2.11 to 2.12
 
 2.12 answers a project's notes on 2.11 (A17, A27, D2, U10). There is no
