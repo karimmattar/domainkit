@@ -10,6 +10,12 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ## [Unreleased]
 
+### Changed
+
+- The Dockerfiles `domainkit init` writes pin `python:3.13-slim` at its
+  digest Docker Hub serves today (`sha256:608ead8…`, 2026-12-19). A
+  project made earlier keeps its pin until it moves it.
+
 ## [2.13.0] - 2026-12-21
 
 2.13 lets a signup give optional fields: a user model names them in

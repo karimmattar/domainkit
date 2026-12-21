@@ -277,7 +277,7 @@ jobs:
     timeout-minutes: 45
     services:
       postgres:
-        image: postgres:18.6-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873
+        image: postgres:18.6-alpine@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
         env:
           POSTGRES_PASSWORD: postgres
         ports:
@@ -324,7 +324,7 @@ jobs:
           openssl ec -in signing.key -pubout -out signing.pub 2>/dev/null
           chmod 644 server.key signing.key
           docker run -d --name immudb -p 3322:3322 -v "$PWD:/certs:ro" \
-            codenotary/immudb:1.11.2@sha256:f2efcf6a3de73b31691e0afb8dfec972642aaf0699b93387d1ec6074aedb2953 \
+            codenotary/immudb:1.12.1@sha256:fadc7ceaf65bbc2eb9455a369f33ae371192bf1a4c84304ccfdbada97c5c1a80 \
             --certificate /certs/server.crt --pkey /certs/server.key \
             --signingKey /certs/signing.key --pgsql-server=false --web-server=false
           for _ in $(seq 1 60); do
@@ -467,7 +467,7 @@ jobs:
     timeout-minutes: 30
     services:
       postgres:
-        image: postgres:16.15-alpine@sha256:0cefaabd882e42bcb2a2f3dc56d3ce4770560ba62fd7f197f1a2e008fd5731ab
+        image: postgres:16.16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
         env:
           POSTGRES_PASSWORD: postgres
         ports:
@@ -507,7 +507,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:18.6-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873
+        image: postgres:18.6-alpine@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
         env:
           POSTGRES_PASSWORD: postgres
         ports:
@@ -812,9 +812,9 @@ jobs:
     timeout-minutes: 15
     env:
       # renovate: datasource=pypi depName=semgrep
-      SEMGREP_VERSION: "1.184.0"
+      SEMGREP_VERSION: "1.187.0"
       # renovate: datasource=pypi depName=zizmor
-      ZIZMOR_VERSION: "1.31.1"
+      ZIZMOR_VERSION: "1.33.1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -874,7 +874,7 @@ jobs:
     # For the proof of settling cut-off connections, below.
     services:
       postgres:
-        image: postgres:18.6-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873
+        image: postgres:18.6-alpine@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
         env:
           POSTGRES_PASSWORD: postgres
         ports:
