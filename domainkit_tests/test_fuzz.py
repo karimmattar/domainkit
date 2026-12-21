@@ -33,7 +33,7 @@ from domainkit_tests.gadgets import InMemoryGadgets
 from domainkit_tests.test_filters import ITEMS, gadget_filters
 
 SURROGATES: Final[tuple[Literal["Cs"]]] = ("Cs",)
-"""Lone surrogates: no text a request carries holds one."""
+"""Lone surrogates: no header or query string holds one; a JSON body can."""
 KEY = "fuzz-key-" + "k" * 50
 """A signing key of its own, so no setting is read."""
 HEADER_TEXT = st.text(
@@ -83,9 +83,27 @@ def test_trace_headers_parse_or_are_none(header: str) -> None:
     assert state is None or all(len(member) == 2 for member in state)
 
 
-@given(st.one_of(st.text(max_size=300), broken(signing.dumps({"a": 1}, key=KEY))))
+ANY_TEXT = st.text(
+    alphabet=st.one_of(st.characters(), st.characters(categories=SURROGATES)),
+    max_size=300,
+)
+"""Text a JSON body can carry: lone surrogates too, as an escaped ``D800``."""
+
+
+@given(
+    st.one_of(
+        st.text(max_size=300),
+        ANY_TEXT,
+        broken(signing.dumps({"a": 1}, key=KEY)),
+        broken(signing.dumps({"a": 1}, key=KEY)).map(lambda text: text + "\ud800"),
+    )
+)
 def test_signed_values_are_read_or_refused(value: str) -> None:
-    """Only ``BadSignature``, unless the value is the one signed."""
+    """Only ``BadSignature``, unless the value is the one signed.
+
+    A token sent in a JSON body may hold a lone surrogate, which raised
+    ``UnicodeEncodeError`` (a 500) before 2.14.
+    """
     with contextlib.suppress(signing.BadSignature):
         assert signing.loads(value, key=KEY) == {"a": 1}
 

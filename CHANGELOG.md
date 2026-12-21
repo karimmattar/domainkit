@@ -10,6 +10,13 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- `domainkit.signing` refuses a signed value or a compare holding a lone
+  surrogate, which a JSON body can carry escaped (`"\ud800"`), with
+  `BadSignature` or False, where encoding it raised `UnicodeEncodeError`:
+  a 500 on a route that reads a token from a plain `str` field.
+
 ## [2.13.0] - 2026-12-21
 
 2.13 lets a signup give optional fields: a user model names them in

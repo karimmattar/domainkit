@@ -262,18 +262,27 @@ def _now() -> float:
 def _key(value: Key, *, empty: bool = False) -> bytes:
     """``value`` as bytes; text is UTF-8.
 
+    A lone surrogate, which a JSON body can carry escaped (FastAPI's
+    ``request.json()`` lets an escaped ``D800`` through), is written as is,
+    so that a compare answers False instead of raising.
+
     Raises:
         ValueError: ``value`` is empty, and ``empty`` does not allow it.
     """
-    data = value.encode() if isinstance(value, str) else value
+    data = value.encode("utf-8", "surrogatepass") if isinstance(value, str) else value
     if not (data or empty):
         raise ValueError("A key cannot be empty.")
     return data
 
 
 def _signature(key: bytes, value: str) -> str:
-    """HMAC-SHA256 of ``value`` under ``key``, in URL-safe base64."""
-    return _b64encode(hmac.new(key, value.encode(), hashlib.sha256).digest())
+    """HMAC-SHA256 of ``value`` under ``key``, in URL-safe base64.
+
+    A value sent with a lone surrogate gets a signature like any other,
+    which no signed value has: it is refused, never a 500 (``_key``).
+    """
+    data = value.encode("utf-8", "surrogatepass")
+    return _b64encode(hmac.new(key, data, hashlib.sha256).digest())
 
 
 def _b64encode(data: bytes) -> str:

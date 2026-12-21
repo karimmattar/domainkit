@@ -70,6 +70,24 @@ def test_signatures_hold_until_anything_changes() -> None:
             signer.unsign(forged)
 
 
+def test_a_lone_surrogate_is_refused_not_raised() -> None:
+    """A token from a JSON body may hold an escaped lone surrogate: refused.
+
+    FastAPI's JSON parsing lets an escaped ``D800`` through; encoding it raised
+    ``UnicodeEncodeError``, a 500 on any route that checks a token.
+    """
+    signer = TimestampSigner(salt="tests")
+    signed = signer.sign("hello")
+    value, signature = signed.rsplit(":", 1)
+    for forged in (f"\ud800:{signature}", f"{value}:\udc00", f"{signed}\ud800"):
+        with pytest.raises(BadSignature):
+            signer.unsign(forged)
+    with pytest.raises(BadSignature):
+        loads("\ud800:\ud800:\ud800")
+    assert not constant_time_compare("\ud800", "a")
+    assert constant_time_compare("\ud800", "\ud800")
+
+
 def test_no_separator_means_no_signature() -> None:
     """A value without a separator says so."""
     with pytest.raises(BadSignature, match="No signature found"):
