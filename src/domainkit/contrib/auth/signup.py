@@ -481,8 +481,10 @@ async def verify_signup_code(
     at_step(flow, *VERIFYING)
     moved = None
     async with AuthUnitOfWork() as uow:
-        proven = await uow.verification_codes.check(SIGNUP, flow.target, body.code)
-        if proven is not None and proven.signup_id == flow.signup_id:
+        proven = await uow.verification_codes.check(
+            SIGNUP, flow.target, body.code, signup_id=flow.signup_id
+        )
+        if proven is not None:
             until = min(flow.expires_at, utc_now() + flows.PROVED_TTL)
             if await uow.step_flows.advance(
                 flow, next_step=SET_PASSWORD, expires_at=until

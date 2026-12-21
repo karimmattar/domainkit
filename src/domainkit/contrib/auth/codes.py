@@ -159,23 +159,34 @@ class CodeStore:
         return code
 
     async def check(
-        self, purpose: str, target: str, code: str, *, now: datetime | None = None
+        self,
+        purpose: str,
+        target: str,
+        code: str,
+        *,
+        now: datetime | None = None,
+        signup_id: UUID | None = None,
     ) -> Proven | None:
         """Whether ``code`` is the live one for ``purpose`` and ``target``.
 
         Each try counts, the right one too, in one statement, so tries made
         at once cannot pass ``AUTH.CODE_ATTEMPTS``. A match spends the code.
         None for a wrong code, and for no live code: expired, spent, or
-        never sent. Commit either way, so the try stays counted.
+        never sent. Commit either way, so the try stays counted. With
+        ``signup_id``, a code sent for another signup is no match, and is
+        neither counted nor spent: it still works for its own (ADR 0204).
         """
+        conditions = [
+            auth_codes.c.purpose == purpose,
+            auth_codes.c.target == target,
+            auth_codes.c.expires_at > (now or utc_now()),
+            auth_codes.c.attempts < auth_settings().CODE_ATTEMPTS,
+        ]
+        if signup_id is not None:
+            conditions.append(auth_codes.c.signup_id == signup_id)
         counted = (
             update(auth_codes)
-            .where(
-                auth_codes.c.purpose == purpose,
-                auth_codes.c.target == target,
-                auth_codes.c.expires_at > (now or utc_now()),
-                auth_codes.c.attempts < auth_settings().CODE_ATTEMPTS,
-            )
+            .where(*conditions)
             .values(attempts=auth_codes.c.attempts + 1)
             .returning(
                 auth_codes.c.id,
