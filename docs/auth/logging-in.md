@@ -902,8 +902,10 @@ How signing up works:
 
 1. **The request is checked, then kept.** `fields` holds the user model's
    other `REQUIRED_FIELDS` (`signup_fields()`; none for the default
-   `User`), every one, as `{"phone": "+3161234567"}`. Each is converted to
-   its field's type and checked by its markers: a missing one is
+   `User`), every one, as `{"phone": "+3161234567"}`, and any of its
+   `SIGNUP_OPTIONAL_FIELDS` (*new in 2.13*; none by default), as
+   `{"first_name": "Nina"}`. Each is converted to its field's type and
+   checked by its markers: a missing required one is
    `422 invalid_user_field`, another field `422 unknown_user_field`. No
    password is taken. The request is kept as a pending signup, and the
    route answers `202`, doing the same work whatever accounts exist.

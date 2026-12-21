@@ -467,6 +467,17 @@ Settings files other than the base one extend `AUTH`
   but `mobile_number` where numbers identify users: it comes on its own,
   and is proved by a code (since 2.5). Startup refuses a name the model
   lacks, or one that changes through its own methods.
+- **`SIGNUP_OPTIONAL_FIELDS`** (*new in 2.13*) lists fields
+  `POST /signup` may take under `fields` too, any of them or none, such as
+  `SIGNUP_OPTIONAL_FIELDS = frozenset({"first_name", "last_name"})`. Each
+  is typed and held to its markers at `/signup`, as a required one is,
+  and set on the account the code makes. `createsuperuser` and a
+  provider's signup never ask for them. Startup refuses a name the model
+  lacks, one outside `editable_fields()` (so never credentials, status,
+  grants, or a read-only field), the username, the email, an identifier,
+  and one `REQUIRED_FIELDS` names
+  ([ADR 0203](../adr/0203-let-a-signup-give-optional-fields-a-model-names.md)).
+  Empty by default: nothing changes until you list one.
 - **`EDITABLE_FIELDS`** lists what the admin API may change: `email`,
   `first_name`, and `last_name` on `AbstractUser`, nothing on
   `AbstractBaseUser`. `READ_ONLY_FIELDS` lists what it only shows

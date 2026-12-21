@@ -62,6 +62,7 @@ from .models import (
     EMAIL_MAX_LENGTH,
     GROUP_NAME_MAX_LENGTH,
     MOBILE_NUMBER_MAX_LENGTH,
+    NAME_MAX_LENGTH,
     USERNAME_MAX_LENGTH,
     AbstractBaseUser,
     Group,
@@ -189,8 +190,8 @@ def abstract_user_columns() -> list[Column[Any]]:
             nullable=False,
             server_default=text("false"),
         ),
-        Column("first_name", String(150), nullable=False),
-        Column("last_name", String(150), nullable=False),
+        Column("first_name", String(NAME_MAX_LENGTH), nullable=False),
+        Column("last_name", String(NAME_MAX_LENGTH), nullable=False),
         Column("is_staff", Boolean, nullable=False),
         Column("date_joined", UTCDateTime, nullable=False),
     ]
@@ -390,7 +391,8 @@ pending_signups = Table(
     Column("username", String(USERNAME_MAX_LENGTH), nullable=True),
     Column("email", String(EMAIL_MAX_LENGTH), nullable=True),
     Column("mobile_number", String(MOBILE_NUMBER_MAX_LENGTH), nullable=True),
-    # The user model's other REQUIRED_FIELDS, as the client gave them.
+    # The user model's other REQUIRED_FIELDS, and any SIGNUP_OPTIONAL_FIELDS,
+    # as the client gave them.
     Column("fields", JSON, nullable=True),
     # No password: whoever reads the mail chooses it, when confirming.
     Column("created_at", UTCDateTime, nullable=False),

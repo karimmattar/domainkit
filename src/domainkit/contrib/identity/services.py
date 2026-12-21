@@ -115,6 +115,7 @@ async def account_for(name: str, claims: Claims) -> AbstractBaseUser:
                 "An account has this email: log in to it, then link this identity."
             )
         model = uow.users.model
+        # Required fields alone: optional ones (SIGNUP_OPTIONAL_FIELDS) wait.
         if model.signup_fields():
             raise NoAccount("This account needs fields a provider does not give.")
         user = await uow.users.create_user(

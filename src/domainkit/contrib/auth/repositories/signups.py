@@ -32,7 +32,8 @@ class PendingSignup:
     mobile_number: str | None = dataclasses.field(default=None, repr=False)
     """The number a signup by code verifies (ADR 0126); None for others."""
     fields: dict[str, Any] | None = dataclasses.field(default=None, repr=False)
-    """The user model's other ``REQUIRED_FIELDS``, as the client gave them."""
+    """The user model's other ``REQUIRED_FIELDS``, and any of its
+    ``SIGNUP_OPTIONAL_FIELDS``, as the client gave them."""
 
     def expired(self, now: datetime | None = None) -> bool:
         """Whether its link no longer works."""
