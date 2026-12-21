@@ -3,5 +3,5 @@
 django==5.2.20
 litestar==2.25.0
 psycopg[binary,pool]==3.3.8
-httpx==0.28.1
+httpx==0.29.0
 uvicorn[standard]==0.54.0
