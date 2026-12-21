@@ -10,6 +10,16 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ## [Unreleased]
 
+## [2.13.0] - 2026-12-21
+
+2.13 lets a signup give optional fields: a user model names them in
+`SIGNUP_OPTIONAL_FIELDS`, and `POST /signup` takes any of them under
+`fields`, beside the required ones. `AbstractUser`'s `first_name` and
+`last_name` hold at most 150 characters, their columns' length. The
+top-level domains are IANA's list of 2026-12-21, unchanged. No
+migration: read [upgrading.md](docs/upgrading.md#212-to-213) before you
+deploy.
+
 ### Added
 
 - A user model's `SIGNUP_OPTIONAL_FIELDS` names fields `POST /signup` may
@@ -10320,7 +10330,8 @@ First version, extracted from a production service template.
 - `domainkit.testing`: a pytest plugin with migrated `database` and `client`
   fixtures, used by the tests `startdomain` generates.
 
-[Unreleased]: https://github.com/karimmattar/domainkit/compare/v2.12.0...HEAD
+[Unreleased]: https://github.com/karimmattar/domainkit/compare/v2.13.0...HEAD
+[2.13.0]: https://github.com/karimmattar/domainkit/compare/v2.12.0...v2.13.0
 [2.12.0]: https://github.com/karimmattar/domainkit/compare/v2.11.0...v2.12.0
 [2.11.0]: https://github.com/karimmattar/domainkit/compare/v2.10.0...v2.11.0
 [2.10.0]: https://github.com/karimmattar/domainkit/compare/v2.9.0...v2.10.0
