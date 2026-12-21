@@ -274,9 +274,11 @@ Users, groups, and permissions: the domain model of `domainkit.contrib.auth`.
 
 ## `domainkit.contrib.auth.notices`
 
-Security notices: a password reset, and an address or a number replaced (ADR 0204, since 2.14).
+Security notices: a password reset, a second factor, an address replaced (ADR 0204, since 2.14).
 
 - `notify_email_changed`: Mail the address replaced, if the user had proved it.
+- `notify_mfa_disabled`: Tell the user their second factor was removed.
+- `notify_mfa_enabled`: Tell the user a second factor now guards their logins.
 - `notify_number_changed`: Text the number replaced, if the user had proved it.
 - `notify_password_reset`: Tell the user their password was reset: by mail, else by text.
 - `register_notices`: Subscribe the notices' durable handlers (`AuthConfig.ready`).

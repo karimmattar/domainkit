@@ -72,7 +72,11 @@ Behind `AUTH["STEP_FLOWS"]["ENABLED"]`, off by default:
    made whatever accounts exist; the worker alone decides what to send,
    as before. The answers of `/flow` and `/resend` never read the pending
    signup's fate. A code checks only against its own flow's target, and a
-   signup code only for that flow's pending signup.
+   signup code only for that flow's pending signup: one sent for another
+   signup is neither counted nor spent there, so the flow it was sent
+   for still takes it. `X-Flow-Token` joins the default
+   `CORS_ALLOWED_HEADERS`, so a single-page app on another origin can
+   send it.
 4. **The account is made at the password step**, as `/signup/code`
    makes it: same checks, same `409 signup_taken`. A flow left at a step
    leaves a pending signup, deleted with its flow, and no user. The
@@ -89,14 +93,17 @@ Behind `AUTH["STEP_FLOWS"]["ENABLED"]`, off by default:
    requests at once make one account or set one password, and the other
    gets `410 flow_expired`. A step the flow is not at is `409 wrong_step`.
 7. **Security notices**, behind `AUTH.SECURITY_NOTICES` (off): durable
-   handlers of `PasswordReset`, `EmailChanged`, and `MobileNumberChanged`
-   mail the user after a reset (or text a proved number where no mail can
+   handlers of `PasswordReset`, `MfaEnabled`, `MfaDisabled`,
+   `EmailChanged`, and `MobileNumberChanged` mail the user after a reset or
+   a change of second factor (or text a proved number where no mail can
    go), and tell the address or number replaced, if it was proved
    (ADR 0141, 0147). The mail to an old address names neither the new
    one nor the username. `auth.E113` refuses them without messaging and
    mail.
 
-Out of this record: a flow token for logins (the MFA challenge token
+Out of this record: a notice of a signed-in password change, since
+`PasswordChanged` is recorded by resets, staff, first use, and releases
+alike, and needs an event of its own first; a flow token for logins (the MFA challenge token
 already carries that step), for device enrollment, and for a signed-in
 user's new address or number, whose session is the handle that resumes
 them (ADR 0153).

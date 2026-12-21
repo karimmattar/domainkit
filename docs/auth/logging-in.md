@@ -1024,11 +1024,20 @@ login is made at the end: the app logs in at `/login`, so second
 factors, device proofs, and throttles all apply. The one-step routes
 still work, flows on or off.
 
+A code typed into the wrong flow, such as an older flow for the same
+address, is refused without being spent: the flow it was sent for still
+takes it. `X-Flow-Token` is among the default `CORS_ALLOWED_HEADERS`, so a
+single-page app on another origin can send it. Send no `Idempotency-Key`
+with the steps: each runs at most once already, and an anonymous key is
+refused under the default `IDEMPOTENCY.ANONYMOUS = "refuse"`.
+
 ### Security notices
 
 *New in 2.14.* With `AUTH.SECURITY_NOTICES`, the worker tells the user
 after their password was reset, by the mail `auth/password_reset_notice`
-or, without a proved address, a text to their proved number; and tells
+or, without a proved address, a text to their proved number; when a
+second factor is turned on or removed, likewise
+(`auth/mfa_enabled_notice`, `auth/mfa_disabled_notice`); and tells
 an address another replaced, by the mail `auth/email_changed_notice`, or
 a number another replaced, by a text. Nothing goes to an address or a
 number the user never proved, and the mail to an old address names
@@ -1041,7 +1050,8 @@ mail (`auth.E113`).
 The worker renders the mail from the templates
 `auth/password_reset_code`, `auth/email_verification_code`,
 `auth/signup_code`, `auth/signup_code_held`, `auth/signup_exists`, and,
-with `SECURITY_NOTICES`, `auth/password_reset_notice` and
+with `SECURITY_NOTICES`, `auth/password_reset_notice`,
+`auth/mfa_enabled_notice`, `auth/mfa_disabled_notice`, and
 `auth/email_changed_notice` (plain text), each in English and in Arabic. Replace them from
 `MAIL.TEMPLATE_DIRS`: your `auth/password_reset_code.txt` there replaces
 both languages, and `auth/password_reset_code.ar.txt` beside it is your
@@ -1052,7 +1062,7 @@ Arabic one ([mail.md](../mail.md#templates-in-other-languages)).
 | `auth/password_reset_code`, `auth/email_verification_code` | `user`, `username`, `code`, and `valid_for` (`10 minutes`). |
 | `auth/signup_code` | `code` and `valid_for` only: the username was chosen by whoever asked, who may not be the address's owner. |
 | `auth/signup_code_held` | The same, sent instead when an account holds the address unproved: it says what using the code does to that account. |
-| `auth/password_reset_notice` | `user` and `username`. |
+| `auth/password_reset_notice`, `auth/mfa_enabled_notice`, `auth/mfa_disabled_notice` | `user` and `username`. |
 | `auth/email_changed_notice` | `user` alone: neither the username nor the new address goes to the old one. |
 | `auth/signup_exists` | `email`, and `taken` (*new in 2.5*): a sentence, in the reader's language, that says what an account uses already, and what to do. It names the username only where the signup chose one, which `AUTH.IDENTIFIERS` allows, and suggests another username only then. A number given with the address plays no part. |
 

@@ -15,12 +15,16 @@ from domainkit.contrib.auth import AuthUnitOfWork, UserId
 from domainkit.contrib.auth.apps import MAIL, MESSAGING, _notice_problems
 from domainkit.contrib.auth.events import (
     EmailChanged,
+    MfaDisabled,
+    MfaEnabled,
     MobileNumberChanged,
     PasswordReset,
 )
 from domainkit.contrib.auth.flows import FLOW_HEADER, FLOW_TOKEN_PREFIX
 from domainkit.contrib.auth.notices import (
     notify_email_changed,
+    notify_mfa_disabled,
+    notify_mfa_enabled,
     notify_number_changed,
     notify_password_reset,
     register_notices,
@@ -254,21 +258,25 @@ def test_an_address_taken_gets_the_same_answers(identity: Api) -> None:
 
 
 def test_a_code_proves_its_own_flow_alone(identity: Api) -> None:
-    """Two signups with one address: each flow takes only its own code."""
+    """Two signups with one address: each flow takes only its own code.
+
+    The newer code typed in the older flow is refused, and not spent: the
+    newer flow still takes it.
+    """
     client = identity(**BY_MAIL)
 
     first = client.post("/auth/signup", json={"email": "two@example.com"}).json()
     run_worker()
-    client.post("/auth/signup", json={"email": "two@example.com"}).json()
+    second = client.post("/auth/signup", json={"email": "two@example.com"}).json()
     run_worker()
     latest = code_in(mail.outbox[-1].body)  # It replaced the first.
 
     code = {"code": latest}
-    assert (
-        problem(step(client, "/auth/signup/verify", first["flow_token"], code)) == WRONG
-    )
-    run_worker()
-    assert len(mail.outbox) == 2
+    for _ in range(6):  # More than CODE_ATTEMPTS: none counts against it.
+        answer = step(client, "/auth/signup/verify", first["flow_token"], code)
+        assert problem(answer) == WRONG
+    answer = step(client, "/auth/signup/verify", second["flow_token"], code)
+    assert answer[1]["next_step"] == "set_password"
 
 
 def test_the_one_step_route_ends_the_flow(identity: Api) -> None:
@@ -766,9 +774,7 @@ def notices() -> Iterator[None]:
     """The notices' durable handlers, subscribed as ``AUTH.SECURITY_NOTICES`` does."""
     register_notices()
     yield
-    event_bus.unsubscribe(PasswordReset, notify_password_reset)
-    event_bus.unsubscribe(EmailChanged, notify_email_changed)
-    event_bus.unsubscribe(MobileNumberChanged, notify_number_changed)
+    _unsubscribe()
 
 
 def test_a_reset_mails_a_notice(identity: Api, notices: None) -> None:
@@ -915,6 +921,35 @@ def test_notices_are_subscribed_with_messaging(use_auth: UseAuth) -> None:
             ("domainkit.auth.notify_password_reset", notify_password_reset)
         ]
     finally:
-        event_bus.unsubscribe(PasswordReset, notify_password_reset)
-        event_bus.unsubscribe(EmailChanged, notify_email_changed)
-        event_bus.unsubscribe(MobileNumberChanged, notify_number_changed)
+        _unsubscribe()
+
+
+def test_a_second_factor_added_or_removed_is_told(texting: App) -> None:
+    """By mail where the user proved an address; else by text."""
+    texting(**{**STEPS, **CODES})
+    ada = create_user(None, email="ada@example.com", proved=True)
+    bo = create_user(None, mobile_number=NUMBER, proved=True)
+
+    run_async(notify_mfa_enabled(MfaEnabled(user_id=ada)))
+    run_async(notify_mfa_disabled(MfaDisabled(user_id=bo)))
+    drain()
+    (notice,) = mail.outbox
+    assert (notice.subject, notice.to) == (
+        "Two-factor login is on",
+        ("ada@example.com",),
+    )
+    (text,) = sms_outbox
+    assert text.body.startswith("The second factor of your account was removed")
+    sms_outbox.clear()
+    run_async(notify_mfa_enabled(MfaEnabled(user_id=bo)))
+    drain()
+    assert sms_outbox[0].body.startswith("A second factor now guards")
+
+
+def _unsubscribe() -> None:
+    """Take the notices' handlers off the bus again."""
+    event_bus.unsubscribe(PasswordReset, notify_password_reset)
+    event_bus.unsubscribe(MfaEnabled, notify_mfa_enabled)
+    event_bus.unsubscribe(MfaDisabled, notify_mfa_disabled)
+    event_bus.unsubscribe(EmailChanged, notify_email_changed)
+    event_bus.unsubscribe(MobileNumberChanged, notify_number_changed)

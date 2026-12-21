@@ -1,0 +1,8 @@
+Hello {{ username }},
+
+An authenticator app now guards the logins of your account: each login
+asks for one of its codes.
+
+If it was you, there is nothing to do.
+
+If it was not you, reset your password now, and tell us.
