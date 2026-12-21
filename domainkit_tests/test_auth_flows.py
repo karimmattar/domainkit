@@ -953,3 +953,21 @@ def _unsubscribe() -> None:
     event_bus.unsubscribe(MfaDisabled, notify_mfa_disabled)
     event_bus.unsubscribe(EmailChanged, notify_email_changed)
     event_bus.unsubscribe(MobileNumberChanged, notify_number_changed)
+
+
+def test_a_texted_code_is_texted_again(texting: App, clock: FrozenClock) -> None:
+    """A number's flow resends by text, counted against that number."""
+    client = texting(**BY_TEXT)
+
+    token = client.post("/auth/signup", json={"mobile_number": NUMBER}).json()[
+        "flow_token"
+    ]
+    drain()
+    clock.tick(timedelta(minutes=1))
+    resent = step(client, "/auth/signup/resend", token)
+    assert resent[0] == 202
+    assert resent[1]["detail"] == "Check your text messages to finish signing up."
+    drain()
+    assert [text.to for text in sms_outbox] == [NUMBER, NUMBER]
+    code = code_in(sms_outbox[1].body)
+    assert step(client, "/auth/signup/verify", token, {"code": code})[0] == 200
