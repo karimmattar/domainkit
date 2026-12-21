@@ -40,8 +40,15 @@ Codes go out in the user's language (``LANGUAGE_FIELD``), or the language
 of the request that asked for them, or ``LANGUAGE_CODE``
 (``language_of``): texts through the gettext catalogs, mails from the
 language's templates where there are some (ADR 0149).
+
+With ``AUTH["STEP_FLOWS"]`` (since 2.14, ADR 0204), a reset also goes in
+steps a client resumes with a flow token: ``/password-reset/verify``,
+``/password-reset/password``, ``GET /password-reset/flow``, and
+``/password-reset/resend`` (``flows``). With ``AUTH.SECURITY_NOTICES``,
+the user is told of a reset (``notices``).
 """
 
+import dataclasses
 import logging
 import math
 import re
@@ -50,7 +57,7 @@ from datetime import timedelta
 from typing import Annotated, Final, TypedDict, cast
 from uuid import UUID
 
-from fastapi import APIRouter, Body, Depends, Request, status
+from fastapi import APIRouter, Body, Depends, Request, Response, status
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from domainkit.conf import settings
@@ -66,7 +73,7 @@ from domainkit.i18n import (
     pgettext,
 )
 
-from ._http import PASSWORD_MAX_LENGTH
+from ._http import PASSWORD_MAX_LENGTH, no_store
 from .access import AuthenticatedUser
 from .api import device_logins_kept
 from .captcha import captcha
@@ -80,6 +87,25 @@ from .codes import (
 )
 from .events import PasswordReset, PasswordResetRequested
 from .exceptions import EmailTaken, InvalidEmail, MobileNumberTaken, UnknownUserField
+from .flows import (
+    LOGIN,
+    RESET_FLOW,
+    SET_PASSWORD,
+    VERIFY_EMAIL,
+    VERIFY_MOBILE,
+    VERIFYING,
+    FlowExpired,
+    FlowOut,
+    FlowToken,
+    StartedOut,
+    at_step,
+    described,
+    find_flow,
+    new_flow,
+    resend_in,
+    step_flows,
+    too_soon,
+)
 from .gates import check_manage_logins
 from .models import (
     EMAIL_MAX_LENGTH,
@@ -182,6 +208,16 @@ class PasswordResetCodeIn(BaseModel):
     the user's bound devices (true, the default), or end them too."""
 
 
+class NewPasswordIn(BaseModel):
+    """The new password of a reset flow (``/password-reset/password``)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    new_password: str = Field(min_length=1, max_length=PASSWORD_MAX_LENGTH, repr=False)
+    keep_device_logins: bool | None = None
+    """As ``PasswordResetCodeIn``'s."""
+
+
 class NewEmailIn(BaseModel):
     """The address to change to; none: verify the account's own."""
 
@@ -230,18 +266,23 @@ class InvalidCode(APIError):
     "/password-reset",
     status_code=status.HTTP_202_ACCEPTED,
     dependencies=[Public, captcha("password_reset")],
+    response_model_exclude_none=True,
     responses=error_responses(status.HTTP_429_TOO_MANY_REQUESTS),
 )
 async def request_password_reset(
-    body: PasswordResetIn, request: Request
-) -> AcceptedOut:
+    body: PasswordResetIn, request: Request, response: Response
+) -> StartedOut:
     """Send a code to the one account the value names, if any.
 
-    By mail, or by text message for a mobile number.
+    By mail, or by text message for a mobile number. With step flows
+    (``AUTH["STEP_FLOWS"]``, ADR 0204), the answer also holds a
+    ``flow_token`` and the ``next_step``, the same whether or not an
+    account uses the value; the flow lasts as long as a code.
 
     Raises:
         APIError: 422 ``missing_value`` without ``email`` or ``identifier``.
     """
+    no_store(response)  # With step flows, it holds the flow's token.
     value = body.identifier or body.email
     if value is None:
         raise APIError(
@@ -252,8 +293,24 @@ async def request_password_reset(
     value = value.strip()
     recipient = as_mobile_number(value) or value
     await _limit_mail(request, "password-reset", email_key("password-reset", recipient))
-    await enqueue(send_password_reset_code, identifier=value, **language_argument())
-    return AcceptedOut(detail="If an account uses it, a code is on its way.")
+    detail = "If an account uses it, a code is on its way."
+    if not auth_settings().STEP_FLOWS.ENABLED:
+        await enqueue(send_password_reset_code, identifier=value, **language_argument())
+        return StartedOut(detail=detail)
+    now = utc_now()
+    token, flow = new_flow(
+        RESET_FLOW,
+        VERIFY_MOBILE if as_mobile_number(value) else VERIFY_EMAIL,
+        target_of(value),
+        expires_at=now + auth_settings().CODE_TTL,
+        now=now,
+        identifier=value,
+    )
+    async with AuthUnitOfWork() as uow:
+        await uow.step_flows.add(flow)
+        uow.defer(send_password_reset_code, identifier=value, **language_argument())
+        await uow.commit()
+    return StartedOut(detail=detail, flow_token=token, **described(flow))
 
 
 @router.post(
@@ -290,15 +347,175 @@ async def confirm_password_reset_code(
         if user is not None:
             # Raises: nothing is spent.
             await avalidate_password(body.new_password, user)
-            await uow.users.set_password(user, body.new_password)
-            await uow.tokens.revoke_user(user.id, keep_devices=keep_devices)
-            _prove_reached(user, body.identifier)
-            user.record(PasswordReset(user_id=user.id))
+            await _reset(uow, user, body.new_password, body.identifier, keep_devices)
         await uow.commit()  # A wrong try stays counted.
     if user is None:
         await _count_failed_check(request, "password-reset")
         await audit_refusal("auth.password_reset", "invalid_verification_code")
         raise InvalidCode
+
+
+async def _reset(
+    uow: AuthUnitOfWork,
+    user: AbstractBaseUser,
+    password: str,
+    identifier: str,
+    keep_devices: bool,
+) -> None:
+    """Set ``user``'s new password; end their sessions; record ``PasswordReset``.
+
+    What the code reached for ``identifier`` is proved (``_prove_reached``).
+    """
+    await uow.users.set_password(user, password)
+    await uow.tokens.revoke_user(user.id, keep_devices=keep_devices)
+    _prove_reached(user, identifier)
+    user.record(PasswordReset(user_id=user.id))
+
+
+@router.get(
+    "/password-reset/flow",
+    dependencies=[Public],
+    response_model_exclude_none=True,
+    responses=error_responses(status.HTTP_404_NOT_FOUND, status.HTTP_410_GONE),
+)
+async def password_reset_flow(token: FlowToken) -> FlowOut:
+    """Where the reset flow is: its ``next_step``, for a client that came back.
+
+    The same before its code comes back whether or not an account uses
+    the identifier.
+    """
+    step_flows()
+    return FlowOut(**described(await find_flow(token, RESET_FLOW)))
+
+
+@router.post(
+    "/password-reset/resend",
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Public],
+    response_model_exclude_none=True,
+    responses=error_responses(
+        status.HTTP_404_NOT_FOUND,
+        status.HTTP_409_CONFLICT,
+        status.HTTP_410_GONE,
+        status.HTTP_429_TOO_MANY_REQUESTS,
+    ),
+)
+async def resend_password_reset_code(token: FlowToken, request: Request) -> FlowOut:
+    """Send the flow's code again, once ``RESEND_AFTER`` has passed.
+
+    Counted as ``/password-reset`` is; the flow then lasts as long as the
+    new code.
+    """
+    step_flows()
+    flow = await find_flow(token, RESET_FLOW)
+    at_step(flow, *VERIFYING)
+    if wait := resend_in(flow):
+        raise too_soon(wait)
+    value = cast(str, flow.identifier)
+    recipient = as_mobile_number(value) or value
+    await _limit_mail(request, "password-reset", email_key("password-reset", recipient))
+    now = utc_now()
+    until = now + auth_settings().CODE_TTL
+    async with AuthUnitOfWork() as uow:
+        if not await uow.step_flows.sent(flow, at=now, expires_at=until):
+            raise too_soon(resend_in(dataclasses.replace(flow, sent_at=now)))
+        uow.defer(send_password_reset_code, identifier=value, **language_argument())
+        await uow.commit()
+    sent = dataclasses.replace(flow, sent_at=now, expires_at=until)
+    return FlowOut(
+        detail="If an account uses it, a code is on its way.",
+        **described(sent),
+    )
+
+
+@router.post(
+    "/password-reset/verify",
+    dependencies=[Public],
+    response_model_exclude_none=True,
+    responses=error_responses(
+        status.HTTP_400_BAD_REQUEST,
+        status.HTTP_404_NOT_FOUND,
+        status.HTTP_409_CONFLICT,
+        status.HTTP_410_GONE,
+        status.HTTP_429_TOO_MANY_REQUESTS,
+    ),
+)
+async def verify_password_reset_code(
+    body: CodeIn, token: FlowToken, request: Request
+) -> FlowOut:
+    """Check the code the flow sent; the new password may then be set.
+
+    A wrong code, and one for an identifier no account uses, get the same
+    answer, counted as ``/password-reset/code`` counts it. The password
+    then waits as long as a code works.
+    """
+    step_flows()
+    flow = await find_flow(token, RESET_FLOW)
+    at_step(flow, *VERIFYING)
+    moved = None
+    async with AuthUnitOfWork() as uow:
+        proven = await uow.verification_codes.check(
+            PASSWORD_RESET, flow.target, body.code
+        )
+        user = await _active(uow, None if proven is None else proven.user_id)
+        until = utc_now() + auth_settings().CODE_TTL
+        if user is not None and await uow.step_flows.advance(
+            flow, next_step=SET_PASSWORD, expires_at=until, user_id=user.id
+        ):
+            moved = dataclasses.replace(
+                flow, next_step=SET_PASSWORD, expires_at=until, user_id=user.id
+            )
+        await uow.commit()  # A wrong try stays counted.
+    if moved is None:
+        await _count_failed_check(request, "password-reset")
+        await audit_refusal("auth.password_reset", "invalid_verification_code")
+        raise InvalidCode
+    return FlowOut(**described(moved))
+
+
+@router.post(
+    "/password-reset/password",
+    dependencies=[Public],
+    response_model_exclude_none=True,
+    responses=error_responses(
+        status.HTTP_404_NOT_FOUND,
+        status.HTTP_409_CONFLICT,
+        status.HTTP_410_GONE,
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
+    ),
+)
+async def set_reset_password(
+    body: NewPasswordIn, token: FlowToken, request: Request
+) -> FlowOut:
+    """Set the new password of the user the flow's code proved; the flow ends.
+
+    As ``/password-reset/code`` sets it: every session of the user ends,
+    and their bound devices' too, or not, as
+    ``AUTH.CREDENTIAL_CHANGE_DEVICE_LOGINS`` says. A password the
+    validators refuse leaves the flow at this step. No login is made:
+    the client logs in (``next_step`` ``login``).
+    """
+    step_flows()
+    flow = await find_flow(token, RESET_FLOW)
+    at_step(flow, SET_PASSWORD)
+    keep_devices = device_logins_kept(body.keep_device_logins)
+    if body.keep_device_logins is False:
+        async with AuthUnitOfWork() as uow:
+            named = await _active(uow, flow.user_id)
+        if named is not None:
+            await check_manage_logins(request, named)
+    async with AuthUnitOfWork() as uow:
+        user = await _active(uow, flow.user_id)
+        if user is None:
+            raise FlowExpired
+        # Raises: nothing is spent.
+        await avalidate_password(body.new_password, user)
+        if not await uow.step_flows.finish(flow):
+            raise FlowExpired
+        identifier = cast(str, flow.identifier)
+        await _reset(uow, user, body.new_password, identifier, keep_devices)
+        await uow.commit()
+    return FlowOut(next_step=LOGIN)
 
 
 def _prove_reached(user: AbstractBaseUser, identifier: str) -> None:
@@ -327,9 +544,14 @@ async def _proven_user(
     proven = await uow.verification_codes.check(
         PASSWORD_RESET, target_of(body.identifier), body.code
     )
-    if proven is None or proven.user_id is None:
+    return await _active(uow, None if proven is None else proven.user_id)
+
+
+async def _active(uow: AuthUnitOfWork, user_id: UUID | None) -> AbstractBaseUser | None:
+    """The active user ``user_id``, if any."""
+    if user_id is None:
         return None
-    user = await uow.users.find(UserId(proven.user_id))
+    user = await uow.users.find(UserId(user_id))
     return user if user is not None and user.is_active else None
 
 

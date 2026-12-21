@@ -1677,3 +1677,18 @@ msgstr[2] "وسيطان آخران"
 msgstr[3] "{count} وسائط أخرى"
 msgstr[4] "{count} وسيطًا آخر"
 msgstr[5] "{count} وسيط آخر"
+
+msgid "This flow has ended or expired; start again."
+msgstr "انتهى هذا المسار أو انتهت صلاحيته؛ ابدأ من جديد."
+
+msgid "The flow is not at this step."
+msgstr "المسار ليس عند هذه الخطوة."
+
+msgid "A code was sent a moment ago; wait before asking for another."
+msgstr "أُرسل رمز قبل لحظات؛ انتظر قبل طلب رمز آخر."
+
+msgid "Your password was just reset. If it was not you, reset it again now, and tell us."
+msgstr "أُعيد للتو تعيين كلمة مرورك. إن لم تكن أنت، فأعد تعيينها الآن، وأخبرنا."
+
+msgid "This number no longer receives your account's codes: another one replaced it. If it was not you, tell us now."
+msgstr "لم يعد هذا الرقم يتلقى رموز حسابك: حلّ محله رقم آخر. إن لم تكن أنت، فأخبرنا الآن."

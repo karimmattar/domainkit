@@ -981,12 +981,68 @@ address. New accounts are audited as `auth.user_signed_up`; refusals as
 `auth.signup`. A number given where numbers do not identify users gets
 `422 unknown_user_field`.
 
+### Signup and reset in steps
+
+*New in 2.14* ([ADR 0204](../adr/0204-let-signup-and-password-reset-go-in-steps-a-client-resumes.md)).
+A mobile app that asks for the number, the code, and the password on
+three screens, and that must know where to go back to after it was
+closed, turns on `AUTH["STEP_FLOWS"]`:
+
+```python
+AUTH = {"SIGNUP_ENABLED": True, "STEP_FLOWS": {"ENABLED": True}}
+```
+
+`POST /signup` and `POST /password-reset` then answer a `flow_token`
+beside their `detail`. Keep it, as you keep a refresh token, and send it
+in `X-Flow-Token` with each step after:
+
+| Step | Body | Answer |
+| --- | --- | --- |
+| `POST /signup` | as before | 202: `detail`, `flow_token`, `next_step` (`verify_mobile` or `verify_email`), `expires_in`, `resend_in` |
+| `POST /signup/verify` | `{"code": "123456"}` | 200: `next_step: set_password`; no account yet |
+| `POST /signup/password` | `{"password": "..."}` | 200: `next_step: login`; the account is made, its number or address verified |
+| `POST /password-reset` | as before | 202: as `/signup`'s |
+| `POST /password-reset/verify` | `{"code": "123456"}` | 200: `next_step: set_password` |
+| `POST /password-reset/password` | `{"new_password": "...", "keep_device_logins": true}` | 200: `next_step: login`; every session ends, as at `/password-reset/code` |
+| `GET /signup/flow`, `GET /password-reset/flow` | none | 200: `next_step`, `expires_in`, and at a verify step `resend_in` |
+| `POST /signup/resend`, `POST /password-reset/resend` | none | 202: a new code; 429 with `Retry-After` before `RESEND_AFTER` |
+
+When the app opens, it asks `GET .../flow` with the token it kept and
+shows the screen `next_step` names. `410 flow_expired` means the flow
+ended or expired: start again. `409 wrong_step` means the flow is at
+another step.
+
+What a flow answers before its code comes back is the same whatever
+accounts exist: the worker still tells an address an account proved
+that it has one, and the code goes only to whoever reads there. The
+account is made at the password step, with the checks of
+`/signup/code`; none is made before, and a flow left half-way leaves
+only its pending signup, which goes with it. A signup flow lasts
+`SIGNUP_TTL` (7 days), and once its code came back waits `PROVED_TTL`
+(24 hours) for the password; a reset flow lasts as long as a code. No
+login is made at the end: the app logs in at `/login`, so second
+factors, device proofs, and throttles all apply. The one-step routes
+still work, flows on or off.
+
+### Security notices
+
+*New in 2.14.* With `AUTH.SECURITY_NOTICES`, the worker tells the user
+after their password was reset, by the mail `auth/password_reset_notice`
+or, without a proved address, a text to their proved number; and tells
+an address another replaced, by the mail `auth/email_changed_notice`, or
+a number another replaced, by a text. Nothing goes to an address or a
+number the user never proved, and the mail to an old address names
+neither the new address nor the username. NIST SP 800-63B-4 and ASVS 5.0
+(6.3.7) ask for both. `check` refuses the setting without messaging and
+mail (`auth.E113`).
+
 ### The mail templates
 
 The worker renders the mail from the templates
 `auth/password_reset_code`, `auth/email_verification_code`,
-`auth/signup_code`, `auth/signup_code_held`, and `auth/signup_exists`
-(plain text), each in English and in Arabic. Replace them from
+`auth/signup_code`, `auth/signup_code_held`, `auth/signup_exists`, and,
+with `SECURITY_NOTICES`, `auth/password_reset_notice` and
+`auth/email_changed_notice` (plain text), each in English and in Arabic. Replace them from
 `MAIL.TEMPLATE_DIRS`: your `auth/password_reset_code.txt` there replaces
 both languages, and `auth/password_reset_code.ar.txt` beside it is your
 Arabic one ([mail.md](../mail.md#templates-in-other-languages)).
@@ -996,6 +1052,8 @@ Arabic one ([mail.md](../mail.md#templates-in-other-languages)).
 | `auth/password_reset_code`, `auth/email_verification_code` | `user`, `username`, `code`, and `valid_for` (`10 minutes`). |
 | `auth/signup_code` | `code` and `valid_for` only: the username was chosen by whoever asked, who may not be the address's owner. |
 | `auth/signup_code_held` | The same, sent instead when an account holds the address unproved: it says what using the code does to that account. |
+| `auth/password_reset_notice` | `user` and `username`. |
+| `auth/email_changed_notice` | `user` alone: neither the username nor the new address goes to the old one. |
 | `auth/signup_exists` | `email`, and `taken` (*new in 2.5*): a sentence, in the reader's language, that says what an account uses already, and what to do. It names the username only where the signup chose one, which `AUTH.IDENTIFIERS` allows, and suggests another username only then. A number given with the address plays no part. |
 
 `check` reports these routes mounted without messaging and mail
@@ -1105,6 +1163,8 @@ async def subscribe() -> None: ...
 | `CODE_TTL`, `CODE_ATTEMPTS` | 10 minutes, `5` | Codes for resets, verification, and signups. |
 | `IDENTIFIERS` | `None` | The fields that identify users. |
 | `SIGNUP_ENABLED` | `False` | Signing up. |
+| `STEP_FLOWS` | see the table | Signup and reset in steps: `ENABLED`, `SIGNUP_TTL`, `PROVED_TTL`, `RESEND_AFTER`. |
+| `SECURITY_NOTICES` | `False` | Notices after a reset, and to a replaced address or number. |
 | `CAPTCHA` | `None` | The captcha. |
 
 [The settings tables](../auth.md#settings) give
@@ -1127,6 +1187,8 @@ every key with its bounds.
 | `mfa_enabled`, `no_enrolment` | 409, 400 | Starting a factor twice; confirming without starting. |
 | `second_factor_unreadable` | 409 | No key opens the secret: run `resealmfa`, or `resetmfa`. |
 | `signup_taken` | 409 | The username or address got an account first. |
+| `flow_expired` | 410 | The `X-Flow-Token` names no flow that can be resumed: start again. |
+| `wrong_step` | 409 | The flow is at another step; `GET` its flow. |
 | `captcha_failed`, `captcha_unavailable` | 400, 503 | The captcha. |
 
 ## Common mistakes

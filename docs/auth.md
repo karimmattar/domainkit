@@ -142,6 +142,8 @@ print(config.TOKEN_TTL, config.JWT.ACCESS_TOKEN_TTL)
 | `CODE_ATTEMPTS` | `5` | Wrong tries that spend a code, from 1 to 10. |
 | `CODES_TO_UNPROVED` | `False` | Send password-reset and enrollment codes to an address or a number its user never proved (`email_verified`, `mobile_number_verified`). Off since 2.4: anyone could put someone else's number on their own account, have the service text it, and the owner who used the code set that account's password. A user model without those fields counts them proved. `True` for accounts made before their identifiers could be proved; verification codes go either way. |
 | `SIGNUP_ENABLED` | `False` | Let anyone ask for an account at `/signup`. |
+| `STEP_FLOWS` | see below | Signup and password reset in steps a client resumes with a `flow_token` (*new in 2.14*, [Signup and reset in steps](auth/logging-in.md#signup-and-reset-in-steps), ADR 0204). |
+| `SECURITY_NOTICES` | `False` | Tell the user when their password is reset, and their old address or number when another replaces it (*new in 2.14*): by mail, or by text message to a proved number where no mail can go, and only to what the user proved. Needs `contrib.messaging` and `contrib.mail` (`auth.E113`) ([Security notices](auth/logging-in.md#security-notices)). |
 | `COOKIE` | see below | Browser sessions, for `CookieAuthentication`. |
 | `MFA` | see below | Second factors (`auth.mfa`). |
 | `STEP_UP` | see below | Authenticating again for one act (`StepUp`, [Stepping up](auth/step-up.md)). |
@@ -194,6 +196,13 @@ Each is made once for the settings: `override_settings` makes them again.
 | `AUTH["STEP_UP"]` key | Default | Meaning |
 | --- | --- | --- |
 | `METHODS` | `["otp"]` | What a step-up proves: a code of the authenticator app (`otp`), or the password with it (`["pwd", "otp"]`). It must hold `otp`, each method once. |
+
+| `AUTH["STEP_FLOWS"]` key | Default | Meaning |
+| --- | --- | --- |
+| `ENABLED` | `False` | `/signup` and `/password-reset` also answer a `flow_token` and the `next_step`, and the step routes (`/signup/verify`, `/signup/password`, `/password-reset/verify`, ...) take the token in `X-Flow-Token`. Off: they answer 404, and the one-step routes answer as before. |
+| `SIGNUP_TTL` | 7 days | How long a signup flow, and its pending signup, can be resumed, from 1 hour to 30 days. |
+| `PROVED_TTL` | 24 hours | How long a signup whose code came back waits for its password, from 10 minutes to 7 days, and never past `SIGNUP_TTL`. |
+| `RESEND_AFTER` | 60 seconds | How long a flow waits between two codes it sends, up to 10 minutes; `EMAIL_RATE` counts them too. |
 
 | `AUTH["SCA"]` key | Default | Meaning |
 | --- | --- | --- |
@@ -284,6 +293,7 @@ application; a warning (`W`) is reported.
 | `auth.E109` | anywhere | A route asks `StepUp(for_=...)` for a purpose no registered action has. |
 | `auth.E110` | anywhere | A route asks for an action that nothing spends: no decorated service, and no `spent_in_code(action)`. |
 | `auth.E111` | anywhere | `StepUp(for_=...)` on a WebSocket or an event stream. |
+| `auth.E113` | anywhere | `SECURITY_NOTICES` without `domainkit.contrib.messaging` and `domainkit.contrib.mail`. |
 | `auth.W001` | staging, production | `PRINCIPAL_CACHE.TTL` above 5 seconds without `STAMPS`. |
 | `auth.W002` | staging, production | `LOGIN_RATE = None`. |
 | `auth.W003` | staging, production | `MFA.RATE = None`. |

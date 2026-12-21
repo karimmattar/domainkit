@@ -50,6 +50,7 @@ from ..principals import HANDLED, PASSWORD, invalidate_after_commit, user_target
 from ..settings import auth_settings, identifier_fields, staff_fields
 from ..tables import (
     auth_codes,
+    auth_flows,
     authorizations,
     groups,
     password_history,
@@ -288,8 +289,9 @@ class UserRepository(SqlAlchemyRepository[AbstractBaseUser, UserId]):
         step-ups, its transactions' and acts' authorizations, and the hashes
         of its last passwords, and its codes: secrets of an account nobody may
         use. The new address or number it held unproved goes too
-        (ADR 0153). Every principal of the user is read again after the commit. The
-        caller commits.
+        (ADR 0153), and its password resets in steps (ADR 0204). Every
+        principal of the user is read again after the commit. The caller
+        commits.
         """
         await TokenStore(self.session).revoke_user(user_id)
         await MfaStore(self.session).remove(user_id)
@@ -300,6 +302,7 @@ class UserRepository(SqlAlchemyRepository[AbstractBaseUser, UserId]):
             password_history,
             auth_codes,
             pending_identifiers,
+            auth_flows,
         ):
             await self.session.execute(delete(table).where(table.c.user_id == user_id))
 

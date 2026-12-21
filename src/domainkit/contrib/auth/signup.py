@@ -53,12 +53,18 @@ Pending signups (a username and an address, no password) are kept in a
 table of their own, never in fixtures, and deleted once used, when the
 address is taken, or hourly once their code has expired. Since 2.0,
 codes are the only way: the signup links of 1.x are gone.
+
+With ``AUTH["STEP_FLOWS"]`` (since 2.14, ADR 0204), a signup also goes in
+steps a client resumes with a flow token: ``/signup/verify`` takes the
+code, ``/signup/password`` the password, ``GET /signup/flow`` tells where
+the flow is, and ``/signup/resend`` sends the code again (``flows``).
 """
 
+import dataclasses
 from typing import Final, cast
 from uuid import UUID
 
-from fastapi import APIRouter, Request, status
+from fastapi import APIRouter, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from domainkit.contrib.messaging import task
@@ -67,11 +73,30 @@ from domainkit.http.access import Public
 from domainkit.http.errors import APIError, error_responses
 from domainkit.i18n import gettext, override
 
-from ._http import PASSWORD_MAX_LENGTH
+from ._http import PASSWORD_MAX_LENGTH, no_store
 from .captcha import captcha
 from .codes import SIGNUP, target_of
 from .events import UserSignedUp
 from .exceptions import InvalidUserField, UnknownUserField
+from .flows import (
+    LOGIN,
+    SET_PASSWORD,
+    SIGNUP_FLOW,
+    VERIFY_EMAIL,
+    VERIFY_MOBILE,
+    VERIFYING,
+    FlowExpired,
+    FlowOut,
+    FlowToken,
+    StartedOut,
+    at_step,
+    described,
+    find_flow,
+    new_flow,
+    resend_in,
+    step_flows,
+    too_soon,
+)
 from .hashers import amake_password
 from .models import (
     USERNAME_MAX_LENGTH,
@@ -82,7 +107,7 @@ from .models import (
 )
 from .recovery import (
     IDENTIFIER_MAX_LENGTH,
-    AcceptedOut,
+    CodeIn,
     EmailAddress,
     InvalidCode,
     code_context,
@@ -93,7 +118,7 @@ from .recovery import (
     send_mobile_verification,
     text_code,
 )
-from .repositories import PendingSignup
+from .repositories import PendingSignup, StepFlow
 from .settings import AuthSettings, auth_settings, identifier_fields
 from .throttling import (
     address_key,
@@ -102,6 +127,7 @@ from .throttling import (
     email_key,
     throttle,
 )
+from .tokens import utc_now
 from .uow import AuthUnitOfWork
 from .users import FieldValue, get_user_model, typed_fields
 from .validators import avalidate_password
@@ -186,6 +212,14 @@ class SignupCodeIn(BaseModel):
     password: str = Field(min_length=1, max_length=PASSWORD_MAX_LENGTH, repr=False)
 
 
+class SignupPasswordIn(BaseModel):
+    """The password of the account a signup flow makes (``/signup/password``)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    password: str = Field(min_length=1, max_length=PASSWORD_MAX_LENGTH, repr=False)
+
+
 class SignupTaken(APIError):
     """The username or the address got an account before the code was used (409)."""
 
@@ -207,14 +241,19 @@ class SignupTaken(APIError):
     "/signup",
     status_code=status.HTTP_202_ACCEPTED,
     dependencies=[Public, captcha("signup")],
+    response_model_exclude_none=True,
     responses=error_responses(
         status.HTTP_404_NOT_FOUND,
         status.HTTP_422_UNPROCESSABLE_CONTENT,
         status.HTTP_429_TOO_MANY_REQUESTS,
     ),
 )
-async def signup(body: SignupIn, request: Request) -> AcceptedOut:
+async def signup(body: SignupIn, request: Request, response: Response) -> StartedOut:
     """Check the account's fields; keep it until its code is used.
+
+    With step flows (``AUTH["STEP_FLOWS"]``, ADR 0204), the answer also
+    holds a ``flow_token`` and the ``next_step``, the same whatever
+    accounts exist, and the pending signup is kept ``SIGNUP_TTL``.
 
     Raises:
         APIError: 422 ``missing_value`` without an address (or, where
@@ -226,6 +265,7 @@ async def signup(body: SignupIn, request: Request) -> AcceptedOut:
         InvalidMobileNumber: The number is not in international form.
     """
     config = _enabled()
+    no_store(response)  # With step flows, it holds the flow's token.
     model = get_user_model()
     identifiers = identifier_fields(model)
     if body.mobile_number is not None and MOBILE_NUMBER not in identifiers:
@@ -274,19 +314,37 @@ async def signup(body: SignupIn, request: Request) -> AcceptedOut:
     candidate = model.create(
         password=PasswordHash.unusable(), **fields, **typed_fields(model, given)
     )
+    stepped = config.STEP_FLOWS.ENABLED
+    flow: dict[str, object] = {}
     async with AuthUnitOfWork() as uow:
         pending = await uow.signups.add(
             username=getattr(candidate, model.USERNAME_FIELD, None) or None,
             email=getattr(candidate, cast(str, model.EMAIL_FIELD)) or None,
             mobile_number=getattr(candidate, MOBILE_NUMBER, None),
-            ttl=config.CODE_TTL,
+            ttl=config.STEP_FLOWS.SIGNUP_TTL if stepped else config.CODE_TTL,
             fields=given,
         )
+        if stepped:
+            token, started = new_flow(
+                SIGNUP_FLOW,
+                VERIFY_MOBILE if texted else VERIFY_EMAIL,
+                target_of(contact),
+                expires_at=pending.expires_at,
+                now=pending.created_at,
+                signup_id=pending.id,
+            )
+            await uow.step_flows.add(started)
+            flow = {"flow_token": token, **described(started)}
         uow.defer(send_signup_code, signup_id=pending.id, **language_argument())
         await uow.commit()
+    return StartedOut(detail=_check_detail(texted), **flow)
+
+
+def _check_detail(texted: bool) -> str:
+    """What a signup's answer says: where to look for its code."""
     if texted:
-        return AcceptedOut(detail="Check your text messages to finish signing up.")
-    return AcceptedOut(detail="Check your email to finish signing up.")
+        return "Check your text messages to finish signing up."
+    return "Check your email to finish signing up."
 
 
 @router.post(
@@ -318,25 +376,8 @@ async def confirm_signup_code(body: SignupCodeIn, request: Request) -> None:
             pending = await uow.signups.get(proven.signup_id)
         if pending is not None and not pending.expired():
             number = _proved_number(pending, target)
-            model = get_user_model()
-            account = _account(model, pending, PasswordHash.unusable(), number)
-            # Raises: nothing is spent.
-            await avalidate_password(body.password, account)
-            password = PasswordHash(await amake_password(body.password))
-            await uow.signups.remove(pending.id)  # The code works once.
-            holders = await _unproved_holders(uow, pending, number)
-            if holders is None:
-                await uow.commit()
-                raise SignupTaken(pending, number)
-            for holder in holders:  # The code proved what they never did.
-                await _release(uow, holder, pending, number)
-            await uow.session.flush()  # A released number is free to insert.
-            user = await _make_account(uow, pending, password, number)
-            await uow.commit()
-            if number is None and pending.mobile_number:
-                await _hold(request, user, MOBILE_NUMBER, pending.mobile_number)
-            elif number is not None and pending.email:
-                await _hold(request, user, EMAIL, pending.email)
+            user = await _finish(uow, pending, number, body.password)
+            await _hold_other(request, user, pending, number)
             return
         await uow.commit()  # A wrong try stays counted.
     await count_failure(
@@ -348,6 +389,218 @@ async def confirm_signup_code(body: SignupCodeIn, request: Request) -> None:
     )
     await audit_refusal("auth.signup", "invalid_verification_code")
     raise InvalidCode
+
+
+@router.get(
+    "/signup/flow",
+    dependencies=[Public],
+    response_model_exclude_none=True,
+    responses=error_responses(status.HTTP_404_NOT_FOUND, status.HTTP_410_GONE),
+)
+async def signup_flow(token: FlowToken) -> FlowOut:
+    """Where the signup flow is: its ``next_step``, for a client that came back.
+
+    The same before its code comes back whatever accounts exist: a code
+    sent to an address an account proved says so to its reader alone.
+    """
+    _enabled()
+    step_flows()
+    return FlowOut(**described(await find_flow(token, SIGNUP_FLOW)))
+
+
+@router.post(
+    "/signup/resend",
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Public],
+    response_model_exclude_none=True,
+    responses=error_responses(
+        status.HTTP_404_NOT_FOUND,
+        status.HTTP_409_CONFLICT,
+        status.HTTP_410_GONE,
+        status.HTTP_429_TOO_MANY_REQUESTS,
+    ),
+)
+async def resend_signup_code(token: FlowToken, request: Request) -> FlowOut:
+    """Send the flow's code again, once ``RESEND_AFTER`` has passed.
+
+    Counted against ``AUTH.EMAIL_RATE`` per client address and per
+    address or number, as ``/signup`` is. The worker sends it as it sent
+    the first, or word that an account has the address.
+    """
+    config = _enabled()
+    step_flows()
+    flow = await find_flow(token, SIGNUP_FLOW)
+    at_step(flow, *VERIFYING)
+    if wait := resend_in(flow):
+        raise too_soon(wait)
+    async with AuthUnitOfWork() as uow:
+        pending = await uow.signups.get(cast(UUID, flow.signup_id))
+    contact = _contact(pending, flow)
+    await throttle(
+        request,
+        config.EMAIL_RATE,
+        [address_key(request, "signup"), email_key("signup", contact)],
+        action="auth.signup",
+        detail="Too many requests for mail; try again later.",
+    )
+    now = utc_now()
+    async with AuthUnitOfWork() as uow:
+        if not await uow.step_flows.sent(flow, at=now):
+            raise too_soon(resend_in(dataclasses.replace(flow, sent_at=now)))
+        if pending is not None:
+            uow.defer(send_signup_code, signup_id=pending.id, **language_argument())
+        await uow.commit()
+    detail = _check_detail(flow.next_step == VERIFY_MOBILE)
+    return FlowOut(detail=detail, **described(dataclasses.replace(flow, sent_at=now)))
+
+
+@router.post(
+    "/signup/verify",
+    dependencies=[Public],
+    response_model_exclude_none=True,
+    responses=error_responses(
+        status.HTTP_400_BAD_REQUEST,
+        status.HTTP_404_NOT_FOUND,
+        status.HTTP_409_CONFLICT,
+        status.HTTP_410_GONE,
+        status.HTTP_429_TOO_MANY_REQUESTS,
+    ),
+)
+async def verify_signup_code(
+    body: CodeIn, token: FlowToken, request: Request
+) -> FlowOut:
+    """Prove the address or the number with the code the flow sent; no account yet.
+
+    The code must be the one sent for this flow's signup. The password
+    then waits ``PROVED_TTL``, never past the flow's end. A wrong code
+    is counted as ``/signup/code`` counts it.
+    """
+    config = _enabled()
+    flows = step_flows()
+    flow = await find_flow(token, SIGNUP_FLOW)
+    at_step(flow, *VERIFYING)
+    moved = None
+    async with AuthUnitOfWork() as uow:
+        proven = await uow.verification_codes.check(SIGNUP, flow.target, body.code)
+        if proven is not None and proven.signup_id == flow.signup_id:
+            until = min(flow.expires_at, utc_now() + flows.PROVED_TTL)
+            if await uow.step_flows.advance(
+                flow, next_step=SET_PASSWORD, expires_at=until
+            ):
+                moved = dataclasses.replace(
+                    flow, next_step=SET_PASSWORD, expires_at=until
+                )
+        await uow.commit()  # A wrong try stays counted.
+    if moved is not None:
+        return FlowOut(**described(moved))
+    await count_failure(
+        request,
+        config.LOGIN_RATE,
+        address_key(request, "signup-confirm"),
+        action="auth.signup",
+        detail="Too many attempts; try again later.",
+    )
+    await audit_refusal("auth.signup", "invalid_verification_code")
+    raise InvalidCode
+
+
+@router.post(
+    "/signup/password",
+    dependencies=[Public],
+    response_model_exclude_none=True,
+    responses=error_responses(
+        status.HTTP_404_NOT_FOUND,
+        status.HTTP_409_CONFLICT,
+        status.HTTP_410_GONE,
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
+        status.HTTP_503_SERVICE_UNAVAILABLE,
+    ),
+)
+async def set_signup_password(
+    body: SignupPasswordIn, token: FlowToken, request: Request
+) -> FlowOut:
+    """Make the account the flow proved, with this password; the flow ends.
+
+    As ``/signup/code`` makes it, once the code came back at
+    ``/signup/verify``: a password the validators refuse leaves the flow
+    at this step. The client then logs in (``next_step`` ``login``), so
+    that every login goes through ``/login``'s checks (ADR 0204).
+
+    Raises:
+        SignupTaken: The username, the address, or the number got an
+            account first; the flow ends.
+    """
+    _enabled()
+    step_flows()
+    flow = await find_flow(token, SIGNUP_FLOW)
+    at_step(flow, SET_PASSWORD)
+    async with AuthUnitOfWork() as uow:
+        pending = await uow.signups.get(cast(UUID, flow.signup_id))
+        if pending is None or pending.expired():
+            raise FlowExpired  # Made at /signup/code, or taken.
+        number = _proved_number(pending, flow.target)
+        user = await _finish(uow, pending, number, body.password, flow)
+    await _hold_other(request, user, pending, number)
+    return FlowOut(next_step=LOGIN)
+
+
+async def _finish(
+    uow: AuthUnitOfWork,
+    pending: PendingSignup,
+    number: str | None,
+    password: str,
+    flow: StepFlow | None = None,
+) -> AbstractBaseUser:
+    """Make the account ``pending`` asks for, with ``password``; commit.
+
+    A password the validators refuse raises before anything is spent. The
+    ``flow`` it finishes, if any, ends with it.
+
+    Raises:
+        FlowExpired: Another request finished ``flow``.
+        SignupTaken: What the code proved got an account first; the
+            pending signup is gone.
+    """
+    model = get_user_model()
+    account = _account(model, pending, PasswordHash.unusable(), number)
+    # Raises: nothing is spent.
+    await avalidate_password(password, account)
+    hashed = PasswordHash(await amake_password(password))
+    if flow is not None and not await uow.step_flows.finish(flow):
+        raise FlowExpired
+    await uow.signups.remove(pending.id)  # The code works once.
+    holders = await _unproved_holders(uow, pending, number)
+    if holders is None:
+        await uow.commit()
+        raise SignupTaken(pending, number)
+    for holder in holders:  # The code proved what they never did.
+        await _release(uow, holder, pending, number)
+    await uow.session.flush()  # A released number is free to insert.
+    user = await _make_account(uow, pending, hashed, number)
+    await uow.commit()
+    return user
+
+
+async def _hold_other(
+    request: Request, user: AbstractBaseUser, pending: PendingSignup, number: str | None
+) -> None:
+    """Hold what the signup gave and its code did not prove (``_hold``)."""
+    if number is None and pending.mobile_number:
+        await _hold(request, user, MOBILE_NUMBER, pending.mobile_number)
+    elif number is not None and pending.email:
+        await _hold(request, user, EMAIL, pending.email)
+
+
+def _contact(pending: PendingSignup | None, flow: StepFlow) -> str:
+    """Where a signup flow's code goes, as ``/signup`` counted it.
+
+    The flow's target, where the pending signup is gone: nothing is sent.
+    """
+    if pending is None:
+        return flow.target
+    if flow.next_step == VERIFY_MOBILE:
+        return cast(str, pending.mobile_number)
+    return cast(str, pending.email)
 
 
 async def send_signup_code(signup_id: UUID, language: str | None = None) -> None:
