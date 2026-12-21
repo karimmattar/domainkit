@@ -10,9 +10,13 @@ and mail, and mount the router::
 ``POST /signup`` (anyone) takes an email address (or, where numbers
 identify users, a ``mobile_number`` alone), a username where usernames
 identify users (``AUTH.IDENTIFIERS``), and no password; a user model's other
-``REQUIRED_FIELDS`` (``signup_fields()``) come under ``fields``, each
-checked by its type and markers as any change to a user is. The fields
-are checked at once: a refusal there says nothing about other accounts.
+``REQUIRED_FIELDS`` (``signup_fields()``) come under ``fields``, every one,
+with any of its ``SIGNUP_OPTIONAL_FIELDS`` (``signup_optional_fields()``,
+since 2.13), each checked by its type and markers as any change to a user
+is. The fields are checked at once: a refusal there says nothing about
+other accounts. Whether optional fields are given changes neither the
+answer nor the work done; they are kept with the pending signup and set
+on the account its code makes.
 Then the request is kept as a pending signup, and it answers 202, doing
 the same work whatever accounts exist. The worker sends a code of 6
 digits (ADR 0126) to the address, or by text message to a number given
@@ -167,7 +171,9 @@ class SignupIn(BaseModel):
     """Where ``mobile_number`` identifies users: the code goes to it when no
     email address is given."""
     fields: dict[str, FieldValue] = Field(default_factory=dict)
-    """The user model's other ``REQUIRED_FIELDS`` (``signup_fields()``)."""
+    """The user model's other ``REQUIRED_FIELDS`` (``signup_fields()``), every
+    one, and any of its ``SIGNUP_OPTIONAL_FIELDS``
+    (``signup_optional_fields()``, since 2.13)."""
 
 
 class SignupCodeIn(BaseModel):
@@ -585,7 +591,8 @@ def _given(
 ) -> dict[str, FieldValue]:
     """``fields``, if they are the model's ``signup_fields()``, every one.
 
-    But those the signup takes on their own (``_own``).
+    But those the signup takes on their own (``_own``); with any of its
+    ``signup_optional_fields()``, which may be left out.
 
     Raises:
         UnknownUserField: A field is not one a signup gives.
@@ -593,7 +600,8 @@ def _given(
     """
     own = _own(model, identifiers)
     wanted = [name for name in model.signup_fields() if name not in own]
-    if unknown := sorted(set(fields) - set(wanted)):
+    allowed = set(wanted) | model.signup_optional_fields()
+    if unknown := sorted(set(fields) - allowed):
         raise UnknownUserField(
             f"These user fields cannot be given here: {', '.join(unknown)}."
         )

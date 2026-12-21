@@ -10,6 +10,26 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ## [Unreleased]
 
+### Added
+
+- A user model's `SIGNUP_OPTIONAL_FIELDS` names fields `POST /signup` may
+  take under `fields`, beside the required ones: any of them, or none.
+  Each is typed and held to its markers at `/signup`, kept with the
+  pending signup, and set on the account `/signup/code` makes; the answer
+  and the work done are the same with them or without. Startup refuses
+  one the model lacks, one outside `editable_fields()`, the username, the
+  email, an identifier, and one in `REQUIRED_FIELDS`. `createsuperuser`
+  and a provider's signup still ask for `REQUIRED_FIELDS` alone. Empty by
+  default: a project that lists none sees no change
+  ([The user model](docs/auth/users.md), ADR 0203).
+
+### Fixed
+
+- `AbstractUser`'s `first_name` and `last_name` hold at most 150
+  characters, the length of their columns: a longer
+  one is `422 invalid_field` at signup and in the admin API, where on
+  PostgreSQL it was a database error (ADR 0203).
+
 ## [2.12.0] - 2026-12-15
 
 2.12 answers a project's notes on 2.11 (A17, A27, D2, U10), with nothing

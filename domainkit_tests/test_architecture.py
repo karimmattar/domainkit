@@ -1351,7 +1351,11 @@ def test_importing_the_problems_loads_no_web_framework() -> None:
         "domainkit.utils",
         "domainkit.utils.module_loading",
     }
-    assert under("starlette") == {"starlette", "starlette.exceptions"}
+    # Newer Starlette keeps its version in a module of its own (``_version``).
+    assert under("starlette") - {"starlette._version"} == {
+        "starlette",
+        "starlette.exceptions",
+    }
     assert under("fastapi", "sqlalchemy", "anyio", "httpx2", "multipart") == set()
 
 

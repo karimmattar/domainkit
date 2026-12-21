@@ -22,7 +22,14 @@ from uuid import UUID, uuid4
 
 from domainkit import clock
 from domainkit.contrib.contenttypes import ContentType
-from domainkit.ddd import AggregateRoot, Entity, Personal, Sensitive, ValueObject
+from domainkit.ddd import (
+    AggregateRoot,
+    Entity,
+    MaxLength,
+    Personal,
+    Sensitive,
+    ValueObject,
+)
 from domainkit.signing import derive_key
 
 from .events import (
@@ -85,6 +92,8 @@ answers without building the relationships (``principals``)."""
 EVERY: Final = "*"
 """``GRANTED``'s key for every permission a user holds, directly or by group."""
 USERNAME_MAX_LENGTH: Final = 150
+NAME_MAX_LENGTH: Final = 150
+"""The longest ``first_name`` or ``last_name``: their columns' length."""
 MOBILE_NUMBER_MAX_LENGTH: Final = 16
 """A number in international form (E.164): ``+``, then at most 15 digits."""
 _MOBILE_NUMBER: Final = re.compile(r"\+[1-9][0-9]{6,14}")
@@ -295,6 +304,14 @@ class AbstractBaseUser(AggregateRoot[UserId]):
     """
     READ_ONLY_FIELDS: ClassVar[frozenset[str]] = frozenset()
     """Fields the admin API shows to staff but never changes."""
+    SIGNUP_OPTIONAL_FIELDS: ClassVar[frozenset[str]] = frozenset()
+    """Fields ``POST /signup`` may take under ``fields``, beside those it must.
+
+    Any of them may be given, or none (*new in 2.13*). Each must be in
+    ``editable_fields()``, and none an identifier, the username, the
+    email, or in ``REQUIRED_FIELDS``: startup refuses it otherwise.
+    ``createsuperuser`` and a provider's signup never ask for them.
+    """
     is_authenticated: ClassVar[bool] = True
     is_anonymous: ClassVar[bool] = False
 
@@ -496,10 +513,29 @@ class AbstractBaseUser(AggregateRoot[UserId]):
 
         ``/signup`` takes them under ``fields``, as ``createsuperuser``
         asks for them: a phone number declared with its markers is the
-        whole of a field a new account must give.
+        whole of a field a new account must give. Every one is required;
+        those a signup may leave out are ``signup_optional_fields()``.
         """
         named = {cls.USERNAME_FIELD, cls.EMAIL_FIELD}
         return tuple(name for name in cls.REQUIRED_FIELDS if name not in named)
+
+    @classmethod
+    def signup_optional_fields(cls) -> frozenset[str]:
+        """``SIGNUP_OPTIONAL_FIELDS`` that a stranger may set (*new in 2.13*).
+
+        ``/signup`` takes any of them under ``fields``, beside
+        ``signup_fields()``. Never one outside ``editable_fields()`` (so
+        never credentials, status, grants, or a read-only field), the
+        username, the email, an ``IDENTIFIER_FIELDS``, or a required
+        field: startup refuses those, and this leaves them out all the same.
+        """
+        named = {
+            cls.USERNAME_FIELD,
+            cls.EMAIL_FIELD,
+            *getattr(cls, "IDENTIFIER_FIELDS", ()),
+            *cls.REQUIRED_FIELDS,
+        }
+        return (cls.SIGNUP_OPTIONAL_FIELDS & cls.editable_fields()) - named
 
     @classmethod
     def admin_fields(cls) -> frozenset[str]:
@@ -582,8 +618,10 @@ class AbstractUser(AbstractBaseUser):
     mobile_number_verified: bool = False
     """Whether the user proved they receive texts at ``mobile_number``; a new
     one resets it."""
-    first_name: Annotated[str, Personal(of="id")] = ""
-    last_name: Annotated[str, Personal(of="id")] = ""
+    first_name: Annotated[str, Personal(of="id"), MaxLength(NAME_MAX_LENGTH)] = ""
+    """At most ``NAME_MAX_LENGTH`` characters, its column's length (since 2.13)."""
+    last_name: Annotated[str, Personal(of="id"), MaxLength(NAME_MAX_LENGTH)] = ""
+    """At most ``NAME_MAX_LENGTH`` characters, its column's length (since 2.13)."""
     is_staff: bool = False
     date_joined: datetime = field(default_factory=_now)
 

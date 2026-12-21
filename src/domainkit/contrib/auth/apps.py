@@ -60,7 +60,12 @@ from .models import HIDDEN_FIELDS, PROTECTED_FLOOR, AbstractBaseUser, AbstractUs
 from .permissions import declared_permissions, sync_permissions
 from .principals import invalidate_all, stamp_committed, stamp_pending, watch
 from .routing import AccountRoutes, on_account_routes
-from .settings import PRINCIPAL_TTL, AuthSettings, auth_settings
+from .settings import (
+    PRINCIPAL_TTL,
+    AuthSettings,
+    auth_settings,
+    configured_identifiers,
+)
 from .tables import (
     DEFAULT_USER_TABLES,
     listing_field,
@@ -1199,7 +1204,42 @@ def _user_model(path: str) -> type[AbstractBaseUser]:
             f"AUTH.USER_MODEL: EDITABLE_FIELDS of {path!r} names fields that change "
             f"only through their own methods: {', '.join(fixed)}."
         )
+    _check_signup_optional(path, model, fields)
     return model
+
+
+def _check_signup_optional(
+    path: str, model: type[AbstractBaseUser], fields: set[str]
+) -> None:
+    """Refuse a ``SIGNUP_OPTIONAL_FIELDS`` a stranger must not set at ``/signup``.
+
+    A field the model lacks; one outside ``editable_fields()`` (credentials,
+    status, grants, ``READ_ONLY_FIELDS``); the username, the email, or an
+    identifier, which come under keys of their own and are proved by codes
+    (ADR 0171); and one ``REQUIRED_FIELDS`` names already (ADR 0203).
+    """
+    optional = model.SIGNUP_OPTIONAL_FIELDS
+    named = {
+        model.USERNAME_FIELD,
+        model.EMAIL_FIELD,
+        *getattr(model, "IDENTIFIER_FIELDS", ()),
+        *configured_identifiers(),
+    }
+    refusals = (
+        (optional - fields, "names fields {path!r} lacks"),
+        (optional & named, "names the username, the email, or identifiers of {path!r}"),
+        (
+            (optional & fields) - model.editable_fields(),
+            "names fields that are not in editable_fields() of {path!r}",
+        ),
+        (optional & set(model.REQUIRED_FIELDS), "names REQUIRED_FIELDS of {path!r}"),
+    )
+    for refused, says in refusals:
+        if refused:
+            raise ImproperlyConfigured(
+                f"AUTH.USER_MODEL: SIGNUP_OPTIONAL_FIELDS {says.format(path=path)}: "
+                f"{', '.join(sorted(refused))}."
+            )
 
 
 def _user_table(config: AuthSettings, model: type[AbstractBaseUser]) -> Table:

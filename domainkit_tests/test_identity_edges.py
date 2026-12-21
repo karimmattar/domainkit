@@ -298,6 +298,12 @@ def test_accounts_inactive_gone_or_unmakeable(
         account_for("idp", Claims("sub-4", "bo@example.com", email_verified=True))
     )
     assert named.get_username() == "id-sub-4"
+    # Optional signup fields do not stop a provider's signup (since 2.13).
+    monkeypatch.setattr(User, "SIGNUP_OPTIONAL_FIELDS", frozenset({"first_name"}))
+    optional = run_async(
+        account_for("idp", Claims("sub-6", "di@example.com", email_verified=True))
+    )
+    assert optional.get_username() == "di@example.com"
     monkeypatch.setattr(User, "REQUIRED_FIELDS", ("email", "first_name"))
     with pytest.raises(NoAccount, match="fields"):
         run_async(
