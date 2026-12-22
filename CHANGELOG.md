@@ -16,6 +16,18 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   digest Docker Hub serves today (`sha256:608ead8…`, 2026-12-19). A
   project made earlier keeps its pin until it moves it.
 
+### Fixed
+
+- The Kafka broker's consumer no longer stops under a commit on its way.
+  A delivery may answer as its subscription is cancelled; its commit
+  then reconnected to the group coordinator after the consumer had closed
+  its connections, and left that connection open (`ResourceWarning:
+  Unclosed AIOKafkaConnection`, the integration job's flaky failure since
+  2.13). Closing now waits up to a second for the messages it handed out
+  to be answered and up to `PUBLISH_TIMEOUT` for their commits, then
+  leaves the group; an answer after that commits nothing, and its message
+  comes again, as any unanswered one does.
+
 ### Security
 
 - CI's dependency audit ignores CVE-2026-137940, a crash in Pillow's

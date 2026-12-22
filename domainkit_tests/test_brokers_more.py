@@ -34,6 +34,7 @@ from aiokafka.errors import (
 )
 
 from domainkit.broker import BrokerRefused, BrokerUnavailable, Delivery
+from domainkit.broker import kafka as kafka_module
 from domainkit.broker.handler import connect_broker
 from domainkit.broker.kafka import KafkaBroker
 from domainkit.broker.nats_jetstream import NatsBroker
@@ -364,6 +365,10 @@ class FakeKafka:
         self.fail_start = False
         self.fail_send: Exception | None = None
         self.fail_commit = False
+        self.commit_gate: asyncio.Event | None = None
+        """Set: a commit waits for it, as one on its way to the cluster."""
+        self.consumer_events: list[str] = []
+        """The consumers' commits and stops, in order."""
         self.options: dict[str, Any] = {}
         fake = self
 
@@ -433,7 +438,7 @@ class FakeKafka:
                     raise ConnectionError
 
             async def stop(self) -> None:
-                pass
+                fake.consumer_events.append("stop")
 
             async def getmany(
                 self, timeout_ms: int, max_records: int
@@ -455,9 +460,12 @@ class FakeKafka:
                 return batches
 
             async def commit(self, offsets: dict[Any, int]) -> None:
+                if fake.commit_gate is not None:
+                    await fake.commit_gate.wait()
                 if fake.fail_commit:
                     raise RuntimeError("rebalance")
                 fake.committed.update(offsets)
+                fake.consumer_events.append("commit")
 
         self.AIOKafkaAdminClient = Admin
         self.AIOKafkaProducer = Producer
@@ -496,6 +504,65 @@ async def test_kafka_commits_only_what_every_earlier_message_has() -> None:
     (fourth,) = await puller.fetch(1)
     await puller.ack(fourth)  # A refused commit is logged: delivered again later.
     await puller.close()
+
+
+async def test_a_kafka_puller_closes_after_the_commits_on_their_way(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A delivery answering as its subscription is cancelled: close waits for it.
+
+    A commit still on its way when the consumer stopped reconnected after
+    the consumer had closed its connections, and left that one open: the
+    flaky integration job of 2.13.
+    """
+    monkeypatch.setattr(kafka_module, "ANSWER_GRACE", 0.05)
+    fake = FakeKafka()
+    broker = KafkaBroker(config("kafka://k:9092"), kafka=fake)
+    await broker.declare(["q"])
+    for number in range(3):
+        await broker.publish("q", b"x", message_id=str(number))
+    puller = await broker.puller(["q"])
+    first, second, third = await puller.fetch(3)
+    fake.commit_gate = asyncio.Event()
+
+    cancelled = asyncio.create_task(puller.ack(first))
+    await asyncio.sleep(0)  # Its commit is on its way.
+    cancelled.cancel()  # Its delivery goes; the commit it sent does not.
+    await asyncio.gather(cancelled, return_exceptions=True)
+    answering = asyncio.create_task(puller.ack(second))
+    await asyncio.sleep(0)
+    closing = asyncio.create_task(puller.close())
+    await asyncio.sleep(0.01)
+    assert fake.consumer_events == []  # Not stopped under the commits.
+    fake.commit_gate.set()
+    await closing
+    await answering
+    assert fake.consumer_events == ["commit", "commit", "stop"]
+    assert fake.committed == {"t.q": 2}
+
+    await puller.ack(third)  # Answered after close: nothing committed.
+    assert fake.committed == {"t.q": 2}
+
+
+async def test_a_kafka_puller_stops_a_commit_that_never_ends(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A commit with no answer holds close for ``PUBLISH_TIMEOUT`` only."""
+    monkeypatch.setattr(kafka_module, "ANSWER_GRACE", 0.05)
+    fake = FakeKafka()
+    broker = KafkaBroker(config("kafka://k:9092", PUBLISH_TIMEOUT=0.05), kafka=fake)
+    await broker.declare(["q"])
+    await broker.publish("q", b"x", message_id="1")
+    puller = await broker.puller(["q"])
+    (message,) = await puller.fetch(1)
+    fake.commit_gate = asyncio.Event()
+    answering = asyncio.create_task(puller.ack(message))
+    await asyncio.sleep(0)
+
+    await asyncio.wait_for(puller.close(), WAIT)
+    assert fake.consumer_events == ["stop"]
+    answering.cancel()
+    await asyncio.gather(answering, return_exceptions=True)
 
 
 async def test_kafka_failures_are_named() -> None:
