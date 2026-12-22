@@ -143,7 +143,7 @@ images = ["pillow (>=13.0.0,<14.0.0)"]
 # domainkit.http.uploads): pypdf reads and lays text over PDFs, lxml keeps
 # a Word document's XML as it was written, nh3 cleans rich text.
 documents = [
-    "pypdf (>=6.21.4,<7.0.0)",
+    "pypdf (>=7.2.0,<7.3.0)",
     "lxml (>=6.1.3,<7.0.0)",
     "nh3 (>=0.3.7,<0.4.0)",
 ]
