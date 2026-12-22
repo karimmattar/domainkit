@@ -1,6 +1,6 @@
 # 0195. Move the outgoing client below the adapters, and hold module state to its resets
 
-- Status: Accepted
+- Status: Accepted; amended 2026-12-22 (at the end)
 - Date: 2026-11-18
 - Amends: [0003](0003-enforced-layer-rules.md), [0050](0050-outgoing-http-client.md), [0113](0113-reset-module-state-through-public-resets-the-plugin-calls.md), [0188](0188-write-down-the-cores-layering-and-hold-the-boundaries-it-draws.md)
 
@@ -266,3 +266,24 @@ Options weighed:
    <https://import-linter.readthedocs.io/en/stable/contract_types/layers/>
 5. Celery, *celery.app.registry*:
    <https://docs.celeryq.dev/en/stable/reference/celery.app.registry.html>
+
+## Amendment (2026-12-22): 2.15 deprecates the 2.8 paths
+
+The paths stayed unwarned through 2.14, so 3.0 could not remove them.
+2.15 deprecates them: a name read through `domainkit.http.client` or
+`domainkit.http.guard` warns (`DomainkitDeprecationWarning`), naming
+its module in `domainkit.outbound`, and is the same object. A dunder
+(`__path__`, `__wrapped__`), which tools ask any module for, and a
+missing name do not warn. Setting and deleting through a view do not
+warn either: a patch read the name first, which warned, and its undo
+runs at a test's teardown, where a warning turned error would leave the
+patch in place for the tests after it.
+
+The layer rules already let the infrastructure layer import
+`domainkit.outbound`, which no default rule forbids it, and the
+exception that lifted the old path lifts the new one from a project's
+rule on `domainkit.http` (`MOVED`): the move passes `check` with no
+error and no `architecture.W001`. 3.0 removes both views and the
+exception for `domainkit.http.client`; the client's logger keeps its
+name.
+

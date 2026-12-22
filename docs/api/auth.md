@@ -305,7 +305,11 @@ Password resets and email verification, by links sent by email.
 
 ## `domainkit.contrib.auth.sca`
 
-Transactions authorized for one amount and one payee (PSD2's dynamic linking).
+Transactions authorized for one amount and one payee (PSD2's dynamic
+linking). Deprecated in 2.15, removed in 3.0: each name warns when it is
+read, and is the same object as before; declare a payment as an
+[`Action`](#domainkitcontribauthactions) instead
+([upgrading.md](../upgrading.md#move-from-authsca-to-action-authorizations)).
 
 - `InvalidTransaction`: The amount, payee, or purpose cannot be authorized as given.
 - `ScaChallenge`: A transaction waiting for its user's authorization, or holding it.

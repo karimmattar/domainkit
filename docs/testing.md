@@ -1206,7 +1206,7 @@ from domainkit.contrib.auth.testing import create_user
 from domainkit.testing import (
     TestClient,
     approve_request,
-    confirm_sca,
+    confirm_authorization,
     enrol_totp,
     step_up,
 )
@@ -1223,9 +1223,9 @@ def test_a_large_transfer_needs_an_approver(client: TestClient, freeze_time) -> 
     step_up(as_maker, app)
     body = {"card_id": card_id, "amount": {"amount": "5000.00", "currency": "USD"}}
     asked = as_maker.post(f"{URL}/transfers/authorize", json=body)
-    authorization = confirm_sca(as_maker, asked.json()["challenge"], app)
+    authorization = confirm_authorization(as_maker, asked.json()["id"], app)
     pending = as_maker.post(
-        f"{URL}/transfers", json=body, headers={"X-Authorization": authorization}
+        f"{URL}/transfers", json=body, headers={"Action-Authorization": authorization}
     )
     assert pending.status_code == 202
     # An approver, with an app of their own, steps up and approves it:
@@ -1243,7 +1243,7 @@ class; `tests/payments/test_transfers.py` uses it.
 | `enrol_totp(client, password, *, prefix="/auth")` | Turns the app on for the client's user, with the user's password, and returns an `Authenticator`. |
 | `Authenticator.code()` | A code that never repeats a 30-second step: the service refuses a step it has seen, so a second code in one step moves a frozen clock to the next step's start. It refuses without a frozen clock. |
 | `step_up(client, app, *, prefix="/auth")` | Steps the user up with a code. |
-| `confirm_sca(client, challenge, app, *, prefix="/auth")` | Confirms an SCA challenge with a code; returns the authorization. |
+| `confirm_sca(client, challenge, app, *, prefix="/auth")` | Confirms an SCA challenge with a code; returns the authorization. Deprecated in 2.15 with `auth.sca`: `confirm_authorization` ([upgrading.md](upgrading.md#move-from-authsca-to-action-authorizations)). |
 | `authorize_act(client, url, app=None, *, json=None, password=None, prefix="/auth", if_match=None)` | *New in 2.5.* Asks for an authorization of the act at `url` (`POST <url>/authorization`, with the act's body, and `If-Match` if given, since 2.8), confirms it, and returns `<id>.<code>` for its `Action-Authorization` header. |
 | `confirm_authorization(client, authorization_id, app=None, *, password=None, prefix="/auth")` | *New in 2.5.* Confirms an action authorization asked elsewhere; returns `<id>.<code>`. |
 | `approve_request(client, url)` | Reads the approval request's fingerprint, then approves that version; returns the answer. |

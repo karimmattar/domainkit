@@ -1076,6 +1076,9 @@ def snippet_problems(page: Path, root: Path = ROOT) -> list[str]:
     return problems
 
 
+@pytest.mark.filterwarnings(  # The pages of a deprecated API show its imports.
+    "ignore::domainkit.deprecation.DomainkitDeprecationWarning"
+)
 def test_every_python_snippet_parses_and_imports_what_is_there() -> None:
     """A reader can paste a snippet: it is Python, and its imports exist."""
     assert [
