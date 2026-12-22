@@ -10,6 +10,28 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ## [Unreleased]
 
+## [2.15.1] - 2026-12-22
+
+The release of 2.15.0 stopped before publishing: on the day it was cut,
+pypdf published a fix for a high-severity advisory, and the release's
+dependency audit refused the pypdf that 2.15.0 allowed. So 2.15.0 reached
+no package index, and 2.15.1 is the first published 2.15 release, with
+2.15.0's changes (below) and a newer pypdf. Upgrade from 2.14 to 2.15.1
+as the 2.15.0 entries and [upgrading.md](docs/upgrading.md#214-to-215)
+describe.
+
+### Security
+
+- The `documents` extra needs pypdf 7.2 or newer (`>=7.2.0,<8.0.0`, was
+  `>=6.21.4,<7.0.0`). Before 7.2, a PDF with crafted CMap entries made
+  pypdf use excessive memory (CVE-2026-150312, GHSA-vxwm-8m4v-3m2w), and
+  domainkit opens uploaded PDFs with pypdf in the strict upload check
+  (`CHECKED_PDF`) and in `domainkit.documents`. pypdf 7 also refuses
+  an object stream whose index does not rise. A file like that took the
+  check's clock to stop; it is now refused at once as unreadable. A page
+  whose `/Resources` or `/Contents` is not a dictionary or a stream is
+  laid over as pypdf 7 reads it, without them, rather than refused.
+
 ## [2.15.0] - 2026-12-22
 
 2.15 deprecates two things 3.0 removes, and changes nothing else a
@@ -10445,8 +10467,9 @@ First version, extracted from a production service template.
 - `domainkit.testing`: a pytest plugin with migrated `database` and `client`
   fixtures, used by the tests `startdomain` generates.
 
-[Unreleased]: https://github.com/karimmattar/domainkit/compare/v2.15.0...HEAD
-[2.15.0]: https://github.com/karimmattar/domainkit/compare/v2.14.0...v2.15.0
+[Unreleased]: https://github.com/karimmattar/domainkit/compare/v2.15.1...HEAD
+[2.15.1]: https://github.com/karimmattar/domainkit/compare/v2.14.0...v2.15.1
+[2.15.0]: https://github.com/karimmattar/domainkit/commit/9a8ee0e3b793c5d941639d361da8ee39b468a045
 [2.14.0]: https://github.com/karimmattar/domainkit/compare/v2.13.0...v2.14.0
 [2.13.0]: https://github.com/karimmattar/domainkit/compare/v2.12.0...v2.13.0
 [2.12.0]: https://github.com/karimmattar/domainkit/compare/v2.11.0...v2.12.0

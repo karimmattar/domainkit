@@ -45,6 +45,10 @@ working through 2.x and warns with `DomainkitDeprecationWarning`, so
 finds what still uses it (step 2 of [How to upgrade](#how-to-upgrade)).
 There is no migration to make.
 
+2.15.0 was never published: its release stopped before reaching PyPI.
+Upgrade to 2.15.1, the first published 2.15 release, which has the same
+changes and needs pypdf 7.2 or newer for the `documents` extra.
+
 - `auth.sca`, its routes, `AUTH["SCA"]`, and the phone's transactions
   routes: declare a payment as an `Action`
   ([below](#move-from-authsca-to-action-authorizations)).
