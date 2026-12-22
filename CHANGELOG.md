@@ -10,6 +10,19 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ## [Unreleased]
 
+## [2.14.0] - 2026-12-22
+
+2.14 lets signup and password reset go in steps a client resumes, behind
+`AUTH["STEP_FLOWS"]` (ADR 0204), and can tell a user when their password
+is reset, a second factor changes, or their address or number is
+replaced (`AUTH.SECURITY_NOTICES`); both are off by default. It fixes a
+500 on a signed value holding a lone surrogate, an aiosqlite connection
+left unclosed at shutdown, and the Kafka consumer's connection leak
+behind the integration job's flaky failure. The top-level domains are
+IANA's list of 2026-12-22, unchanged. A new table,
+`domainkit_auth_flows`: make and run the migration, and read
+[upgrading.md](docs/upgrading.md#213-to-214) before you deploy.
+
 ### Added
 
 - Signup and password reset in steps a client resumes (ADR 0204), behind
@@ -10388,7 +10401,8 @@ First version, extracted from a production service template.
 - `domainkit.testing`: a pytest plugin with migrated `database` and `client`
   fixtures, used by the tests `startdomain` generates.
 
-[Unreleased]: https://github.com/karimmattar/domainkit/compare/v2.13.0...HEAD
+[Unreleased]: https://github.com/karimmattar/domainkit/compare/v2.14.0...HEAD
+[2.14.0]: https://github.com/karimmattar/domainkit/compare/v2.13.0...v2.14.0
 [2.13.0]: https://github.com/karimmattar/domainkit/compare/v2.12.0...v2.13.0
 [2.12.0]: https://github.com/karimmattar/domainkit/compare/v2.11.0...v2.12.0
 [2.11.0]: https://github.com/karimmattar/domainkit/compare/v2.10.0...v2.11.0
