@@ -252,6 +252,7 @@ def test_an_old_path_s_dunders_and_missing_names_do_not_warn() -> None:
         warnings.simplefilter("error")
         assert old_client.__all__ == client.__all__
         assert not hasattr(old_client, "__wrapped__")
+        assert old_client.__getattr__("__doc__") is client.__doc__  # The module's own.
         with pytest.raises(AttributeError):
             _ = old_guard.nothing_here
 

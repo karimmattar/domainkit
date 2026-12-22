@@ -84,6 +84,7 @@ def test_its_dunders_and_missing_names_do_not_warn() -> None:
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         assert not hasattr(sca, "__wrapped__")
+        assert sca.__getattr__("__doc__") is _sca.__doc__  # The implementation's.
         assert "router" in sca.__all__
         with pytest.raises(AttributeError):
             _ = sca.nothing_here
