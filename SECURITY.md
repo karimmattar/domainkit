@@ -59,6 +59,7 @@ boundary by boundary, and what is left to a project.
 | Advisory | Package | Why it does not apply |
 | --- | --- | --- |
 | PYSEC-2026-1325 (CVE-2024-23342) | `ecdsa`, through the `immudb` extra | A timing attack on signing, key generation, and ECDH. immudb's SDK uses `ecdsa` only to verify the server's state signatures with its public key, which the advisory states is unaffected. No fix is planned upstream. CI's pip-audit ignores this one advisory, and `osv-scanner.toml` does for OpenSSF Scorecard's scan. |
+| CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9) | `pillow`, through the `images` extra | `ImageMath`'s integer divide and modulo crash the process (SIGFPE) on `INT32_MIN` divided by `-1`, a value a crafted TIFF can carry. domainkit never calls `ImageMath`: `thumbnail` only opens, scales and saves. All Pillow releases up to 13.0.0 are affected and no fix is out yet (2026-12-22). CI's pip-audit and `osv-scanner.toml` ignore it until one is, and then the `images` floor moves to it. A project that runs `ImageMath` on uploaded images itself should not ignore it. |
 
 ## How this repository stays secure
 

@@ -699,8 +699,10 @@ jobs:
       - run: poetry sync --all-extras --with dev
       # PYSEC-2026-1325 (CVE-2024-23342): a timing attack on ecdsa signing.
       # immudb's SDK only verifies signatures with ecdsa, which the advisory
-      # says is unaffected, and no fix is planned. See SECURITY.md.
-      - run: poetry run pip-audit --progress-spinner off --ignore-vuln PYSEC-2026-1325
+      # says is unaffected, and no fix is planned. CVE-2026-137940: Pillow's
+      # ImageMath can crash on INT32_MIN divided by -1; domainkit never calls
+      # ImageMath, and no fixed Pillow is out yet. See SECURITY.md.
+      - run: poetry run pip-audit --progress-spinner off --ignore-vuln PYSEC-2026-1325 --ignore-vuln CVE-2026-137940
       # The build job's tools (build-tools.txt), pinned with their hashes:
       # Renovate cannot update that file, so an advisory shows here.
       - run: >-
@@ -936,7 +938,7 @@ jobs:
       # the audit job reads is older. Like the job, it gates nothing.
       - run: >-
           .newest/bin/python -m pip_audit --progress-spinner off
-          --ignore-vuln PYSEC-2026-1325
+          --ignore-vuln PYSEC-2026-1325 --ignore-vuln CVE-2026-137940
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -983,7 +985,7 @@ jobs:
       # it is, and moved past it (INFRA-15). Like the job, it gates nothing.
       - run: >-
           .oldest/bin/python -m pip_audit --progress-spinner off
-          --ignore-vuln PYSEC-2026-1325
+          --ignore-vuln PYSEC-2026-1325 --ignore-vuln CVE-2026-137940
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -141,7 +141,7 @@ jobs:
       # PYSEC-2026-1325 (CVE-2024-23342): a timing attack on ecdsa signing.
       # immudb's SDK only verifies signatures with ecdsa, which the advisory
       # says is unaffected, and no fix is planned. See SECURITY.md.
-      - run: poetry run pip-audit --progress-spinner off --ignore-vuln PYSEC-2026-1325
+      - run: poetry run pip-audit --progress-spinner off --ignore-vuln PYSEC-2026-1325 --ignore-vuln CVE-2026-137940
       # The build job's tools (build-tools.txt), pinned with their hashes:
       # Renovate cannot update that file, so an advisory shows here.
       - run: >-
@@ -164,7 +164,7 @@ jobs:
           extras="$(python -c 'import tomllib; print(",".join(tomllib.load(open("pyproject.toml", "rb"))["project"]["optional-dependencies"]))')"
           python -m venv .ranges
           .ranges/bin/python -m pip install "$(ls dist/*.whl)[$extras]"
-          poetry run pip-audit --progress-spinner off --ignore-vuln PYSEC-2026-1325 \
+          poetry run pip-audit --progress-spinner off --ignore-vuln PYSEC-2026-1325 --ignore-vuln CVE-2026-137940 \
             --path "$(ls -d .ranges/lib/python3*/site-packages)"
 
   publish:
