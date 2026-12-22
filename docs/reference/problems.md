@@ -170,6 +170,7 @@ unique constraint may name its own code
 | `file_too_large` | 413 | http.uploads: The file is too large. |
 | `fingerprint_mismatch` | 409 | `FingerprintMismatch` (contrib.approvals.exceptions): What was approved is not what the request holds. |
 | `flag_not_found` | 404 | `FlagNotFound` (contrib.flags.exceptions): No flag has that name. |
+| `flow_expired` | 410 | contrib.auth.flows: The flow token names no signup or reset flow that can be resumed: ended, expired, of another kind, or never issued; start again (since 2.14, ADR 0204). |
 | `group_name_taken` | 409 | `GroupNameTaken` (contrib.auth.exceptions): Another group has that name. |
 | `group_not_found` | 404 | `GroupNotFound` (contrib.auth.exceptions): No group has that id. |
 | `hold_not_active` | 409 | `HoldNotActive` (contrib.accounting.exceptions): Capturing or releasing a hold that was captured, released, or has expired. |
@@ -268,7 +269,7 @@ unique constraint may name its own code
 | `precondition_failed` | 412 | `PreconditionFailed` (ddd.exceptions): The caller expected another version of the aggregate than the stored one. |
 | `precondition_required` | 428 | resources.conditional: Send If-Match with the ETag of the version you are changing. |
 | `qr_code_expired` | 422 | `QrCodeExpired` (contrib.ciba.exceptions): The QR code is unknown, was claimed, or expired. |
-| `rate_limited` | 429 | http.ratelimit: `RATE_LIMIT` or a route's `Throttle`; contrib.auth: login, password, code, link, and signup throttles. |
+| `rate_limited` | 429 | http.ratelimit: `RATE_LIMIT` or a route's `Throttle`; contrib.auth: login, password, code, link, and signup throttles, and a flow's resend before `AUTH.STEP_FLOWS.RESEND_AFTER`. |
 | `reauthentication_required` | 401 | `ReauthenticationRequired` (contrib.auth.stepup): A change to how one logs in needs the password, or a recent step-up. |
 | `reference_reused` | 409 | `ReferenceReused` (contrib.accounting.exceptions): A source and reference that name an entry or a hold made otherwise. |
 | `referenced` | 409 | http.errors: a foreign key refused the change. |
@@ -334,6 +335,7 @@ unique constraint may name its own code
 | `wrong_code` | 422 | `WrongCode` (contrib.phones.exceptions): The code is not the one sent; a few more tries are left. |
 | `wrong_match_code` | 422 | `WrongMatchCode` (contrib.ciba.exceptions): The number typed is not the page's: the sign-in is denied. |
 | `wrong_password` | 400 | contrib.auth.api: Your old password was entered incorrectly. contrib.auth.mfa: Your password was entered incorrectly. contrib.auth.stepup: Your password was entered incorrectly. |
+| `wrong_step` | 409 | contrib.auth.flows: The flow is not at this step; `GET` its flow to see its `next_step` (since 2.14, ADR 0204). |
 
 ## See also
 

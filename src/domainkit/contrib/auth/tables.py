@@ -403,6 +403,33 @@ pending_signups = Table(
 )
 """Accounts asked for at ``/signup``, made once their address is confirmed."""
 
+auth_flows = Table(
+    "domainkit_auth_flows",
+    metadata,
+    # The SHA-256 of the flow token: the table never holds a working token.
+    Column("id", String(64), primary_key=True),
+    # "signup" or "password_reset" (ADR 0204).
+    Column("kind", String(16), nullable=False),
+    # What the client does next: verify_email, verify_mobile, set_password.
+    Column("next_step", String(16), nullable=False),
+    # The HMAC of where its code goes (codes.target_of): no address in clear.
+    Column("target", String(64), nullable=False),
+    # A signup's pending signup; a reset's user, once its code came back.
+    Column("signup_id", Uuid),
+    Column("user_id", Uuid),
+    # A reset's identifier as given, to send its code again: personal data
+    # that lives as long as a code.
+    Column("identifier", String(255)),
+    Column("sent_at", UTCDateTime, nullable=False),
+    Column("created_at", UTCDateTime, nullable=False),
+    Column("expires_at", UTCDateTime, nullable=False),
+    Index("ix_domainkit_auth_flows_expires_at", "expires_at"),
+    Index("ix_domainkit_auth_flows_user_id", "user_id"),
+    # Tokens of strangers, and identifiers: never in fixtures.
+    info={"domain": "auth", "fixtures": False},
+)
+"""Signups and password resets in steps, by the digest of their token (ADR 0204)."""
+
 pending_identifiers = Table(
     "domainkit_pending_identifiers",
     metadata,

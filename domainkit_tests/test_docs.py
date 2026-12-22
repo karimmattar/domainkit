@@ -50,6 +50,7 @@ from domainkit.contrib.auth.settings import (
     PreviousJWTKey,
     PrincipalCacheSettings,
     ScaSettings,
+    StepFlowSettings,
     StepUpSettings,
 )
 from domainkit.contrib.evidence.settings import EvidenceSettings
@@ -138,6 +139,7 @@ def documented(pages: str) -> set[str]:
         (CookieSettings, "auth.md"),
         (MfaSettings, "auth.md"),
         (StepUpSettings, "auth.md"),
+        (StepFlowSettings, "auth.md"),
         (ScaSettings, "auth.md"),
         (AuthorizationsSettings, "auth.md"),
         (ActionSettings, "auth.md"),
@@ -570,6 +572,7 @@ SETTINGS_TABLES: tuple[tuple[type[BaseModel], str, str], ...] = (
     (CookieSettings, "auth.md", 'AUTH["COOKIE"]'),
     (MfaSettings, "auth.md", 'AUTH["MFA"]'),
     (StepUpSettings, "auth.md", 'AUTH["STEP_UP"]'),
+    (StepFlowSettings, "auth.md", 'AUTH["STEP_FLOWS"]'),
     (ScaSettings, "auth.md", 'AUTH["SCA"]'),
     (AuthorizationsSettings, "auth.md", 'AUTH["AUTHORIZATIONS"]'),
     (ActionSettings, "auth.md", "ACTIONS"),
@@ -595,7 +598,7 @@ PROSE_DEFAULTS = {
     "BrokerConfig": {"URL", "PREFIX", "TLS_CA"},
     "AuthSettings": {"USER_TABLE", "PASSWORD_HASHERS", "PASSWORD_VALIDATORS"}
     | {"JWT", "COOKIE", "MFA", "STEP_UP", "SCA", "CLIENT_CERT", "PRINCIPAL_CACHE"}
-    | {"AUTHORIZATIONS", "BREACHED_PASSWORDS"},
+    | {"AUTHORIZATIONS", "BREACHED_PASSWORDS", "STEP_FLOWS"},
     "CookieSettings": {"NAME", "CSRF_NAME"},
     "JWTSettings": {"SIGNING_KEY"},
     "PreviousJWTKey": {"KEY", "RETIRED_AT"},

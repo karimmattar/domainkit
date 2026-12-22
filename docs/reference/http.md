@@ -177,7 +177,7 @@ CORS lets a web page on another origin call the API from a browser.
 | --- | --- | --- |
 | `CORS_ALLOWED_ORIGINS` | `()` | Origins allowed to call the API from a browser: `*`, or a scheme and host (and port), without a path, a space, or a comma. |
 | `CORS_ALLOWED_METHODS` | `GET POST PUT PATCH DELETE` | Methods, or `*`: HTTP tokens of at most 64 characters, with no space or line break. |
-| `CORS_ALLOWED_HEADERS` | `Authorization Content-Type X-Request-ID If-Match If-None-Match Idempotency-Key` | Request headers a browser may send: header names, or `*`. HTTP tokens of at most 64 characters, with no space or line break. Add the CSRF header (`X-CSRF-Token`) for cookie sessions. |
+| `CORS_ALLOWED_HEADERS` | `Authorization Content-Type X-Request-ID If-Match If-None-Match Idempotency-Key X-Flow-Token` | Request headers a browser may send: header names, or `*`. `X-Flow-Token` carries the steps of a signup or reset flow (*new in 2.14*). HTTP tokens of at most 64 characters, with no space or line break. Add the CSRF header (`X-CSRF-Token`) for cookie sessions. |
 | `CORS_EXPOSE_HEADERS` | `X-Request-ID ETag Location Retry-After RateLimit-Limit RateLimit-Remaining RateLimit-Reset Idempotent-Replayed Content-Language Deprecation Sunset Link` | Response headers a script on an allowed origin may read; browsers hide the others. Header names, bounded as above. |
 | `CORS_MAX_AGE` | `600` | Seconds a browser may keep a preflight's answer, 0 to 86,400. |
 | `CORS_ALLOW_CREDENTIALS` | `False` | Lets the browser send cookies. It cannot be combined with origin `*`. |

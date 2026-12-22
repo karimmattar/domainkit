@@ -189,6 +189,16 @@ Device proofs: a client that logged in keeps a count of its own (SEC-r1-2).
 
 - `DEVICE_COOKIE`: The proof's cookie, `__Host-` prefixed where the prefix holds.
 
+## `domainkit.contrib.auth.flows`
+
+Signup and password reset in steps a client resumes (ADR 0204, since 2.14).
+
+- `FLOW_HEADER`: The header each step after the first takes the token in: `X-Flow-Token`.
+- `FLOW_TOKEN_PREFIX`: What flow tokens start with: `dkf_`.
+- `FlowExpired`: The token names no flow that can be resumed (410): start again.
+- `FlowOut`: Where a flow is, and what its client does next.
+- `WrongStep`: The flow is at another step (409); `GET` its flow to see which.
+
 ## `domainkit.contrib.auth.gates`
 
 Login gates: checks every login passes before it is issued (ADR 0128).
@@ -261,6 +271,17 @@ Users, groups, and permissions: the domain model of `domainkit.contrib.auth`.
 - `Permission`: Permission to do something to one content type: `<domain>.<codename>`.
 - `User`: The default user; `AUTH.USER_MODEL` swaps in a project's own.
 - `UserId`: A user's id: a UUID typed apart from other ids.
+
+## `domainkit.contrib.auth.notices`
+
+Security notices: a password reset, a second factor, an address replaced (ADR 0204, since 2.14).
+
+- `notify_email_changed`: Mail the address replaced, if the user had proved it.
+- `notify_mfa_disabled`: Tell the user their second factor was removed.
+- `notify_mfa_enabled`: Tell the user a second factor now guards their logins.
+- `notify_number_changed`: Text the number replaced, if the user had proved it.
+- `notify_password_reset`: Tell the user their password was reset: by mail, else by text.
+- `register_notices`: Subscribe the notices' durable handlers (`AuthConfig.ready`).
 
 ## `domainkit.contrib.auth.personal_tokens`
 

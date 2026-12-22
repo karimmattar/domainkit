@@ -10,6 +10,28 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ## [Unreleased]
 
+### Added
+
+- Signup and password reset in steps a client resumes (ADR 0204), behind
+  `AUTH["STEP_FLOWS"]["ENABLED"]`, off by default. `POST /signup` and
+  `POST /password-reset` also answer a `flow_token` and the `next_step`;
+  `POST /signup/verify` and `/password-reset/verify` take the code alone,
+  `POST /signup/password` and `/password-reset/password` the password,
+  `GET /signup/flow` and `/password-reset/flow` tell a client that comes
+  back where it is, and `POST .../resend` sends the code again after
+  `RESEND_AFTER`. The token goes in `X-Flow-Token`; the new table
+  `domainkit_auth_flows` keeps its digest. Answers before the code are the
+  same whatever accounts exist; the account is made at the password step;
+  no login is made at the end. `410 flow_expired`, `409 wrong_step`.
+  `X-Flow-Token` joins the default `CORS_ALLOWED_HEADERS`.
+- `AUTH.SECURITY_NOTICES` (off by default): a mail, or a text to a proved
+  number, after a password reset or when a second factor is turned on or
+  removed, and to an address or number another replaced, if the user had proved it (NIST SP 800-63B-4 4.2.3, ASVS 5.0
+  6.3.7). New mail templates `auth/password_reset_notice` and
+  `auth/email_changed_notice`, `auth/mfa_enabled_notice`, and
+  `auth/mfa_disabled_notice`, in English and Arabic; `check` refuses the
+  setting without messaging and mail (`auth.E113`).
+
 ### Changed
 
 - The Dockerfiles `domainkit init` writes pin `python:3.13-slim` at its
