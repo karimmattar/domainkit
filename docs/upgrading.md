@@ -38,11 +38,27 @@ never published), with each section below.
 
 ## 2.13 to 2.14
 
+2.14 lets signup and password reset go in steps a client resumes
+(`AUTH["STEP_FLOWS"]`, ADR 0204) and can tell a user of a change to their
+account (`AUTH.SECURITY_NOTICES`). Both are off by default, and no
+dependency's bound moves.
+
 - **A new table, `domainkit_auth_flows`**, for signup and password reset in
   steps (ADR 0204): run `python manage.py makemigrations`, review the
   revision, then `migrate`, even if you leave `AUTH["STEP_FLOWS"]` off.
   With it off, and `AUTH.SECURITY_NOTICES` off, every route answers as in
   2.13.
+- **`X-Flow-Token` joins the default `CORS_ALLOWED_HEADERS`.** A project
+  that sets its own list, and turns step flows on for a single-page app on
+  another origin, adds `X-Flow-Token` to it.
+- **`AUTH.SECURITY_NOTICES` needs `contrib.messaging` and `contrib.mail`**:
+  `check` refuses it without them (`auth.E113`). A project that overrides
+  mail templates may add its own `auth/password_reset_notice`,
+  `auth/email_changed_notice`, `auth/mfa_enabled_notice` and
+  `auth/mfa_disabled_notice`.
+- **Shutdown may wait up to 2 seconds longer** on SQLite: `close_all()`
+  waits up to `SETTLE_TIMEOUT` for the threads of aiosqlite connections it
+  discarded, so their queued closes run.
 
 ## 2.12 to 2.13
 

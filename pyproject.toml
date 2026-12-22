@@ -1,6 +1,6 @@
 [project]
 name = "domainkit"
-version = "2.13.0"
+version = "2.14.0"
 description = "A Django-style framework for domain-driven FastAPI services."
 readme = "README.md"
 license = "MIT AND Unicode-3.0"
