@@ -13,6 +13,7 @@ import threading
 import time
 import warnings
 from collections.abc import AsyncIterator, Iterator
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Final
 
@@ -404,18 +405,19 @@ async def test_a_discarded_asyncpg_connection_closes_gracefully_else_at_once(
 
 
 @BOUNDED
+@pytest.mark.usefixtures("database_access")
 async def test_close_all_waits_for_a_discarded_aiosqlite_thread(
-    database_url: str,
+    tmp_path: Path,
 ) -> None:
     """A discarded connection's thread finishes its work before ``close_all`` ends.
 
     Its loop closing first, the thread died handing back the result, and
     the close it had queued never ran: aiosqlite warned that the
     connection "was deleted before being closed" (CI's test (3.14) on
-    PR 286, and test (3.15) on PR 289).
+    PR 286, and test (3.15) on PR 289). On SQLite whatever server the
+    suite runs on: the threads are aiosqlite's.
     """
-    if not database_url.startswith("sqlite"):
-        pytest.skip("aiosqlite's threads: SQLite only")
+    database_url = f"sqlite+aiosqlite:///{tmp_path / 'threads'}.sqlite3"
     registry.clear()
     release = threading.Event()
     with override_settings(
