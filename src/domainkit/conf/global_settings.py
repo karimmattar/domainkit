@@ -1469,8 +1469,10 @@ class Settings(BaseModel):
         "If-Match",
         "If-None-Match",
         "Idempotency-Key",
+        "X-Flow-Token",
     )
-    """Request headers a browser may send: conditional and keyed writes too."""
+    """Request headers a browser may send: conditional and keyed writes too,
+    and the steps of a signup or reset flow (``X-Flow-Token``, since 2.14)."""
     CORS_EXPOSE_HEADERS: tuple[Annotated[str, Field(pattern=CORS_NAME)], ...] = (
         "X-Request-ID",
         "ETag",

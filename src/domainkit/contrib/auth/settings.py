@@ -284,6 +284,37 @@ class StepUpSettings(BaseModel):
     _check_methods = field_validator("METHODS")(with_a_factor)
 
 
+class StepFlowSettings(BaseModel):
+    """``AUTH["STEP_FLOWS"]``: signup and password reset in steps (ADR 0204).
+
+    Off by default: ``/signup`` and ``/password-reset`` answer as before,
+    and the step routes answer 404.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
+
+    ENABLED: bool = False
+    """``/signup`` and ``/password-reset`` also answer a ``flow_token`` and
+    the ``next_step``, and the step routes (``/signup/verify``,
+    ``/signup/password``, ``/password-reset/verify``, ...) take it."""
+    SIGNUP_TTL: timedelta = Field(
+        default=timedelta(days=7), ge=timedelta(hours=1), le=timedelta(days=30)
+    )
+    """How long a signup flow, and its pending signup, can be resumed, from
+    1 hour to 30 days: a client that left before its code came back asks
+    for another (``/signup/resend``) until then."""
+    PROVED_TTL: timedelta = Field(
+        default=timedelta(hours=24), ge=timedelta(minutes=10), le=timedelta(days=7)
+    )
+    """How long a signup whose code came back waits for its password, from
+    10 minutes to 7 days, and never past ``SIGNUP_TTL``."""
+    RESEND_AFTER: timedelta = Field(
+        default=timedelta(seconds=60), ge=timedelta(0), le=timedelta(minutes=10)
+    )
+    """How long a flow waits between two codes it sends, up to 10 minutes;
+    ``AUTH.EMAIL_RATE`` counts them too."""
+
+
 class ScaSettings(BaseModel):
     """``AUTH["SCA"]``: transactions authorized for one amount and payee."""
 
@@ -741,6 +772,13 @@ class AuthSettings(BaseModel):
     """Second factors: authenticator apps and recovery codes."""
     STEP_UP: StepUpSettings = StepUpSettings()
     """Authenticating again for one act (``StepUp``)."""
+    STEP_FLOWS: StepFlowSettings = StepFlowSettings()
+    """Signup and password reset in steps a client resumes (ADR 0204)."""
+    SECURITY_NOTICES: bool = False
+    """Tell the user when their password is reset, and their old address or
+    number when it is replaced (ADR 0204): by mail, or by text message to a
+    proved number where no mail can go. Needs ``contrib.messaging`` and
+    ``contrib.mail`` (``auth.E113``)."""
     SCA: ScaSettings = ScaSettings()
     """Transactions authorized for one amount and payee (``auth.sca``)."""
     AUTHORIZATIONS: AuthorizationsSettings = AuthorizationsSettings()

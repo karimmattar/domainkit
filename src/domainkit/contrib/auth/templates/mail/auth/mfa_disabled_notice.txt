@@ -1,0 +1,9 @@
+Hello {{ username }},
+
+The authenticator app and the recovery codes of your account were
+removed: a password alone now logs in to it.
+
+If it was you, there is nothing to do.
+
+If it was not you, reset your password now, turn two-factor login on
+again, and tell us.

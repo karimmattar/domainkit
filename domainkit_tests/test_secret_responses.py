@@ -148,6 +148,8 @@ def client(
             ],
             "JWT": {"SIGNING_KEY": "jwt-key-0123456789abcdefghijklmnopqrstuv"},
             "IMPERSONATION_TTL": 600,
+            "SIGNUP_ENABLED": True,
+            "STEP_FLOWS": {"ENABLED": True},
         },
     ):
         setup()
@@ -219,6 +221,10 @@ def answers(client: TestClient) -> dict[str, list[Response]]:
         json={"reason": "ticket 42"},
         headers=root,
     )
+
+    signup = {"username": "carol", "email": "carol@example.com"}
+    call("POST", "/auth/signup", json=signup)
+    call("POST", "/auth/password-reset", json={"identifier": "root"})
 
     hook = {"url": "https://hooks.example.com/in", "event_types": ["*"]}
     made = call("POST", "/admin/webhooks/subscriptions", json=hook, headers=root)

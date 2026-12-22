@@ -18,6 +18,7 @@ from .repositories import (
     PrincipalStore,
     ScaStore,
     SignupStore,
+    StepFlowStore,
     StepUpStore,
     TokenStore,
     UserRepository,
@@ -50,6 +51,7 @@ class AuthUnitOfWork(SqlAlchemyUnitOfWork):
     sca: ScaStore
     authorizations: AuthorizationStore
     passwords: PasswordHistoryStore
+    step_flows: StepFlowStore
 
     def create_repositories(self, session: AsyncSession) -> None:
         """Bind the repositories to the session."""
@@ -65,6 +67,7 @@ class AuthUnitOfWork(SqlAlchemyUnitOfWork):
         self.sca = ScaStore(session)
         self.authorizations = AuthorizationStore(session)
         self.passwords = PasswordHistoryStore(session)
+        self.step_flows = StepFlowStore(session)
 
     async def _stage(
         self, events: Sequence[DomainEvent], tasks: Sequence[DeferredTask]

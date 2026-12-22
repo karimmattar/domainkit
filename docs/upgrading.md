@@ -36,6 +36,14 @@ never published), with each section below.
    for the deployment checks this version adds.
 7. Deploy as usual: [operations.md](operations.md#migrations-in-a-rollout).
 
+## 2.13 to 2.14
+
+- **A new table, `domainkit_auth_flows`**, for signup and password reset in
+  steps (ADR 0204): run `python manage.py makemigrations`, review the
+  revision, then `migrate`, even if you leave `AUTH["STEP_FLOWS"]` off.
+  With it off, and `AUTH.SECURITY_NOTICES` off, every route answers as in
+  2.13.
+
 ## 2.12 to 2.13
 
 2.13 lets a signup give optional fields a user model names

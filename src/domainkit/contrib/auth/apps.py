@@ -99,6 +99,22 @@ RELATIONSHIPS = frozenset({"groups", "user_permissions"})
 """User fields stored in link tables, not in the user's own table."""
 
 
+def _notice_problems() -> list[str]:
+    """What ``AUTH.SECURITY_NOTICES`` lacks: the apps that send them (``auth.E113``)."""
+    if not auth_settings().SECURITY_NOTICES:
+        return []
+    installed = registry.is_installed
+    if missing := [name for name in (MESSAGING, MAIL) if not installed(name)]:
+        return [
+            CheckMessage(
+                "auth.E113",
+                "AUTH.SECURITY_NOTICES sends mail from the worker: add "
+                f"{', '.join(missing)} to INSTALLED_DOMAINS.",
+            )
+        ]
+    return []
+
+
 class AuthConfig(DomainConfig):
     """Users, groups, and permissions; the user model may be swapped."""
 
@@ -152,6 +168,8 @@ class AuthConfig(DomainConfig):
             import_module(f"{self.name}.tasks")
             for module in MAILING_ROUTERS:
                 import_module(f"{self.name}.{module}").register_tasks()
+            if config.SECURITY_NOTICES:  # ADR 0204.
+                import_module(f"{self.name}.notices").register_notices()
         if registry.is_installed(PRIVACY):
             from domainkit.contrib.privacy import PersonalDataErased
 
@@ -340,6 +358,7 @@ class AuthConfig(DomainConfig):
                 )
             )
         problems.extend(self._mailing_problems(app))
+        problems.extend(_notice_problems())
         problems.extend(self._unshared_throttles(required=True))
         problems.extend(_uncountable_attempts(auth_settings()))
         problems.extend(
