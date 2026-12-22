@@ -191,8 +191,10 @@ def xref_chain(streams: int) -> bytes:
 def reparsed_index(entries: int, items: int) -> bytes:
     """A PDF whose one object stream's index names one object ``entries`` times.
 
-    pypdf parses the array of ``items`` numbers again for each entry, in
-    one call no clock in its process looks at: 529 bytes ran past 60 s.
+    pypdf before 7 parsed the array of ``items`` numbers again for each
+    entry, in one call no clock in its process looks at: 529 bytes ran
+    past 60 s. pypdf 7 refuses an index whose offsets do not rise, so the
+    file is now unreadable at once; it stays to keep that refusal.
     """
     header = b"0 0 " * entries
     stream = zlib.compress(header + b"[" + b"0 " * items + b"]")
@@ -261,8 +263,8 @@ def unended_strings(headers: int, filler: int) -> bytes:
         (
             reparsed_index(40_000, 5_000),
             1.0,
-            ("unreadable_file", TOO_LONG),
-            [["clock"], ["SIGXCPU"]],
+            ("unreadable_file", DAMAGED),
+            [[]],
         ),
         (
             unended_strings(2_000, 400_000),

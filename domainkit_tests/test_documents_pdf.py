@@ -27,6 +27,7 @@ from pypdf.generic import (
     NullObject,
     NumberObject,
     RectangleObject,
+    TextStringObject,
 )
 
 from domainkit.documents import DocumentError, join_pdfs, overlay_pdf, page_sizes
@@ -525,7 +526,7 @@ def test_a_page_pypdf_cannot_merge_is_refused() -> None:
     document = pdf(Page())
     reader = PdfReader(io.BytesIO(document))
     writer = PdfWriter(clone_from=reader)
-    writer.pages[0][NameObject("/Resources")] = NumberObject(7)
+    writer.pages[0][NameObject("/MediaBox")] = TextStringObject("x")
     broken = io.BytesIO()
     writer.write(broken)
 
