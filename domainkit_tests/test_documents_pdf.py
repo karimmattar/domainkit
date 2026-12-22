@@ -1033,11 +1033,20 @@ def referring(missing: int) -> bytes:
 def test_searches_for_objects_the_table_lacks_are_bounded() -> None:
     """The whole file is searched by pypdf for each: 20,000 in 5 MB took 406 s.
 
-    32 at most, counted as pypdf copies the file to search it.
+    32 at most, counted as pypdf copies the file to search it. pypdf 7.4
+    searches the file once and keeps what it found, so the copies stop at
+    one and nothing is refused.
     """
     overlay = pdf(Page(width=300, height=400))
     tally = Tally()
 
+    if hasattr(pypdf.PdfReader, "_get_object_recovery_offset"):  # pypdf 7.4 and newer.
+        reader = bounded_reader(pypdf)(referring(40), tally=tally)
+        for each in range(40):
+            reader.get_object(1000 + each)
+        assert tally.searched <= 1
+        assert len(overlay_pdf(referring(40), overlay)) > 0
+        return
     with pytest.raises(DocumentError) as refused:
         overlay_pdf(referring(40), overlay)
     reader = bounded_reader(pypdf)(referring(40), tally=tally)
