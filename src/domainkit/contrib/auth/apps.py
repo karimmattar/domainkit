@@ -202,7 +202,7 @@ class AuthConfig(DomainConfig):
             AccountRoutes("mfa", f"{self.name}.mfa.router"),
             AccountRoutes("tokens", f"{self.name}.personal_tokens.router"),
             AccountRoutes("step-up", f"{self.name}.stepup.router"),
-            AccountRoutes("sca", f"{self.name}.sca.router"),
+            AccountRoutes("sca", f"{self.name}._sca.router"),
             AccountRoutes("authorizations", f"{self.name}.actions.router"),
             AccountRoutes("recovery", f"{self.name}.recovery.router", default=mails),
             AccountRoutes("signup", f"{self.name}.signup.router", default=False),

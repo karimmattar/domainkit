@@ -1,4 +1,8 @@
-"""Dynamic linking: an authorization holds for one amount, one payee, once."""
+"""Dynamic linking: an authorization holds for one amount, one payee, once.
+
+``auth.sca`` is deprecated in 2.15 and removed in 3.0 (``SCA_DEPRECATED``
+lets these tests use it; ``test_auth_sca_deprecation`` checks the warnings).
+"""
 
 import asyncio
 import re
@@ -15,8 +19,7 @@ from sqlalchemy import select, update
 from domainkit.clock import FrozenClock, freeze_time
 from domainkit.conf import override_settings, settings
 from domainkit.contrib.auth import AuthUnitOfWork
-from domainkit.contrib.auth.repositories import ScaChallenge
-from domainkit.contrib.auth.sca import (
+from domainkit.contrib.auth._sca import (
     InvalidTransaction,
     TransactionNotAuthorized,
     authentication_code,
@@ -24,6 +27,7 @@ from domainkit.contrib.auth.sca import (
     consume_authorization,
     request_authorization,
 )
+from domainkit.contrib.auth.repositories import ScaChallenge
 from domainkit.contrib.auth.tables import sca_challenges
 from domainkit.db import connections
 from domainkit.management import call_command
@@ -33,6 +37,14 @@ from domainkit_tests.conftest import Api
 from domainkit_tests.support.auth import PASSWORD, audited, bearer, create_user, login
 from domainkit_tests.test_auth_mfa import code_at
 from domainkit_tests.test_auth_stepup import enrol, hourly_purge, now_code
+
+SCA_DEPRECATED = pytest.mark.filterwarnings(
+    r"ignore:(The auth\.sca routes|domainkit\.contrib\.auth\.sca\.|confirm_sca is"
+    r'|AUTH\["SCA"\]|POST /app-sign-in/transactions)'
+    ":domainkit.deprecation.DomainkitDeprecationWarning"
+)
+"""Use ``auth.sca``, its routes, its setting, and its helpers, unwarned (2.15)."""
+pytestmark = SCA_DEPRECATED
 
 START = "2027-01-04T10:00:00Z"
 IBAN = "DE89370400440532013000"

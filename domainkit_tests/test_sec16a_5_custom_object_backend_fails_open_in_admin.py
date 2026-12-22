@@ -69,7 +69,7 @@ def mandates(project: str) -> Iterator[None]:  # noqa: F811 - the fixture.
         "domainkit.contrib.auth.backends.ModelBackend",
         f"{__name__}.MandateBackend",
     ]
-    auth = auth_settings().model_dump()
+    auth = auth_settings().model_dump(exclude_unset=True)
     with override_settings(AUTH={**auth, "BACKENDS": backends}):
         yield
     MANDATES.clear()

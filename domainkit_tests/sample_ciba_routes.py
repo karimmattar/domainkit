@@ -5,12 +5,12 @@ from datetime import timedelta
 from fastapi import APIRouter, Depends, status
 
 from domainkit.contrib.auth import StepUp
+from domainkit.contrib.auth._sca import router as sca_router
 from domainkit.contrib.auth.api import router as auth_router
 from domainkit.contrib.auth.cookies import router as session_router
 from domainkit.contrib.auth.mfa import router as mfa_router
 from domainkit.contrib.auth.personal_tokens import router as tokens_router
 from domainkit.contrib.auth.recovery import router as recovery_router
-from domainkit.contrib.auth.sca import router as sca_router
 from domainkit.contrib.ciba.api import router as sign_in_router
 from domainkit.contrib.ciba.oidc import router as ciba_router
 from domainkit.contrib.ciba.oidc import well_known

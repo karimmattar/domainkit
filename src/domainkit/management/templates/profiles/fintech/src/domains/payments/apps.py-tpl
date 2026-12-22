@@ -4,8 +4,10 @@ from typing import Final
 
 from domainkit.apps import DomainConfig
 from domainkit.contrib.approvals import Policy, Threshold, guard
+from domainkit.contrib.auth.actions import register_action
 from domainkit.ddd import event_bus
 
+from domains.payments.api.routes import TRANSFER
 from domains.payments.application.commands import MakeTransfer
 from domains.payments.application.handlers import book_transfer
 from domains.payments.application.services import MAKE_TRANSFER, make_transfer
@@ -24,7 +26,7 @@ def large(command: MakeTransfer) -> bool:
 
 
 class PaymentsConfig(DomainConfig):
-    """Map the tables; book transfers; guard them with maker-checker."""
+    """Map the tables; book transfers; confirm them; guard them with maker-checker."""
 
     requires = (
         "domainkit.contrib.accounting",
@@ -36,13 +38,16 @@ class PaymentsConfig(DomainConfig):
     def ready(self) -> None:
         """Connect the layers, book transfers, and guard large ones.
 
-        Each transfer made is posted to the books by the worker, once.
+        Each transfer is confirmed by its maker for its amount and card
+        (``TRANSFER``), and each one made is posted to the books by the
+        worker, once.
         Large ones are approved by people who hold
         ``payments.approve_transfer`` and pass ``APPROVALS.APPROVE_RULE``, a
         step-up; the maker never approves. A direct call submits the
         transfer for approval (``ApprovalPending``, answered 202).
         """
         start_mappers()
+        register_action(TRANSFER)
         event_bus.subscribe(
             TransferMade, book_transfer, durable=True, name="payments.book_transfer"
         )

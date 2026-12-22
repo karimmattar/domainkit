@@ -6,7 +6,7 @@ from domainkit.contrib.auth.testing import create_user
 from domainkit.testing import (
     Authenticator,
     TestClient,
-    confirm_sca,
+    confirm_authorization,
     enrol_totp,
     step_up,
 )
@@ -58,8 +58,8 @@ class Person:
         """Confirm a transfer of ``amount`` to the card with a code."""
         body = {"card_id": card_id, "amount": amount}
         asked = self.api.post(f"{URL}/transfers/authorize", json=body)
-        assert asked.status_code == 200, asked.json()
-        return confirm_sca(self.api, asked.json()["challenge"], self.app)
+        assert asked.status_code == 201, asked.json()
+        return confirm_authorization(self.api, asked.json()["id"], self.app)
 
     def transfer(
         self,
@@ -69,7 +69,7 @@ class Person:
         key: str | None = "transfer-1",
     ) -> Any:
         """Post the transfer with ``authorization`` and an ``Idempotency-Key``."""
-        headers = {"X-Authorization": authorization}
+        headers = {"Action-Authorization": authorization}
         if key is not None:
             headers["Idempotency-Key"] = key
         body = {"card_id": card_id, "amount": amount}

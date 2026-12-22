@@ -39,6 +39,7 @@ import base64
 import hashlib
 import hmac
 import struct
+import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -50,6 +51,7 @@ from starlette.testclient import TestClient
 from domainkit import clock
 from domainkit.apps import registry
 from domainkit.clock import Moment, moment
+from domainkit.deprecation import DomainkitDeprecationWarning
 from domainkit.exceptions import DomainkitError, ImproperlyConfigured
 
 STEP: Final = 30
@@ -144,6 +146,12 @@ def step_up(
         raise UnexpectedResponse("Stepping up", stepped)
 
 
+@warnings.deprecated(
+    "confirm_sca is deprecated with auth.sca: declare the payment as an Action, "
+    "and confirm it with domainkit.testing.authorize_act or confirm_authorization; "
+    "see docs/upgrading.md. confirm_sca is removed in domainkit 3.0.",
+    category=DomainkitDeprecationWarning,
+)
 def confirm_sca(
     client: TestClient,
     challenge: str,
@@ -152,6 +160,9 @@ def confirm_sca(
     prefix: str = AUTH_PREFIX,
 ) -> str:
     """Confirm SCA ``challenge`` with a code of ``app``; return the authorization.
+
+    Deprecated in 2.15 with ``auth.sca``, removed in 3.0: ``authorize_act``
+    or ``confirm_authorization``.
 
     The challenge is what the application's own route answered when the
     transaction asked for one (``request_authorization``).
