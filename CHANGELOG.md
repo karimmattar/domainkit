@@ -10,6 +10,19 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ## [Unreleased]
 
+## [2.15.0] - 2026-12-22
+
+2.15 deprecates two things 3.0 removes, and changes nothing else a
+project relies on: `auth.sca`, which 3.0 folds into action
+authorizations (declare a payment as an `Action`), and the outgoing
+client's 2.8 paths, `domainkit.http.client` and `domainkit.http.guard`
+(import from `domainkit.outbound`). Both keep working through 2.x and
+warn with `DomainkitDeprecationWarning`. `init --profile fintech` now
+confirms a transfer with an action authorization. No table changes and
+no dependency's bound moves. The top-level domains are IANA's list of
+2026-12-22, unchanged. Read
+[upgrading.md](docs/upgrading.md#214-to-215) before you upgrade.
+
 ### Changed
 
 - `init --profile fintech` confirms a transfer with an action
@@ -10432,7 +10445,8 @@ First version, extracted from a production service template.
 - `domainkit.testing`: a pytest plugin with migrated `database` and `client`
   fixtures, used by the tests `startdomain` generates.
 
-[Unreleased]: https://github.com/karimmattar/domainkit/compare/v2.14.0...HEAD
+[Unreleased]: https://github.com/karimmattar/domainkit/compare/v2.15.0...HEAD
+[2.15.0]: https://github.com/karimmattar/domainkit/compare/v2.14.0...v2.15.0
 [2.14.0]: https://github.com/karimmattar/domainkit/compare/v2.13.0...v2.14.0
 [2.13.0]: https://github.com/karimmattar/domainkit/compare/v2.12.0...v2.13.0
 [2.12.0]: https://github.com/karimmattar/domainkit/compare/v2.11.0...v2.12.0
