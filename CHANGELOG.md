@@ -10,6 +10,12 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ## [Unreleased]
 
+### Changed
+
+- The Dockerfiles `domainkit init` writes pin `python:3.13-slim` at its
+  digest Docker Hub serves today (`sha256:608ead8…`, 2026-12-19). A
+  project made earlier keeps its pin until it moves it.
+
 ### Fixed
 
 - The Kafka broker's consumer no longer stops under a commit on its way.
@@ -21,6 +27,12 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   to be answered and up to `PUBLISH_TIMEOUT` for their commits, then
   leaves the group; an answer after that commits nothing, and its message
   comes again, as any unanswered one does.
+
+### Security
+
+- CI's dependency audit ignores CVE-2026-137940, a crash in Pillow's
+  `ImageMath` that no Pillow release fixes yet: domainkit never calls
+  `ImageMath`. SECURITY.md explains it, and says when the ignore goes.
 
 ## [2.13.0] - 2026-12-21
 
