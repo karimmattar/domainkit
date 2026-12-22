@@ -32,6 +32,18 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   `auth/mfa_disabled_notice`, in English and Arabic; `check` refuses the
   setting without messaging and mail (`auth.E113`).
 
+### Changed
+
+- The Dockerfiles `domainkit init` writes pin `python:3.13-slim` at its
+  digest Docker Hub serves today (`sha256:608ead8…`, 2026-12-19). A
+  project made earlier keeps its pin until it moves it.
+
+### Security
+
+- CI's dependency audit ignores CVE-2026-137940, a crash in Pillow's
+  `ImageMath` that no Pillow release fixes yet: domainkit never calls
+  `ImageMath`. SECURITY.md explains it, and says when the ignore goes.
+
 ## [2.13.0] - 2026-12-21
 
 2.13 lets a signup give optional fields: a user model names them in

@@ -5,3 +5,7 @@
 [[IgnoredVulns]]
 id = "PYSEC-2026-1325"
 reason = "CVE-2024-23342, a timing attack on ecdsa signing: immudb's SDK uses ecdsa only to verify the server's signatures, which the advisory states is unaffected; no fix is planned upstream (SECURITY.md)."
+
+[[IgnoredVulns]]
+id = "CVE-2026-137940"
+reason = "GHSA-rr9w-vmjp-9cg9, Pillow's ImageMath integer divide and modulo trapping on INT32_MIN by -1: domainkit never calls ImageMath (its thumbnails only open, scale and save); remove once a fixed Pillow ships (SECURITY.md)."
