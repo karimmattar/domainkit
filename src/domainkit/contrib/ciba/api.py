@@ -52,6 +52,10 @@ that session redeems the answer, or withdraws the request:
   user's ``auth.sca`` transactions; the phone is shown its amount and
   payee. ``POST /app-sign-in/transactions/token`` ``{"request"}``
   answers its authorization ``<id>.<code>``, as ``/sca/{id}/confirm``.
+  Deprecated in 2.15 with ``auth.sca``, and removed in 3.0: they answer
+  with ``Deprecation`` and ``Link`` headers, and asking warns. A payment
+  declared as an ``Action`` is confirmed through
+  ``/app-sign-in/authorizations/...``.
 - ``POST /app-sign-in/step-up`` ``{"message"}``, deprecated in 2.4 and
   removed in 3.0: approve what the page's message says.
   ``POST /app-sign-in/step-up/token`` ``{"request"}`` steps the session
@@ -218,6 +222,18 @@ FREE_TEXT_STEP_UP: Final = Deprecation(
     "#the-pages-words-and-a-window-deprecated",
 )
 """``POST /app-sign-in/step-up``, its token and wait: deprecated in 2.4, gone in 3.0."""
+PHONE_TRANSACTIONS: Final = Deprecation(
+    since=date(2026, 12, 22),
+    link="https://github.com/karimmattar/domainkit/blob/main/docs/upgrading.md"
+    "#move-from-authsca-to-action-authorizations",
+)
+"""``/app-sign-in/transactions/...``, auth.sca's on the phone: deprecated in 2.15."""
+PHONE_TRANSACTIONS_WARNING: Final = (
+    "POST /app-sign-in/transactions/{id} is deprecated with auth.sca: declare the "
+    "payment as an Action, ask for its authorization, and have the phone confirm "
+    "it (POST /app-sign-in/authorizations/{id}); see docs/upgrading.md. The "
+    "transactions routes are removed in domainkit 3.0."
+)
 FREE_TEXT_STEP_UP_WARNING: Final = (
     "POST /app-sign-in/step-up is deprecated: the phone shows the page's words, "
     "and its approval opens a window for every guarded act. Ask for an action "
@@ -1186,6 +1202,7 @@ async def wait_for_phone_step_up(
 
 @router.post(
     "/app-sign-in/transactions/wait",
+    dependencies=[Depends(PHONE_TRANSACTIONS)],
     responses=error_responses(
         status.HTTP_400_BAD_REQUEST, status.HTTP_401_UNAUTHORIZED
     ),
@@ -1235,6 +1252,7 @@ async def redeem_phone_step_up(
 
 @router.post(
     "/app-sign-in/transactions/cancel",
+    dependencies=[Depends(PHONE_TRANSACTIONS)],
     status_code=status.HTTP_204_NO_CONTENT,
     responses=error_responses(
         status.HTTP_400_BAD_REQUEST, status.HTTP_401_UNAUTHORIZED
@@ -1259,6 +1277,7 @@ async def cancel_phone_transaction(  # Before /{challenge_id}, which "cancel" ma
 
 @router.post(
     "/app-sign-in/transactions/token",
+    dependencies=[Depends(PHONE_TRANSACTIONS)],
     responses=error_responses(
         status.HTTP_400_BAD_REQUEST,
         status.HTTP_401_UNAUTHORIZED,
@@ -1287,6 +1306,7 @@ async def redeem_phone_transaction(  # Before /{challenge_id}, which "token" mat
 @router.post(
     "/app-sign-in/transactions/{challenge_id}",
     response_model_exclude_none=True,
+    dependencies=[Depends(PHONE_TRANSACTIONS)],
     responses=error_responses(
         status.HTTP_400_BAD_REQUEST,
         status.HTTP_401_UNAUTHORIZED,
@@ -1301,7 +1321,12 @@ async def ask_phone_transaction(
     response: Response,
     user: Annotated[AbstractBaseUser, SIGNED_IN],
 ) -> StartedOut:
-    """Ask the user's phone to confirm one of their transactions."""
+    """Ask the user's phone to confirm one of their transactions.
+
+    Deprecated in 2.15 with ``auth.sca``, removed in 3.0: ask for an
+    action authorization, and ``/app-sign-in/authorizations/{id}``.
+    """
+    warnings.warn(PHONE_TRANSACTIONS_WARNING, DomainkitDeprecationWarning, stacklevel=1)
     _no_store(response)
     _, digest = _session_of(request)
     challenge = await sca_transaction(challenge_id, user.id)

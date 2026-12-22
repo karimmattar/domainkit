@@ -10,6 +10,37 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ## [Unreleased]
 
+### Changed
+
+- `init --profile fintech` confirms a transfer with an action
+  authorization (`payments.transfer`, an `Action` of its amount and card)
+  rather than with `auth.sca`: `POST /transfers/authorize` answers the
+  authorization (`201`), the maker confirms it at
+  `/auth/authorizations/{id}/confirm`, and the transfer sends it in
+  `Action-Authorization`. `AUTH["AUTHORIZATIONS"]` takes the place of
+  `AUTH["SCA"]` in its settings. Projects it wrote before change nothing.
+
+### Deprecated
+
+- `auth.sca`, which 3.0 folds into action authorizations (ADR 0144,
+  decision 2, and its 2.15 amendment). Every name of
+  `domainkit.contrib.auth.sca` warns when read
+  (`DomainkitDeprecationWarning`), naming what takes its place, and is the
+  same object as before. `GET /sca/{id}`, `POST /sca/{id}/confirm`, and
+  the phone's `/app-sign-in/transactions/...` answer with `Deprecation`
+  and `Link` headers (RFC 9745), are marked deprecated in OpenAPI, and
+  warn; `AUTH["SCA"]` warns when set; `domainkit.testing.confirm_sca`
+  warns. All of it works through 2.x. Declare a payment as an `Action`,
+  with its amount and payee in the command and in what is shown
+  ([upgrading.md](docs/upgrading.md#move-from-authsca-to-action-authorizations)).
+- The outgoing client's 2.8 paths, `domainkit.http.client` and
+  `domainkit.http.guard` (ADR 0195's 2.15 amendment): a name read through
+  either warns, naming its module in `domainkit.outbound`, and is the
+  same object as before; patches through them still reach the code. The
+  layer rules let the infrastructure layer import `domainkit.outbound`
+  as they let it import the old path
+  ([upgrading.md](docs/upgrading.md#import-the-outgoing-client-from-domainkitoutbound)).
+
 ## [2.14.0] - 2026-12-22
 
 2.14 lets signup and password reset go in steps a client resumes, behind

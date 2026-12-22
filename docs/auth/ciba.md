@@ -438,7 +438,7 @@ is bound to its credentials.
 | `POST /auth/app-sign-in/authorizations/token` | `{"request"}` | `{"authorization", "expires_at"}`, as `/auth/authorizations/{id}/confirm` answers; or a poll's answer. |
 | `POST /auth/app-sign-in/authorizations/wait` | `{"request"}` | As `/app-sign-in/wait`, for this session's act. |
 | `POST /auth/app-sign-in/authorizations/cancel` | `{"request"}` | `204`: this session's act withdrawn ([Withdrawing a request](#withdrawing-a-request)). |
-| `POST /auth/app-sign-in/transactions/{challenge_id}` | | `request`, `expires_in`, `interval`, `match_code`. |
+| `POST /auth/app-sign-in/transactions/{challenge_id}` | | Deprecated in 2.15 ([Transactions](#transactions)): `request`, `expires_in`, `interval`, `match_code`. |
 | `POST /auth/app-sign-in/transactions/token` | `{"request"}` | `{"authorization", "expires_at"}`, as `/auth/sca/{id}/confirm` answers; or a poll's answer. |
 | `POST /auth/app-sign-in/transactions/wait` | `{"request"}` | As `/app-sign-in/wait`, for this session's transaction. |
 | `POST /auth/app-sign-in/transactions/cancel` | `{"request"}` | `204`: this session's transaction withdrawn. |
@@ -526,6 +526,14 @@ takes an act that asks the phone alone (`auth.E108` refuses it where
 this app is not installed).
 
 ### Transactions
+
+*Deprecated in 2.15, with `auth.sca`; 3.0 removes these routes.* The
+four `/app-sign-in/transactions/...` routes answer with a `Deprecation`
+header (RFC 9745) and a `Link` to the guide, and asking warns
+(`DomainkitDeprecationWarning`). Declare the payment as an `Action`, and
+have the phone confirm it as any act
+([Confirming one act](#confirming-one-act);
+[upgrading.md](../upgrading.md#move-from-authsca-to-action-authorizations)).
 
 A transaction is one of the user's `auth.sca` transactions
 ([Transactions authorized for one amount and payee](step-up.md#transactions-authorized-for-one-amount-and-payee)).

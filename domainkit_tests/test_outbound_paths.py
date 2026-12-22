@@ -7,26 +7,40 @@ views of the new modules: every name reads from them, the same object, so
 set of clients, circuits, metrics, and lookup threads. A name a 2.8 test
 sets on an old path is set where the code reads it, and the patch's end
 puts back what the module defined.
+
+2.15 deprecates both paths, and 3.0 removes them: a name read through
+either warns, naming its new module (``OLD_PATHS`` lets the tests of the
+view read through it; the tests at the end check the warning).
 """
 
 import importlib
 import socket
 import sys
+import warnings
+from pathlib import Path
 from types import ModuleType
 from unittest import mock
 
 import httpx2
 import pytest
 
-from domainkit import lifecycle
+from domainkit import architecture, lifecycle
 from domainkit.conf import settings
+from domainkit.deprecation import DomainkitDeprecationWarning
 from domainkit.http import _moved
 from domainkit.http import client as old_client
 from domainkit.http import guard as old_guard
 from domainkit.outbound import client, guard
 from domainkit.search._http import shared_client
+from domainkit_tests.conftest import MakePackage
 
-pytestmark = pytest.mark.anyio
+OLD_PATHS = pytest.mark.filterwarnings(
+    r"ignore:domainkit\.http\.(client|guard)\.\w+ moved to"
+    ":domainkit.deprecation.DomainkitDeprecationWarning"
+)
+"""Read the 2.8 paths unwarned: the tests of what they read, not of the warning."""
+
+pytestmark = [pytest.mark.anyio, OLD_PATHS]
 
 
 class FakeClient:
@@ -211,3 +225,78 @@ async def test_shutdown_closes_the_pools_of_a_process_that_never_imported_2_8s_p
 
     assert pool.is_closed
     await api.aclose()
+
+
+def test_a_name_read_through_an_old_path_warns_naming_its_new_module() -> None:
+    """Deprecated in 2.15: the warning names the new path and points at the reader."""
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        from domainkit.http.client import HttpClient  # noqa: F401 - the warned read.
+
+        found = old_guard.checked_url
+
+    assert found is guard.checked_url
+    then = "import it from there. The old path is removed in domainkit 3.0."
+    old = "domainkit.http"
+    assert [str(each.message) for each in caught] == [
+        f"{old}.client.HttpClient moved to {client.__name__}.HttpClient; {then}",
+        f"{old}.guard.checked_url moved to {guard.__name__}.checked_url; {then}",
+    ]
+    assert {each.category for each in caught} == {DomainkitDeprecationWarning}
+    assert {Path(each.filename) for each in caught} == {Path(__file__)}
+
+
+def test_an_old_path_s_dunders_and_missing_names_do_not_warn() -> None:
+    """Tools ask any module for ``__path__`` or ``__wrapped__``; a typo is no use."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert old_client.__all__ == client.__all__
+        assert not hasattr(old_client, "__wrapped__")
+        assert old_client.__getattr__("__doc__") is client.__doc__  # The module's own.
+        with pytest.raises(AttributeError):
+            _ = old_guard.nothing_here
+
+
+def test_undoing_a_patch_of_an_old_path_does_not_warn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A patch's undo runs at teardown: a warning there would leave the patch."""
+    monkeypatch.setattr(old_client, "HttpClient", FakeClient)
+    monkeypatch.delattr(old_client, "reset_circuits")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        monkeypatch.undo()
+
+    assert client.HttpClient.__module__ == client.__name__
+    assert "reset_circuits" in vars(client)
+
+
+def test_infrastructure_moves_to_the_new_paths_without_a_problem(
+    make_package: MakePackage,
+) -> None:
+    """``domainkit.outbound`` passes the 2.x layer rules where the old paths did.
+
+    Every public name of the client, and the guard, from a gateway: no
+    error and no warning, under the default rules and under a project's
+    rule on ``domainkit.http`` (whose exception lifts the client's new
+    home as it lifted the old one, ADR 0195).
+    """
+    make_package(
+        "movedgw.identity",
+        {
+            "domain.py": "",
+            "infrastructure/__init__.py": "",
+            "infrastructure/sms.py": f"""
+                from domainkit.outbound.client import {", ".join(client.__all__)}
+                from domainkit.outbound.guard import checked_url
+                from domainkit.outbound import client as outbound_client
+            """,
+        },
+    )
+    rules = architecture.LayerRules()
+    strict = rules.extend(forbidden_libraries={"infrastructure": ["domainkit.http"]})
+
+    assert architecture.check_domain("movedgw.identity", rules=rules) == []
+    assert architecture.layer_warnings(["movedgw.identity"], rules=rules) == []
+    assert architecture.check_domain("movedgw.identity", rules=strict) == []
+    assert architecture.layer_warnings(["movedgw.identity"], rules=strict) == []

@@ -55,11 +55,11 @@ from domainkit.http.access import (
     RuleContext,
     scopes_of,
 )
-from domainkit.http.client import CallTimeout, CircuitOpen, ResponseTooLarge
 from domainkit.http.errors import transient
-from domainkit.http.guard import UnsafeURL
 from domainkit.ledger.base import LedgerUnavailable
 from domainkit.management.base import run_async
+from domainkit.outbound.client import CallTimeout, CircuitOpen, ResponseTooLarge
+from domainkit.outbound.guard import UnsafeURL
 from domainkit.storage.s3 import WriteOnceIgnored
 from domainkit_tests.test_approvals_api import decide
 from domainkit_tests.test_approvals_tenancy import stored

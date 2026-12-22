@@ -29,7 +29,7 @@ ROUTERS: Final = (
     "auth.mfa",
     "auth.personal_tokens",
     "auth.recovery",
-    "auth.sca",
+    "auth._sca",
     "auth.signup",
     "auth.stepup",
     "ciba.api",

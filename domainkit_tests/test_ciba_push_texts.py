@@ -13,6 +13,7 @@ from domainkit.contrib.auth import User
 from domainkit.contrib.ciba.services import PUSH_DEFAULTS, _push_text
 from domainkit.contrib.ciba.settings import CibaSettings
 from domainkit.i18n import gettext, override
+from domainkit_tests.test_auth_sca import SCA_DEPRECATED
 from domainkit_tests.test_ciba import PHONE, App, Phone, app, sign_in_pushes, start_push
 from domainkit_tests.test_ciba_authorizations import Session, acting
 from domainkit_tests.test_ciba_step_up import FREE_TEXT_STEP_UP, ask, transaction_of
@@ -62,6 +63,7 @@ def ask_each_kind(web: App, phone: Phone, username: str = "alice") -> None:
     assert session.ask_phone(session.asked()["id"]).status_code == 200
 
 
+@SCA_DEPRECATED
 @FREE_TEXT_STEP_UP
 def test_each_kind_of_request_is_pushed_with_its_own_words(acting: App) -> None:
     """Four kinds, four titles; the data still names the request alone."""
@@ -76,6 +78,7 @@ def test_each_kind_of_request_is_pushed_with_its_own_words(acting: App) -> None:
     ] * 4
 
 
+@SCA_DEPRECATED
 @FREE_TEXT_STEP_UP
 def test_the_words_are_in_the_users_language(
     acting: App, monkeypatch: pytest.MonkeyPatch
@@ -98,6 +101,7 @@ def test_the_words_are_in_the_users_language(
         } == IN_ARABIC
 
 
+@SCA_DEPRECATED
 @FREE_TEXT_STEP_UP
 def test_a_projects_push_title_and_body_still_stand_for_every_kind(
     acting: App,

@@ -32,6 +32,7 @@ from domainkit.contrib.ciba.stores import SignInRequestStore
 from domainkit.management.base import run_async
 from domainkit_tests.support.auth import audited
 from domainkit_tests.test_action_authorisations import rows as authorization_rows
+from domainkit_tests.test_auth_sca import SCA_DEPRECATED
 from domainkit_tests.test_ciba import (
     PHONE,
     App,
@@ -429,6 +430,7 @@ def test_an_act_withdrawn_while_the_phone_approves_it_is_not_confirmed(
     assert again.status_code == 200, again.json()
 
 
+@SCA_DEPRECATED
 def test_a_session_withdraws_the_transaction_it_asked_the_phone(acting: App) -> None:
     """Gone from the phone; the transaction still waits to be confirmed."""
     phone = Phone(acting(PHONE))

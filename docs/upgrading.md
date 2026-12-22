@@ -36,6 +36,172 @@ never published), with each section below.
    for the deployment checks this version adds.
 7. Deploy as usual: [operations.md](operations.md#migrations-in-a-rollout).
 
+## 2.14 to 2.15
+
+2.15 deprecates two things 3.0 removes, and changes nothing else: no
+table, no setting's default, no answer a client reads. Each keeps
+working through 2.x and warns with `DomainkitDeprecationWarning`, so
+`pytest -W error::domainkit.deprecation.DomainkitDeprecationWarning`
+finds what still uses it (step 2 of [How to upgrade](#how-to-upgrade)).
+There is no migration to make.
+
+- `auth.sca`, its routes, `AUTH["SCA"]`, and the phone's transactions
+  routes: declare a payment as an `Action`
+  ([below](#move-from-authsca-to-action-authorizations)).
+- The client's 2.8 paths, `domainkit.http.client` and
+  `domainkit.http.guard`: import from `domainkit.outbound`
+  ([below](#import-the-outgoing-client-from-domainkitoutbound)).
+
+### Move from auth.sca to action authorizations
+
+3.0 folds `auth.sca` into action authorizations
+([ADR 0144](adr/0144-authorize-one-act-not-a-window-of-time.md), decision
+2): one table, one encoding, one way to confirm. An action authorization
+binds a payment as `auth.sca` did (PSD2 RTS, Article 5): the user is
+shown the amount and the payee, the code their confirmation makes covers
+both, and another amount or payee voids it. Through 2.x, `auth.sca`
+works as before, and:
+
+- every name of `domainkit.contrib.auth.sca` warns when it is read,
+  naming what takes its place, and is the same object as before;
+- `GET /auth/sca/{id}` and `POST /auth/sca/{id}/confirm`, and the
+  phone's `/auth/app-sign-in/transactions/...`, answer with a
+  `Deprecation` header (RFC 9745) and a `Link` to this section, are
+  marked deprecated in OpenAPI, and warn;
+- `AUTH["SCA"]` warns when a project sets it;
+- `domainkit.testing.confirm_sca` warns.
+
+`account_router()` mounts the routes as before, without a warning: only
+a request to them warns. A project that never asks for a transaction sees
+nothing.
+
+For each payment:
+
+1. **Declare it as an `Action`**, with the amount, its currency, and the
+   payee in the command, and both in what is shown. The command is the
+   one the service takes; `ignore` leaves out a field chosen anew on each
+   request, such as the payment's own id.
+
+   ```python
+   from datetime import timedelta
+   from uuid import UUID
+
+   from domainkit.contrib.auth.actions import Action, Shown, register_action
+   from domainkit.ddd import Command
+   from domainkit.money import Money
+
+
+   class MakeTransfer(Command):
+       transfer_id: UUID
+       maker_id: UUID
+       payee: str
+       amount: Money
+
+
+   async def show_transfer(command: MakeTransfer) -> Shown:
+       amount = command.amount
+       return Shown(
+           "Send money",
+           {"Amount": f"{amount.amount} {amount.currency.code}", "To": command.payee},
+       )
+
+
+   TRANSFER = Action(
+       "payments.transfer",
+       command=MakeTransfer,
+       ignore={"transfer_id"},
+       subject=lambda command: f"payments.payee:{command.payee}",
+       show=show_transfer,
+       ttl=timedelta(minutes=5),  # Was AUTH.SCA.TTL.
+       methods=("otp",),  # Was AUTH.SCA.METHODS.
+   )
+
+   # In the domain's ready():
+   register_action(TRANSFER)
+   ```
+
+2. **Ask for it** where `request_authorization` was called: a
+   `ResourceRouter`'s twin (`POST <the route's path>/authorization`), or
+   a route of your own that calls `request_action_authorization`. It
+   answers the authorization's `id`, what is `shown`, and the `methods`
+   that confirm it.
+
+   ```python
+   @router.post("/transfers/authorize", status_code=201)
+   async def authorize_transfer(
+       body: TransferIn, user: AuthenticatedUser, request: Request
+   ) -> ActionAuthorizationOut:
+       command = MakeTransfer(
+           transfer_id=uuid4(), maker_id=user.id, payee=body.payee, amount=body.amount
+       )
+       asked = await request_action_authorization(request, TRANSFER, command)
+       return ActionAuthorizationOut.of(asked)
+   ```
+
+3. **Spend it with the act**: put `StepUp(for_="payments.transfer")` on
+   the payment's route, and either decorate its service with
+   `requires_authorization(TRANSFER)`, or call
+   `spend_authorization(uow, TRANSFER, command)` where
+   `consume_authorization` was called, with `spent_in_code(TRANSFER)`
+   beside the action ([Authorizing one act](auth/actions.md#a-first-example)).
+   The client sends the authorization in `Action-Authorization` rather
+   than a header of its own.
+
+4. **Confirm it** at `POST /auth/authorizations/{id}/confirm` (mount
+   `actions.router`, or `account_router()`, which mounts it), in place of
+   `/auth/sca/{id}/confirm`; with the phone, at
+   `POST /auth/app-sign-in/authorizations/{id}` in place of
+   `/auth/app-sign-in/transactions/{id}`
+   ([Confirming one act](auth/ciba.md#confirming-one-act)). In tests,
+   `confirm_authorization` (or `authorize_act`) takes the place of
+   `confirm_sca`.
+
+5. **Delete `AUTH["SCA"]`**: an `Action`'s `ttl` and `methods` take its
+   place, or `AUTH["AUTHORIZATIONS"]["ACTIONS"]["payments.transfer"]`.
+
+| `auth.sca` | Action authorizations |
+| --- | --- |
+| `request_authorization` | an `Action`, and `request_action_authorization` or a twin's `POST <path>/authorization` |
+| `consume_authorization` | `requires_authorization` on the service, or `spend_authorization` |
+| `confirm_transaction_with` | `confirm_action_with` |
+| `sca_transaction` | `action_authorization` |
+| `ScaChallenge` | `ActionAuthorization` |
+| `TransactionNotAuthorized`, `403 transaction_not_authorized` | `ActionNotAuthorized`, `403 action_not_authorized` |
+| `InvalidTransaction`, `422 invalid_transaction` | the command's own validation (`422`) |
+| `router`: `GET /sca/{id}`, `POST /sca/{id}/confirm` | `actions.router`: `GET /authorizations/{id}`, `POST /authorizations/{id}/confirm` |
+| `/app-sign-in/transactions/...` | `/app-sign-in/authorizations/...` |
+| `AUTH["SCA"]["TTL"]`, `["METHODS"]` | `Action(ttl=..., methods=...)`, or `AUTH["AUTHORIZATIONS"]` |
+| `confirm_sca` | `confirm_authorization`, `authorize_act` |
+
+`init --profile fintech` writes a transfer this way from 2.15
+(`domains/payments/api/routes.py`).
+
+Before 3.0 drops `domainkit_sca_challenges`, drain it: stop asking for
+new transactions, then wait `AUTH.SCA.TTL` (5 minutes by default) for
+those in flight to be used or expire.
+
+### Import the outgoing client from `domainkit.outbound`
+
+The outgoing client and its guard moved to `domainkit.outbound` in 2.9
+([ADR 0195](adr/0195-move-the-outgoing-client-below-the-adapters-and-hold-module-state-to-its-resets.md)).
+Their 2.8 paths are deprecated in 2.15, and 3.0 removes them: a name read
+through `domainkit.http.client` or `domainkit.http.guard` warns, naming
+its new module, and is the same object as before. Patches through the
+old paths still reach the code, and undoing them does not warn.
+
+| Before | From 2.15 |
+| --- | --- |
+| `from domainkit.http.client import HttpClient` | `from domainkit.outbound.client import HttpClient` |
+| `from domainkit.http.guard import checked_url` | `from domainkit.outbound.guard import checked_url` |
+| `monkeypatch.setattr("domainkit.http.client.HttpClient", ...)` | `monkeypatch.setattr("domainkit.outbound.client.HttpClient", ...)` |
+
+The layer rules let the infrastructure layer import
+`domainkit.outbound` as they let it import the old path, so the move
+passes `check` with no error and no `architecture.W001`, under the
+default rules and under a project's rule on `domainkit.http`. The
+client's logger keeps its name, `domainkit.http.client`, so logging
+settings need no change.
+
 ## 2.13 to 2.14
 
 2.14 lets signup and password reset go in steps a client resumes
@@ -1676,7 +1842,8 @@ exists. A project that declares no `Action` changes nothing else.
 its names. 3.0 folds it into action authorizations: one table, one
 encoding, and `request_authorization` a built-in action. A payment may be
 declared as an `Action` now, with its amount, currency, and payee in the
-command and in what is shown.
+command and in what is shown. 2.15 deprecates `auth.sca`
+([2.14 to 2.15](#move-from-authsca-to-action-authorizations)).
 
 ### Move from the phone's free-text step-up to action authorizations
 

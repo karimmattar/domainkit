@@ -64,14 +64,14 @@ TIME_ZONE = "UTC"
 # and digits, none of the last four, staff-set passwords changed at first
 # use, 10 guesses an hour, and a 13-minute idle timeout. Acts that matter ask
 # for a fresh second factor (StepUp, config/rules.py), and transfers for one
-# confirmed for their amount and payee (docs/auth/step-up.md).
+# confirmed for their amount and payee (docs/auth/actions.md).
 AUTH = {
     # People log in with an email address or a mobile number, proven by code.
     "IDENTIFIERS": ("email", "mobile_number"),
     "PRESET": "pci-dss-4",
     "MFA": {"ISSUER": "{{ project }}"},
     "STEP_UP": {"METHODS": ["otp"]},
-    "SCA": {"METHODS": ["otp"], "TTL": timedelta(minutes=5)},
+    "AUTHORIZATIONS": {"METHODS": ["otp"], "TTL": timedelta(minutes=5)},
 }
 # Maker-checker (docs/contrib/approvals.md): approving asks for a step-up
 # within five minutes; postings over these amounts need two other clerks,

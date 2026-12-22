@@ -94,7 +94,7 @@ def test_an_authorization_holds_for_its_amount_and_card_only(maker: Person) -> N
     for refused in (changed, then):
         assert (refused.status_code, refused.json()["code"]) == (
             403,
-            "transaction_not_authorized",
+            "action_not_authorized",
         )
 
 
@@ -208,9 +208,8 @@ def test_a_transfer_in_a_currency_no_limit_names_is_refused(maker: Person) -> No
 
     asked = maker.api.post(f"{URL}/transfers/authorize", json=body)
     made = maker.api.post(
-        f"{URL}/transfers",
-        json=body,
-        headers={"X-Authorization": "none", "Idempotency-Key": "gbp"},
+        f"{URL}/transfers", json=body, headers={"Idempotency-Key": "gbp"}
     )
 
-    assert (asked.status_code, made.status_code) == (422, 422)
+    assert asked.status_code == 422  # It cannot even be confirmed.
+    assert (made.status_code, made.json()["code"]) == (401, "authorization_required")

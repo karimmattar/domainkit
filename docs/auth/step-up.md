@@ -200,6 +200,16 @@ to do ([Protecting routes](routes.md#protecting-routes)).
 
 ## Transactions authorized for one amount and payee
 
+*Deprecated in 2.15; 3.0 removes `auth.sca`.* Declare a payment as an
+`Action` instead: its amount, currency and payee in the command and in
+what the user is shown, which the act binds the same way
+([Authorizing one act](actions.md);
+[upgrading.md](../upgrading.md#move-from-authsca-to-action-authorizations)).
+Through 2.x what follows works as before: each name of
+`domainkit.contrib.auth.sca` warns when it is read
+(`DomainkitDeprecationWarning`), its routes answer with `Deprecation` and
+`Link` headers and warn, and `AUTH["SCA"]` warns when it is set.
+
 PSD2's regulatory technical standards (Article 5) ask that the
 authentication of a payment be bound to its amount and its payee. The
 user is shown both, the code their authentication produces is specific

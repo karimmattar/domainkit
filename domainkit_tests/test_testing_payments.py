@@ -50,6 +50,7 @@ from domainkit.testing.databases import application_role, grant_application_role
 from domainkit.testing.kms import SECRETS, FakeKms, FakeVault
 from domainkit_tests.conftest import Api, UseAuth
 from domainkit_tests.support.auth import PASSWORD, bearer, create_user, login
+from domainkit_tests.test_auth_sca import SCA_DEPRECATED
 from domainkit_tests.test_auth_sca import _user_id as user_id
 
 START = "2027-01-04T10:00:00Z"
@@ -126,6 +127,7 @@ def alice(identity: Api, frozen: FrozenClock) -> TestClient:
     return client
 
 
+@SCA_DEPRECATED
 def test_a_person_enrols_steps_up_and_confirms_a_transfer(alice: TestClient) -> None:
     """Each helper does its step through the application's own routes."""
     app = enrol_totp(alice, PASSWORD)
@@ -218,6 +220,7 @@ def test_an_approval_reads_the_fingerprint_first(frozen: FrozenClock) -> None:
     assert approved == {"status": "approved", "fingerprint": "f-1"}
 
 
+@SCA_DEPRECATED
 @pytest.mark.parametrize(
     ("refused", "step"),
     [
@@ -313,6 +316,7 @@ def test_auth_confirms_acts_in_tests_only(use_auth: UseAuth) -> None:
         run_async(confirmer.confirm_test_authorization(uuid4(), ["otp"]))
 
 
+@SCA_DEPRECATED
 def test_the_routes_may_be_elsewhere(frozen: FrozenClock) -> None:
     """``prefix`` names where the project mounts them."""
     app = FastAPI()

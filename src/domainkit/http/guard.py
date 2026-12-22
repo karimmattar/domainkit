@@ -8,11 +8,14 @@ the guard reads it, and deleting it puts back a name the guard defined.
 Like the module it names, this
 one is internal (``docs/versioning.md``); ``domainkit.outbound.guard``
 publishes the checks since 2.9.
+
+Deprecated in 2.15, removed in 3.0: each name read here warns with
+``DomainkitDeprecationWarning`` (``docs/upgrading.md``, "2.14 to 2.15").
 """
 
 from typing import TYPE_CHECKING, Any
 
-from domainkit.http._moved import keep_path
+from domainkit.http._moved import keep_path, read
 from domainkit.outbound import guard as _new
 
 if TYPE_CHECKING:
@@ -51,8 +54,8 @@ if TYPE_CHECKING:
 
 
 def __getattr__(name: str) -> Any:  # noqa: ANN401 - whichever name 2.8 had.
-    """A name of ``domainkit.outbound.guard``, the same object."""
-    return getattr(_new, name)
+    """A name of ``domainkit.outbound.guard``, the same object; warned of (2.15)."""
+    return read(__name__, _new, name)
 
 
 keep_path(__name__, _new)

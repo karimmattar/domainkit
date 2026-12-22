@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import delete, update
 
 from domainkit.conf import override_settings
+from domainkit.contrib.auth._sca import consume_authorization, request_authorization
 from domainkit.contrib.auth.authentication import Credentials
 from domainkit.contrib.auth.integration import (
     ReauthenticationRequired,
@@ -22,13 +23,13 @@ from domainkit.contrib.auth.integration import (
     sca_transaction,
     utc_now,
 )
-from domainkit.contrib.auth.sca import consume_authorization, request_authorization
 from domainkit.contrib.auth.tables import sca_challenges
 from domainkit.contrib.ciba.api import _session_of
 from domainkit.db import connections
 from domainkit.management.base import run_async
 from domainkit.money import Money
 from domainkit_tests.support.auth import bearer, create_user, login
+from domainkit_tests.test_auth_sca import SCA_DEPRECATED
 from domainkit_tests.test_ciba import PHONE, App, Phone, app
 from domainkit_tests.test_devices_edges import http
 
@@ -192,6 +193,7 @@ def test_sessions_are_told_apart_by_their_credentials() -> None:
     assert digest(Credentials(user, "jwt", login=login_id)) in tokens
 
 
+@SCA_DEPRECATED
 def test_the_phone_confirms_a_transaction(app: App) -> None:
     """Shown the stored amount and payee; the authorization spends once."""
     phone = Phone(app(PHONE))
@@ -227,6 +229,7 @@ def test_the_phone_confirms_a_transaction(app: App) -> None:
     assert spent.amr == "hwk"
 
 
+@SCA_DEPRECATED
 def test_transactions_the_phone_cannot_confirm(app: App) -> None:
     """Another's or none: 404; closed: 409; the password asked too: 409."""
     phone = Phone(app(PHONE))
@@ -268,6 +271,7 @@ def test_transactions_the_phone_cannot_confirm(app: App) -> None:
     )
 
 
+@SCA_DEPRECATED
 def test_a_transaction_that_changed_while_the_phone_answered(app: App) -> None:
     """Expired, confirmed elsewhere, or gone: the answer says so."""
     phone = Phone(app(PHONE))
@@ -304,6 +308,7 @@ def test_a_transaction_that_changed_while_the_phone_answered(app: App) -> None:
     assert listed == []  # Answered: nothing waits.
 
 
+@SCA_DEPRECATED
 def test_a_transaction_auth_no_longer_has_is_shown_as_none(app: App) -> None:
     """The phone still lists the request; it shows no transaction."""
     phone = Phone(app(PHONE))

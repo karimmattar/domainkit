@@ -1,6 +1,6 @@
 # 0144. Authorize one act, not a window of time
 
-- Status: Accepted; amended 2026-11-16 (at the end); amended by [0162](0162-twins-name-their-method-and-skip-the-acts-own-dependencies.md), [0163](0163-authorize-admin-changes-and-requests-steps-as-acts.md), [0164](0164-let-the-asker-withdraw-a-phone-request-count-sessions-per-user-and-word-each-kind.md), [0173](0173-show-an-act-whole-or-refuse-it.md) and [0174](0174-bind-an-act-to-the-record-it-decides-on-and-keep-a-held-acts-authorization.md)
+- Status: Accepted; amended 2026-11-16 and 2026-12-22 (at the end); amended by [0162](0162-twins-name-their-method-and-skip-the-acts-own-dependencies.md), [0163](0163-authorize-admin-changes-and-requests-steps-as-acts.md), [0164](0164-let-the-asker-withdraw-a-phone-request-count-sessions-per-user-and-word-each-kind.md), [0173](0173-show-an-act-whole-or-refuse-it.md) and [0174](0174-bind-an-act-to-the-record-it-decides-on-and-keep-a-held-acts-authorization.md)
 - Date: 2026-11-15
 
 ## Context
@@ -487,3 +487,28 @@ adds built-in actions beside `approvals.approve`, each opt-in:
 `check` accepts a route whose act code spends with
 `spend_authorization`, once that code says so with
 `spent_in_code(action)` (`auth.E110`).
+
+## Amendment (2026-12-22): 2.15 deprecates `auth.sca`
+
+Decision 2 promised that 3.0 folds `auth.sca` into action
+authorizations, but no 2.x release warned of it, and
+[versioning.md](../versioning.md) lets a major version remove only what
+a minor deprecated. 2.15 deprecates it, and 3.0 removes it:
+
+- `domainkit.contrib.auth.sca` becomes a view of its implementation,
+  `contrib/auth/_sca.py`: each name read through it warns
+  (`DomainkitDeprecationWarning`), naming what takes its place, and is
+  the same object. Auth's own code (`account_router`, `auth.integration`)
+  reads the implementation, so a project that never asks for a
+  transaction sees no warning.
+- Its routes and the phone's transactions routes answer with
+  `Deprecation` and `Link` headers (RFC 9745) and warn at each use;
+  `AUTH["SCA"]` warns when a project sets it; `confirm_sca` warns.
+- A payment is declared as an `Action`, with its amount, currency and
+  payee in the command and in what is shown: the act binds them as
+  `auth.sca` did, so PSD2's Article 5 holds. `init --profile fintech`
+  writes its transfer that way.
+- Warned at each use rather than once a process: Python's filters show a
+  `DeprecationWarning` once a place, or not at all outside tests, and no
+  cache joins the module state a test must reset.
+

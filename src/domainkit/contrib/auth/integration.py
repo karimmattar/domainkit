@@ -24,6 +24,7 @@ in a few words (``group_item``), a name cut to a list's item
 """
 
 from ._http import PASSWORD_MAX_LENGTH
+from ._sca import confirm_transaction_with, sca_transaction
 from ._shown import (
     field_label,
     grants_digest,
@@ -84,7 +85,6 @@ from .mfa import (
     second_factor_holds,
 )
 from .recovery import language_argument, language_of, mail_user, send_code
-from .sca import confirm_transaction_with, sca_transaction
 from .settings import auth_settings
 from .stepup import (
     REAUTH_AGE,

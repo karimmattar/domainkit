@@ -94,8 +94,9 @@ Find code that blocks the event loop before production does.
 
 Outgoing HTTP calls: `domainkit.outbound.client`, under its 2.8 path. Each
 name is the same object as the one [`domainkit.outbound.client`](outbound.md#domainkitoutboundclient)
-lists; import it from there (*since 2.9*). A later minor release may
-deprecate this path.
+lists; import it from there (*since 2.9*). Deprecated in 2.15, removed
+in 3.0: each name read here warns, naming its new module
+([upgrading.md](../upgrading.md#import-the-outgoing-client-from-domainkitoutbound)).
 
 - `CallTimeout`: A call took longer than its `timeout`, retries included.
 - `CircuitBreaker`: Circuits per host: open after failures in a row, then one trial at a time.

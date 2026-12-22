@@ -8,10 +8,10 @@ do not, and staging and production refuse to start with any.
 from domainkit.contrib.accounting.api import router as accounting_router
 from domainkit.contrib.approvals.api import router as approvals_router
 from domainkit.contrib.audit.api import router as history_router
+from domainkit.contrib.auth.actions import router as authorizations_router
 from domainkit.contrib.auth.admin import router as admin_router
 from domainkit.contrib.auth.api import router as auth_router
 from domainkit.contrib.auth.mfa import router as mfa_router
-from domainkit.contrib.auth.sca import router as sca_router
 from domainkit.contrib.auth.stepup import router as step_up_router
 from domainkit.contrib.limits.api import router as limits_router
 from domainkit.http.health import router as health_router
@@ -21,11 +21,11 @@ from domains.payments.api.routes import router as payments_router
 
 router = APIRouter()
 router.include_router(health_router)
-# Logging in, second factors, stepping up, and confirming transactions.
+# Logging in, second factors, stepping up, and confirming acts (transfers).
 router.include_router(auth_router, prefix="/auth")
 router.include_router(mfa_router, prefix="/auth")
 router.include_router(step_up_router, prefix="/auth")
-router.include_router(sca_router, prefix="/auth")
+router.include_router(authorizations_router, prefix="/auth")
 router.include_router(admin_router, prefix="/admin/auth")
 router.include_router(history_router, prefix="/admin/history")
 # The controls' own APIs, each route behind its model permission.

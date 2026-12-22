@@ -625,6 +625,10 @@ def test_a_project_module_is_held_to_the_built_in_layer_it_names(
     }
 
 
+@pytest.mark.filterwarnings(  # ``gateways`` reads the client's 2.8 path too.
+    r"ignore:domainkit\.http\.client\.\w+ moved to"
+    ":domainkit.deprecation.DomainkitDeprecationWarning"
+)
 def test_check_holds_a_project_module_to_the_layer_it_names(
     gateways: str, make_package: MakePackage
 ) -> None:

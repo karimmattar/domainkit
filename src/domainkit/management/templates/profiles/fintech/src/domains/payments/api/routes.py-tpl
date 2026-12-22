@@ -2,8 +2,10 @@
 
 Every route needs its permission. Registering a card asks for a step-up;
 a transfer asks for an authorization its maker confirmed for its amount
-and card (``POST /transfers/authorize``, then ``/auth/sca/{id}/confirm``),
-and an ``Idempotency-Key``, so a retried request moves the money once.
+and card (``POST /transfers/authorize``, then
+``/auth/authorizations/{id}/confirm``, sent back in
+``Action-Authorization``: docs/auth/actions.md), and an
+``Idempotency-Key``, so a retried request moves the money once.
 """
 
 from datetime import timedelta
@@ -12,11 +14,18 @@ from uuid import UUID, uuid4
 
 from domainkit.contrib.approvals import ApprovalPending
 from domainkit.contrib.auth import AuthenticatedUser, StepUp
-from domainkit.contrib.auth.sca import consume_authorization, request_authorization
+from domainkit.contrib.auth.actions import (
+    Action,
+    ActionAuthorizationOut,
+    Shown,
+    request_action_authorization,
+    spend_authorization,
+    spent_in_code,
+)
 from domainkit.ddd import DomainError
 from domainkit.http.access import HasPermissions, Require
 from domainkit.money import Money
-from fastapi import APIRouter, Depends, Header, Response, status
+from fastapi import APIRouter, Depends, Header, Request, Response, status
 from pydantic import BaseModel, field_validator
 
 from domains.payments.application import services
@@ -35,6 +44,38 @@ from domains.payments.infrastructure.unit_of_work import SqlAlchemyPaymentsUnitO
 router = APIRouter(tags=["payments"])
 PURPOSE = "payments.transfer"
 """What an authorization of a transfer is for: bound with its amount and card."""
+
+
+async def show_transfer(
+    command: MakeTransfer, uow: SqlAlchemyPaymentsUnitOfWork
+) -> Shown:
+    """What the maker confirms: the amount and the card, as the transfer moves them.
+
+    PSD2's dynamic linking: the code the maker's confirmation makes is
+    bound to both, and another amount or card voids it.
+    """
+    card = await uow.cards.get(CardId(command.card_id))
+    if card.owner_id != command.maker_id:
+        raise CardNotFound(f"Card {command.card_id} does not exist.")
+    amount = command.amount
+    return Shown(
+        "Send money",
+        {
+            "Amount": f"{amount.amount} {amount.currency.code}",
+            "To card": f"ending {card.last_four}",
+        },
+    )
+
+
+TRANSFER = Action(
+    PURPOSE,
+    command=MakeTransfer,
+    ignore={"transfer_id"},  # Chosen anew on each request.
+    subject=lambda command: f"payments.card:{command.card_id}",
+    show=show_transfer,
+)
+"""A transfer, confirmed by its maker for its amount and card, once."""
+spent_in_code(TRANSFER)  # make_transfer spends it, before the approvals' guard.
 
 
 class IdempotencyKeyRequired(DomainError):
@@ -97,12 +138,6 @@ class TransferIn(BaseModel):
         return amount
 
 
-class AuthorizationOut(BaseModel):
-    """The transaction the maker confirms at ``/auth/sca/{challenge}``."""
-
-    challenge: UUID
-
-
 class TransferOut(BaseModel):
     """A transfer made."""
 
@@ -143,22 +178,33 @@ async def register_card(
     return CardOut.of(await services.register_card(command, uow))
 
 
+def transfer_of(body: TransferIn, user: AuthenticatedUser) -> MakeTransfer:
+    """The transfer ``body`` asks for, made by ``user``, with a new id."""
+    return MakeTransfer(
+        transfer_id=uuid4(), maker_id=user.id, card_id=body.card_id, amount=body.amount
+    )
+
+
 @router.post(
     "/transfers/authorize",
+    status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(Require(HasPermissions("payments.add_transfer")))],
 )
 async def authorize_transfer(
-    body: TransferIn, user: AuthenticatedUser, uow: UnitOfWork
-) -> AuthorizationOut:
-    """Ask the maker to confirm this amount to this card, with a second factor."""
-    async with uow:
-        card = await uow.cards.get(CardId(body.card_id))
-    if card.owner_id != user.id:
-        raise CardNotFound(f"Card {body.card_id} does not exist.")
-    challenge = await request_authorization(
-        user.id, body.amount, str(card.id), purpose=PURPOSE
+    body: TransferIn, user: AuthenticatedUser, request: Request
+) -> ActionAuthorizationOut:
+    """Ask the maker to confirm this amount to this card, with a second factor.
+
+    Confirm it at ``POST /auth/authorizations/{id}/confirm``, then send
+    the transfer with the answer in ``Action-Authorization``.
+    """
+    asked = await request_action_authorization(
+        request,
+        TRANSFER,
+        transfer_of(body, user),
+        unit_of_work=SqlAlchemyPaymentsUnitOfWork,
     )
-    return AuthorizationOut(challenge=challenge.id)
+    return ActionAuthorizationOut.of(asked)
 
 
 @router.post(
@@ -166,16 +212,14 @@ async def authorize_transfer(
     status_code=status.HTTP_201_CREATED,
     responses={202: {"model": PendingOut}},
     dependencies=[
-        Depends(Require(HasPermissions("payments.add_transfer"))),
+        Depends(
+            Require(HasPermissions("payments.add_transfer") & StepUp(for_=PURPOSE))
+        ),
         Depends(idempotency_key),
     ],
 )
 async def make_transfer(
-    body: TransferIn,
-    user: AuthenticatedUser,
-    uow: UnitOfWork,
-    response: Response,
-    authorization: Annotated[str, Header(alias="X-Authorization")],
+    body: TransferIn, user: AuthenticatedUser, uow: UnitOfWork, response: Response
 ) -> TransferOut | PendingOut:
     """Make a transfer its maker authorized: this amount, to this card, once.
 
@@ -185,16 +229,10 @@ async def make_transfer(
     instead, and answered 202 with the request.
     """
     services.check_bookable(body.amount)
-    await consume_authorization(
-        authorization,
-        user_id=user.id,
-        amount=body.amount,
-        payee=str(body.card_id),
-        purpose=PURPOSE,
-    )
-    command = MakeTransfer(
-        transfer_id=uuid4(), maker_id=user.id, card_id=body.card_id, amount=body.amount
-    )
+    command = transfer_of(body, user)
+    # Spent now, alone: a transfer that waits for approval runs later, in
+    # the worker, with no request to spend it in.
+    await spend_authorization(None, TRANSFER, command)
     try:
         transfer = await services.make_transfer(command, uow)
     except ApprovalPending as pending:
