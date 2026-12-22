@@ -96,24 +96,24 @@ Of the other columns:
 | --- | --- | ---: | ---: | ---: | ---: |
 | `asgi` | A bare ASGI application: `GET /hello` | 5 (5) | 0/0/0/0 | 166 | 0.9 |
 | `fastapi` | Plain FastAPI: `GET /hello` | 234 (168) | 0/0/0/0 | 394 | 48 |
-| `bare` | domainkit, no middleware: `GET /hello` | 304 (1,653) | 0/0/0/0 | 807 | 60 |
-| `nested` | domainkit, no middleware, two routers deep: `GET /a/b/hello` | 304 (1,889) | 0/0/0/0 | 807 | 59 |
-| `default` | `DEFAULT_MIDDLEWARE`: `GET /hello` | 413 (1,825) | 0/0/0/0 | 808 | 105 |
-| `default-json` | `DEFAULT_MIDDLEWARE`, JSON access log: `GET /hello` | 548 (1,965) | 0/0/0/0 | 808 | 171 |
-| `template` | The `init` template's stack: `GET /hello` | 527 (2,018) | 0/0/0/0 | 810 | 135 |
-| `template-json` | The template's stack, JSON access log: `GET /hello` | 663 (2,158) | 0/0/0/0 | 810 | 207 |
-| `me` | Template stack, opaque token: `GET /me` | 686 (5,892) | 0/0/0/0 | 839 | 226 |
-| `read` | Template stack, token, `ModelPermissions`, read through a unit of work: `GET /items/{id}` | 1,598 (7,359) | 1/1/1/0 | 839 | 1,484 |
-| `write` | Template stack, token, `ModelPermissions`, write through a unit of work: `POST /items` | 1,988 (7,648) | 1/1/1/0 | 839 | 1,725 |
-| `resource-list` | Template stack, token, a `ResourceRouter` page of 20 items with a scope and `ModelActions`: `GET /resources/items`, measured before any rung writes | 2,589 | 1/1/1/0 | 839 | 2,167 |
-| `resource-read` | Template stack, token, a `ResourceRouter` read with a scope and `ModelActions`: `GET /resources/items/{id}` | 1,870 | 1/1/1/0 | 839 | 1,890 |
-| `resource-command` | Template stack, token, a `ResourceRouter` command on one item, with a scope: `POST /resources/items/{id}/rename` | 2,590 | 1/1/1/0 | 839 | 2,500 |
-| `keyed-write` | The write with an `Idempotency-Key` (`IdempotencyMiddleware` last): `POST /items` | 3,459 (10,977) | 4/3/3/0 | 840 | 3,548 |
-| `money-write` | Template stack, token, a `Money` field written through a unit of work: `POST /wallets` | 2,113 | 1/1/1/0 | 909 | 1,777 |
-| `posting` | Template stack, token, `post_entry` of two lines, the credited account's holder under a daily limit (`contrib.limits`): `POST /postings` | 8,149 | 14/1/1/0 | 909 | 7,216 |
-| `encrypted-read` | Template stack, token, a read of a field `Encrypted()` under the data key: `GET /cards/{id}` | 1,644 | 1/1/1/0 | 909 | 1,584 |
-| `step-up` | Template stack, a token that stepped up, a route behind `StepUp(max_age=...)`: `GET /stepped` | 1,541 | 1/1/1/0 | 909 | 1,348 |
-| `throttled` | Template stack, token, refused by `RATE_LIMIT` (429): `GET /me`; its message translated in one lookup since PERF-24 | 505 (4,401) | 0/0/0/0 | 839 | 188 |
+| `bare` | domainkit, no middleware: `GET /hello` | 304 (1,653) | 0/0/0/0 | 811 | 60 |
+| `nested` | domainkit, no middleware, two routers deep: `GET /a/b/hello` | 304 (1,889) | 0/0/0/0 | 811 | 59 |
+| `default` | `DEFAULT_MIDDLEWARE`: `GET /hello` | 413 (1,825) | 0/0/0/0 | 812 | 105 |
+| `default-json` | `DEFAULT_MIDDLEWARE`, JSON access log: `GET /hello` | 548 (1,965) | 0/0/0/0 | 812 | 171 |
+| `template` | The `init` template's stack: `GET /hello` | 527 (2,018) | 0/0/0/0 | 814 | 135 |
+| `template-json` | The template's stack, JSON access log: `GET /hello` | 663 (2,158) | 0/0/0/0 | 814 | 207 |
+| `me` | Template stack, opaque token: `GET /me` | 686 (5,892) | 0/0/0/0 | 843 | 226 |
+| `read` | Template stack, token, `ModelPermissions`, read through a unit of work: `GET /items/{id}` | 1,598 (7,359) | 1/1/1/0 | 843 | 1,484 |
+| `write` | Template stack, token, `ModelPermissions`, write through a unit of work: `POST /items` | 1,988 (7,648) | 1/1/1/0 | 843 | 1,725 |
+| `resource-list` | Template stack, token, a `ResourceRouter` page of 20 items with a scope and `ModelActions`: `GET /resources/items`, measured before any rung writes | 2,589 | 1/1/1/0 | 843 | 2,167 |
+| `resource-read` | Template stack, token, a `ResourceRouter` read with a scope and `ModelActions`: `GET /resources/items/{id}` | 1,870 | 1/1/1/0 | 843 | 1,890 |
+| `resource-command` | Template stack, token, a `ResourceRouter` command on one item, with a scope: `POST /resources/items/{id}/rename` | 2,590 | 1/1/1/0 | 843 | 2,500 |
+| `keyed-write` | The write with an `Idempotency-Key` (`IdempotencyMiddleware` last): `POST /items` | 3,459 (10,977) | 4/3/3/0 | 844 | 3,548 |
+| `money-write` | Template stack, token, a `Money` field written through a unit of work: `POST /wallets` | 2,113 | 1/1/1/0 | 913 | 1,777 |
+| `posting` | Template stack, token, `post_entry` of two lines, the credited account's holder under a daily limit (`contrib.limits`): `POST /postings` | 8,149 | 14/1/1/0 | 913 | 7,216 |
+| `encrypted-read` | Template stack, token, a read of a field `Encrypted()` under the data key: `GET /cards/{id}` | 1,644 | 1/1/1/0 | 913 | 1,584 |
+| `step-up` | Template stack, a token that stepped up, a route behind `StepUp(max_age=...)`: `GET /stepped` | 1,541 | 1/1/1/0 | 913 | 1,348 |
+| `throttled` | Template stack, token, refused by `RATE_LIMIT` (429): `GET /me`; its message translated in one lookup since PERF-24 | 505 (4,401) | 0/0/0/0 | 843 | 188 |
 
 The four money rungs came with the 0.15 audit (PERF-32). They install
 money's ledger, limits, keys, and a small domain of their own beside the
@@ -289,7 +289,7 @@ statements = 0
 transactions = 0
 checkouts = 0
 pings = 0
-modules = 839
+modules = 843
 memory = 101
 ```
 
