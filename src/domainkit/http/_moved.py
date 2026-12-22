@@ -9,11 +9,21 @@ module's names as its own.
 Deleting a name the module defined, while something replaced it, puts
 back the value it had when the old path was first imported; deleting any
 other name deletes it.
+
+Both paths are deprecated in 2.15, and 3.0 removes them (ADR 0195's
+amendment): reading a name through either warns with
+``DomainkitDeprecationWarning`` (``read``), naming its new module. Setting
+and deleting do not warn: a patch's ``getattr`` warned already, and its
+undo runs at a test's teardown, where a warning turned error would leave
+the patch in place for the tests after it.
 """
 
 import sys
+import warnings
 from types import ModuleType
 from typing import Final
+
+from domainkit.deprecation import DomainkitDeprecationWarning
 
 TARGET: Final = "__moved_to__"
 """The view's attribute that holds the module it shows."""
@@ -61,6 +71,28 @@ def _own(view: ModuleType, name: str) -> bool:
     the import system, or by a reload that makes the view again.
     """
     return name in vars(view) or (name.startswith("__") and name.endswith("__"))
+
+
+REMOVED_IN: Final = "domainkit 3.0"
+"""The release that removes the 2.8 paths."""
+
+
+def read(view: str, target: ModuleType, name: str) -> object:
+    """``name`` of ``target``, read through the old path ``view``: warned of.
+
+    A dunder (``__path__``, ``__wrapped__``), which tools ask any module
+    for, reads through without a warning; a name ``target`` lacks raises
+    ``AttributeError``, unwarned, as a module without the name would.
+    """
+    value = getattr(target, name)
+    if not (name.startswith("__") and name.endswith("__")):
+        warnings.warn(
+            f"{view}.{name} moved to {target.__name__}.{name}; import it from "
+            f"there. The old path is removed in {REMOVED_IN}.",
+            DomainkitDeprecationWarning,
+            stacklevel=3,
+        )
+    return value
 
 
 def keep_path(name: str, target: ModuleType) -> None:

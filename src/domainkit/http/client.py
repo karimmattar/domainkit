@@ -8,11 +8,14 @@ A name set here (a 2.8 test's ``monkeypatch.setattr``) is set there,
 where the client and the adapters read it, and deleting it puts back a
 name the client defined. New code imports and patches
 ``domainkit.outbound.client``.
+
+Deprecated in 2.15, removed in 3.0: each name read here warns with
+``DomainkitDeprecationWarning`` (``docs/upgrading.md``, "2.14 to 2.15").
 """
 
 from typing import TYPE_CHECKING, Any
 
-from domainkit.http._moved import keep_path
+from domainkit.http._moved import keep_path, read
 from domainkit.outbound import client as _new
 
 if TYPE_CHECKING:
@@ -42,8 +45,8 @@ __all__ = [
 
 
 def __getattr__(name: str) -> Any:  # noqa: ANN401 - whichever name 2.8 had.
-    """A name of ``domainkit.outbound.client``, the same object."""
-    return getattr(_new, name)
+    """A name of ``domainkit.outbound.client``, the same object; warned of (2.15)."""
+    return read(__name__, _new, name)
 
 
 keep_path(__name__, _new)

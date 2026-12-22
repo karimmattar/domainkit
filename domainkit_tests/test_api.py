@@ -111,6 +111,9 @@ def test_each_section_lists_exactly_the_modules_all(module: str) -> None:
     assert API.get(module) == EXPORTED[module]
 
 
+@pytest.mark.filterwarnings(  # Deprecated modules list names that still work.
+    "ignore::domainkit.deprecation.DomainkitDeprecationWarning"
+)
 @pytest.mark.parametrize("module", sorted(API))
 def test_every_listed_name_imports_from_its_module(module: str) -> None:
     """``from <module> import <name>`` works for every line."""
