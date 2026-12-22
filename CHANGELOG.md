@@ -10,6 +10,12 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ## [Unreleased]
 
+### Changed
+
+- The Dockerfiles `domainkit init` writes pin `python:3.13-slim` at its
+  digest Docker Hub serves today (`sha256:608ead8…`, 2026-12-19). A
+  project made earlier keeps its pin until it moves it.
+
 ### Fixed
 
 - `domainkit.signing` refuses a signed value or a compare holding a lone
@@ -24,6 +30,12 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   ran, and aiosqlite warned that the connection "was deleted before being
   closed" (`Exception in thread ... Event loop is closed`), now and then
   in CI.
+
+### Security
+
+- CI's dependency audit ignores CVE-2026-137940, a crash in Pillow's
+  `ImageMath` that no Pillow release fixes yet: domainkit never calls
+  `ImageMath`. SECURITY.md explains it, and says when the ignore goes.
 
 ## [2.13.0] - 2026-12-21
 
