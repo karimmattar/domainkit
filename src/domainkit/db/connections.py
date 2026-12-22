@@ -981,7 +981,7 @@ def _discard_at_once(engine: Engine) -> None:
     """
     terminate = _TERMINATE_AT_ONCE.get(engine.dialect.driver)
     if terminate is not None:
-        engine.dialect.do_terminate = terminate  # type: ignore[method-assign, assignment]
+        engine.dialect.do_terminate = terminate()  # type: ignore[method-assign, assignment]
 
 
 def _terminate_asyncpg(dbapi_connection: Any) -> None:  # noqa: ANN401 - SQLAlchemy's adapter.
@@ -1013,16 +1013,48 @@ async def _close_asyncpg(driver: Any) -> None:  # noqa: ANN401 - asyncpg's.
             driver.terminate()
 
 
-def _stop_aiosqlite(dbapi_connection: Any) -> None:  # noqa: ANN401 - SQLAlchemy's adapter.
-    """Stop an aiosqlite connection's thread: its transaction ends with it."""
-    dbapi_connection.driver_connection.stop()
+class _StopAiosqlite:
+    """Stops a discarded aiosqlite connection's thread; its transaction ends with it.
+
+    The thread first finishes what it was given, a statement the discard
+    cut off included, then closes the connection; the discard does not
+    wait for it. ``close_all`` does (``settled``): a thread still at work
+    as its loop closes dies handing back its result, and the close it had
+    queued never runs (aiosqlite warns that the connection "was deleted
+    before being closed": CI's test (3.14) on PR 286). One per engine,
+    whose discards it keeps until their threads are done.
+    """
+
+    __slots__ = ("pending",)
+
+    def __init__(self) -> None:
+        """Nothing discarded yet."""
+        self.pending: set[asyncio.Future[Any]] = set()
+
+    def __call__(self, dbapi_connection: Any) -> None:  # noqa: ANN401 - SQLAlchemy's adapter.
+        """Stop ``dbapi_connection``'s thread, without waiting for it."""
+        driver = dbapi_connection.driver_connection
+        # A thread stopped before ends at that stop: a second one never answers.
+        running = getattr(driver, "_running", True)
+        stopped = driver.stop()
+        if running and stopped is not None:  # A future of the running loop, if any.
+            self.pending.add(stopped)
+            stopped.add_done_callback(self.pending.discard)
+
+    async def settled(self, within: float = SETTLE_TIMEOUT) -> None:
+        """Wait, ``within`` seconds at most, for the threads of this loop's discards."""
+        loop = asyncio.get_running_loop()
+        mine = {stopped for stopped in self.pending if stopped.get_loop() is loop}
+        if mine:
+            await asyncio.wait(mine, timeout=within)
 
 
-_TERMINATE_AT_ONCE: Final[dict[str, Callable[[Any], None]]] = {
-    "asyncpg": _terminate_asyncpg,
-    "aiosqlite": _stop_aiosqlite,
+_TERMINATE_AT_ONCE: Final[dict[str, Callable[[], Callable[[Any], None]]]] = {
+    "asyncpg": lambda: _terminate_asyncpg,
+    "aiosqlite": _StopAiosqlite,
 }
-"""How ``_discard_at_once`` terminates a connection of each driver it knows."""
+"""How ``_discard_at_once`` terminates a connection of each driver it knows:
+a factory, called once per engine."""
 
 
 def _begin_before_savepoint(connection: Connection, name: str) -> None:
@@ -1349,13 +1381,23 @@ class ConnectionHandler:
         """Dispose the running loop's engines; the next use creates fresh ones.
 
         Every engine is disposed even if one fails; the first error is raised.
+        Then the threads of the aiosqlite connections discarded on this loop
+        get ``SETTLE_TIMEOUT`` to finish, so that none is still at work as
+        the loop closes.
         """
         with self._lock:
             engines = self._engines.pop(asyncio.get_running_loop(), None)
         if engines is None:
             return
         disposed = [engine for engine, _ in engines.pools.values()]
-        await close_each([*disposed, *engines.reads.values()], AsyncEngine.dispose)
+        everything = [*disposed, *engines.reads.values()]
+        try:
+            await close_each(everything, AsyncEngine.dispose)
+        finally:
+            for engine in everything:
+                stops = engine.sync_engine.dialect.do_terminate
+                if isinstance(stops, _StopAiosqlite):
+                    await stops.settled()
 
     def _loop_engines(self) -> _Engines:
         """The running loop's engines; added, under the lock, on first use.
