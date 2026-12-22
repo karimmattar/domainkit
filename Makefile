@@ -88,7 +88,7 @@ docs-serve: ## Serve the documentation site, rebuilt on each change.
 	NO_MKDOCS_2_WARNING=1 $(RUN) mkdocs serve
 
 audit: ## Known vulnerabilities in the locked packages, and secrets in the history.
-	$(RUN) pip-audit --progress-spinner off --ignore-vuln PYSEC-2026-1325
+	$(RUN) pip-audit --progress-spinner off --ignore-vuln PYSEC-2026-1325 --ignore-vuln CVE-2026-137940
 	gitleaks git --redact --no-banner .
 
 mutants: ## Mutation testing of one area: make mutants MUTANTS="domainkit.http*".

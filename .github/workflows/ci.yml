@@ -277,7 +277,7 @@ jobs:
     timeout-minutes: 45
     services:
       postgres:
-        image: postgres:18.6-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873
+        image: postgres:18.6-alpine@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
         env:
           POSTGRES_PASSWORD: postgres
         ports:
@@ -324,7 +324,7 @@ jobs:
           openssl ec -in signing.key -pubout -out signing.pub 2>/dev/null
           chmod 644 server.key signing.key
           docker run -d --name immudb -p 3322:3322 -v "$PWD:/certs:ro" \
-            codenotary/immudb:1.11.2@sha256:f2efcf6a3de73b31691e0afb8dfec972642aaf0699b93387d1ec6074aedb2953 \
+            codenotary/immudb:1.12.1@sha256:fadc7ceaf65bbc2eb9455a369f33ae371192bf1a4c84304ccfdbada97c5c1a80 \
             --certificate /certs/server.crt --pkey /certs/server.key \
             --signingKey /certs/signing.key --pgsql-server=false --web-server=false
           for _ in $(seq 1 60); do
@@ -467,7 +467,7 @@ jobs:
     timeout-minutes: 30
     services:
       postgres:
-        image: postgres:16.15-alpine@sha256:0cefaabd882e42bcb2a2f3dc56d3ce4770560ba62fd7f197f1a2e008fd5731ab
+        image: postgres:16.16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
         env:
           POSTGRES_PASSWORD: postgres
         ports:
@@ -507,7 +507,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:18.6-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873
+        image: postgres:18.6-alpine@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
         env:
           POSTGRES_PASSWORD: postgres
         ports:
@@ -699,8 +699,10 @@ jobs:
       - run: poetry sync --all-extras --with dev
       # PYSEC-2026-1325 (CVE-2024-23342): a timing attack on ecdsa signing.
       # immudb's SDK only verifies signatures with ecdsa, which the advisory
-      # says is unaffected, and no fix is planned. See SECURITY.md.
-      - run: poetry run pip-audit --progress-spinner off --ignore-vuln PYSEC-2026-1325
+      # says is unaffected, and no fix is planned. CVE-2026-137940: Pillow's
+      # ImageMath can crash on INT32_MIN divided by -1; domainkit never calls
+      # ImageMath, and no fixed Pillow is out yet. See SECURITY.md.
+      - run: poetry run pip-audit --progress-spinner off --ignore-vuln PYSEC-2026-1325 --ignore-vuln CVE-2026-137940
       # The build job's tools (build-tools.txt), pinned with their hashes:
       # Renovate cannot update that file, so an advisory shows here.
       - run: >-
@@ -812,9 +814,9 @@ jobs:
     timeout-minutes: 15
     env:
       # renovate: datasource=pypi depName=semgrep
-      SEMGREP_VERSION: "1.184.0"
+      SEMGREP_VERSION: "1.187.0"
       # renovate: datasource=pypi depName=zizmor
-      ZIZMOR_VERSION: "1.31.1"
+      ZIZMOR_VERSION: "1.33.1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -874,7 +876,7 @@ jobs:
     # For the proof of settling cut-off connections, below.
     services:
       postgres:
-        image: postgres:18.6-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873
+        image: postgres:18.6-alpine@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
         env:
           POSTGRES_PASSWORD: postgres
         ports:
@@ -936,7 +938,7 @@ jobs:
       # the audit job reads is older. Like the job, it gates nothing.
       - run: >-
           .newest/bin/python -m pip_audit --progress-spinner off
-          --ignore-vuln PYSEC-2026-1325
+          --ignore-vuln PYSEC-2026-1325 --ignore-vuln CVE-2026-137940
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -983,7 +985,7 @@ jobs:
       # it is, and moved past it (INFRA-15). Like the job, it gates nothing.
       - run: >-
           .oldest/bin/python -m pip_audit --progress-spinner off
-          --ignore-vuln PYSEC-2026-1325
+          --ignore-vuln PYSEC-2026-1325 --ignore-vuln CVE-2026-137940
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

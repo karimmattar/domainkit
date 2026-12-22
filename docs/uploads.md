@@ -1169,6 +1169,10 @@ thumbnails/ba0aecce691ec7f90c69233153d3d6a1.webp
   over 50 MiB is refused too, and so is a file that Pillow cannot read:
   `NotAnImage: That file is not an image that can be read.`
 - Metadata (EXIF, with its location) is not copied.
+- Pillow up to 13.0.0 has an open advisory, CVE-2026-137940: its
+  `ImageMath` crashes on `INT32_MIN` divided by `-1`. `thumbnail` never
+  calls `ImageMath`, so domainkit's CI ignores it, as a project that
+  doesn't use `ImageMath` either can: `pip-audit --ignore-vuln CVE-2026-137940`.
 
 ## Serving files
 
