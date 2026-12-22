@@ -30,6 +30,8 @@ __all__ = ["KafkaBroker"]
 
 WAIT_MS: Final = 1000
 MESSAGE_ID: Final = "message_id"
+ANSWER_GRACE: Final = 1.0
+"""Seconds a closing puller waits for the messages it handed out to be answered."""
 
 
 def _transient(exc: Exception) -> bool:
@@ -212,6 +214,13 @@ class _KafkaPuller(Puller):
         self.position: dict[Any, int] = {}
         """Per partition: the next offset to commit up to."""
         self._lock = asyncio.Lock()
+        self._commits: set[asyncio.Task[None]] = set()
+        """Commits sent and not yet answered, an answered message's own."""
+        self._closed = False
+        self._unanswered: set[tuple[Any, int]] = set()
+        """The handles of the messages handed out and not yet answered."""
+        self._all_answered = asyncio.Event()
+        self._all_answered.set()
 
     async def fetch(self, limit: int) -> Sequence[Fetched]:
         """Up to ``limit`` records of any of the topics, waiting a second."""
@@ -221,6 +230,8 @@ class _KafkaPuller(Puller):
             self.position.setdefault(partition, records[0].offset if records else 0)
             for record in records:
                 headers = dict(record.headers or ())
+                self._unanswered.add((partition, record.offset))
+                self._all_answered.clear()
                 found.append(
                     Fetched(
                         self.queues[record.topic],
@@ -233,7 +244,16 @@ class _KafkaPuller(Puller):
 
     async def ack(self, message: Fetched) -> None:
         """Answered: commit its partition as far as every message is."""
-        partition, offset = message.handle
+        try:
+            await self._commit(*message.handle)
+        finally:
+            # Once its commit is sent: close waits for that commit.
+            self._unanswered.discard(message.handle)
+            if not self._unanswered:
+                self._all_answered.set()
+
+    async def _commit(self, partition: Any, offset: int) -> None:  # noqa: ANN401
+        """Commit ``partition`` as far as every message is, ``offset`` answered."""
         async with self._lock:
             answered = self.answered.setdefault(partition, set())
             answered.add(offset)
@@ -241,11 +261,17 @@ class _KafkaPuller(Puller):
             while position in answered:
                 answered.discard(position)
                 position += 1
-            if position == start:
+            if position == start or self._closed:
+                # Closed: the group hands the messages to another worker.
                 return
             self.position[partition] = position
+            commit = asyncio.ensure_future(self.consumer.commit({partition: position}))
+            self._commits.add(commit)
+            commit.add_done_callback(self._commits.discard)
             try:
-                await self.consumer.commit({partition: position})
+                # Shielded: a delivery cancelled mid-commit leaves it to
+                # finish, and close waits for it.
+                await asyncio.shield(commit)
             except Exception as exc:  # noqa: BLE001 - a rebalance: delivered again.
                 from domainkit.broker.pull import logger
 
@@ -262,5 +288,21 @@ class _KafkaPuller(Puller):
         await self.ack(message)
 
     async def close(self) -> None:
-        """Leave the group."""
+        """Wait a moment for answers and their commits, then leave the group.
+
+        Deliveries carry on as their subscription is cancelled, and may
+        answer: their answers are waited for ``ANSWER_GRACE``, and the
+        commits on their way ``PUBLISH_TIMEOUT`` at most. A commit still
+        on its way when the consumer stopped reconnected to the
+        coordinator after the consumer had closed its connections, and
+        left that connection open (the flaky integration job of 2.13). An
+        answer after close commits nothing: its message comes again.
+        """
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(self._all_answered.wait(), ANSWER_GRACE)
+        self._closed = True  # An answer waiting for the lock sends nothing.
+        if self._commits:
+            await asyncio.wait(
+                set(self._commits), timeout=self.broker.config.PUBLISH_TIMEOUT
+            )
         await self.consumer.stop()

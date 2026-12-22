@@ -30,6 +30,15 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   ran, and aiosqlite warned that the connection "was deleted before being
   closed" (`Exception in thread ... Event loop is closed`), now and then
   in CI.
+- The Kafka broker's consumer no longer stops under a commit on its way.
+  A delivery may answer as its subscription is cancelled; its commit
+  then reconnected to the group coordinator after the consumer had closed
+  its connections, and left that connection open (`ResourceWarning:
+  Unclosed AIOKafkaConnection`, the integration job's flaky failure since
+  2.13). Closing now waits up to a second for the messages it handed out
+  to be answered and up to `PUBLISH_TIMEOUT` for their commits, then
+  leaves the group; an answer after that commits nothing, and its message
+  comes again, as any unanswered one does.
 
 ### Security
 
