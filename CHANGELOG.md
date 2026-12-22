@@ -16,6 +16,14 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   surrogate, which a JSON body can carry escaped (`"\ud800"`), with
   `BadSignature` or False, where encoding it raised `UnicodeEncodeError`:
   a 500 on a route that reads a token from a plain `str` field.
+- `connections.close_all()` (and so shutdown, and `run_async`) waits up to
+  `SETTLE_TIMEOUT` (2 seconds) for the threads of the aiosqlite
+  connections discarded on its loop. A discard stops a connection's thread
+  without waiting, and a thread still finishing a cut statement as the
+  loop closed died handing its result back: the close it had queued never
+  ran, and aiosqlite warned that the connection "was deleted before being
+  closed" (`Exception in thread ... Event loop is closed`), now and then
+  in CI.
 
 ## [2.13.0] - 2026-12-21
 

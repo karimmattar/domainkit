@@ -16,7 +16,6 @@ from collections.abc import AsyncIterator, Iterator
 from types import SimpleNamespace
 from typing import Any, Final
 
-import aiosqlite
 import anyio
 import pytest
 from sqlalchemy import insert, text
@@ -29,6 +28,7 @@ from domainkit.db import uow as uow_module
 from domainkit.db.connections import (
     _close_asyncpg,
     _discard_at_once,
+    _StopAiosqlite,
     _terminate_asyncpg,
 )
 from domainkit_tests.sample_routes import PaymentsUnitOfWork, payments
@@ -79,72 +79,6 @@ def collected() -> Iterator[None]:
     for thread in set(threading.enumerate()) - before:
         if thread.name.endswith("(_connection_worker_thread)"):
             thread.join(max(0.0, deadline - time.monotonic()))
-    let_go_of_dead_workers()
-    gc.collect()
-
-
-def let_go_of_dead_workers() -> int:
-    """Hand the handles of aiosqlite connections whose worker died to ``gc``.
-
-    A worker that fails to give a cut statement's result to a closed loop
-    (``LATE_WORKER``) ends there, with the close a discard queued after it
-    (``_stop_aiosqlite``) never run: its connection still names its
-    sqlite3 handle, and aiosqlite 0.22 warns as it is collected ("was
-    deleted before being closed", CI's test (3.14) on PR 286). Only a
-    test's loop closes so soon. The handle is let go, and collected as
-    ``UNCLOSED_SQLITE`` says; a connection whose worker still runs, a pool
-    connection never given back, still warns. Returns how many it let go.
-    """
-    dead = [
-        found
-        for found in gc.get_objects()
-        if isinstance(found, aiosqlite.Connection)
-        and found._connection is not None
-        and found._thread.ident is not None
-        and not found._thread.is_alive()
-    ]
-    for connection in dead:
-        connection._connection = None
-    return len(dead)
-
-
-@pytest.mark.filterwarnings("error::ResourceWarning")
-def test_a_worker_dead_at_a_closed_loop_leaves_only_its_handle() -> None:
-    """A worker that died at a closed loop: let go of; a running one: not."""
-    release = threading.Event()
-
-    async def cut() -> tuple[aiosqlite.Connection, aiosqlite.Connection]:
-        dying = await aiosqlite.connect(":memory:")
-        living = await aiosqlite.connect(":memory:")
-        untyped: Any = dying  # aiosqlite's _execute has no annotations.
-        statement = asyncio.ensure_future(untyped._execute(release.wait))
-        await asyncio.sleep(0)  # The worker holds the statement.
-        statement.cancel()
-        dying.stop()  # A discard, as _stop_aiosqlite does; queued after it.
-        return dying, living
-
-    loop = asyncio.new_event_loop()
-    dying, living = loop.run_until_complete(cut())
-    loop.close()
-    release.set()  # The statement ends; its result meets a closed loop.
-    dying._thread.join()
-    assert dying._connection is not None  # The queued close never ran.
-
-    with warnings.catch_warnings():
-        warnings.filterwarnings("ignore", UNCLOSED_SQLITE, ResourceWarning)
-        assert let_go_of_dead_workers() == 1
-        del dying
-        gc.collect()
-    assert living._connection is not None  # Its worker runs: not let go of.
-    held = [living]
-    del living
-    with pytest.warns(ResourceWarning, match="deleted before being closed"):
-        collect(held)
-
-
-def collect(held: list[aiosqlite.Connection]) -> None:
-    """Drop the last references to ``held``, and collect them."""
-    held.clear()
     gc.collect()
 
 
@@ -467,3 +401,84 @@ async def test_a_discarded_asyncpg_connection_closes_gracefully_else_at_once(
     await _close_asyncpg(driver)
 
     assert (driver.closed, driver.terminated) == (closes, not closes)
+
+
+@BOUNDED
+async def test_close_all_waits_for_a_discarded_aiosqlite_thread(
+    database_url: str,
+) -> None:
+    """A discarded connection's thread finishes its work before ``close_all`` ends.
+
+    Its loop closing first, the thread died handing back the result, and
+    the close it had queued never ran: aiosqlite warned that the
+    connection "was deleted before being closed" (CI's test (3.14) on
+    PR 286, and test (3.15) on PR 289).
+    """
+    if not database_url.startswith("sqlite"):
+        pytest.skip("aiosqlite's threads: SQLite only")
+    registry.clear()
+    release = threading.Event()
+    with override_settings(
+        INSTALLED_DOMAINS=["domainkit_tests.sample_domains.alpha"],
+        DATABASES={"default": {"URL": database_url}},
+    ):
+        setup()
+        try:
+            async with connections.engine().connect() as connection:
+                raw = await connection.get_raw_connection()
+                driver: Any = raw.driver_connection
+                driver._tx.put_nowait((None, release.wait))  # Its thread is busy.
+                await connection.invalidate()  # Discarded: _StopAiosqlite.
+            closing = asyncio.create_task(connections.close_all())
+            for _ in range(1000):  # Turns of the loop; no clock.
+                if closing.done():
+                    break
+                await asyncio.sleep(0)
+            assert not closing.done()  # It waits for the thread.
+            release.set()
+            await closing
+            assert driver._connection is None  # Its close ran on this loop.
+        finally:
+            release.set()
+            registry.clear()
+
+
+class Stoppable:
+    """An aiosqlite connection's stand-in: ``stop`` answers ``stopped``."""
+
+    def __init__(self, *, running: bool, stopped: "asyncio.Future[Any] | None") -> None:
+        """Running or stopped before; ``stop`` answers ``stopped``."""
+        self._running = running
+        self.stopped = stopped
+
+    def stop(self) -> "asyncio.Future[Any] | None":
+        """Stop its thread, as aiosqlite does."""
+        self._running = False
+        return self.stopped
+
+
+async def test_only_a_running_thread_with_an_answer_is_awaited() -> None:
+    """A thread stopped before, and a stop with no loop to answer to, are not kept.
+
+    A second stop is queued behind the first, which ends the thread: it
+    never answers. Outside a loop (the garbage collector), aiosqlite's
+    stop answers nothing.
+    """
+    stops = _StopAiosqlite()
+    loop = asyncio.get_running_loop()
+    stopped_before = loop.create_future()
+    stops(
+        SimpleNamespace(
+            driver_connection=Stoppable(running=False, stopped=stopped_before)
+        )
+    )
+    stops(SimpleNamespace(driver_connection=Stoppable(running=True, stopped=None)))
+    assert stops.pending == set()
+    await stops.settled()  # Nothing to wait for.
+
+    answer = loop.create_future()
+    stops(SimpleNamespace(driver_connection=Stoppable(running=True, stopped=answer)))
+    assert stops.pending == {answer}
+    answer.set_result(None)
+    await stops.settled()
+    assert stops.pending == set()
