@@ -286,18 +286,23 @@ async def test_requests_cut_off_mid_statement_keep_their_connection(
 ) -> None:
     """Three requests cut off at their deadline: no connection opened or discarded.
 
+    Only those three run under the 1 s deadline: the reads around them,
+    which take a connection and give it back, have none.
+
     CONC-08: each used to discard its connection, and the next opened one,
     in a transaction and reading statements on their own alike.
     """
     params = {} if reads is None else {"reads": reads}
     async with reading_app(database_url, REQUEST_TIMEOUT=1.0) as client:
-        assert (await client.get("/gadgets", params=params)).json() == ["first"]
+        read = await client.get("/gadgets/unhurried", params=params)
+        assert read.json() == ["first"]
         with PoolEvents() as events:
             for _ in range(3):
                 response = await client.get("/slow-second", params=params)
                 assert response.status_code == 503
                 assert response.json()["code"] == "deadline_exceeded"
-            assert (await client.get("/gadgets", params=params)).json() == ["first"]
+            read = await client.get("/gadgets/unhurried", params=params)
+            assert read.json() == ["first"]
         await assert_clean(database_url)
         assert events.counts == (0, 0)
 
