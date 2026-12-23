@@ -6,16 +6,24 @@ the address, or the number changes, that proof sets no password: as
 Django's reset links stop working once the password changes.
 """
 
+import dataclasses
+from datetime import timedelta
 from typing import Any, Final
 
 from fastapi.testclient import TestClient
 
 from domainkit.contrib import mail
-from domainkit.contrib.auth.codes import PASSWORD_RESET
-from domainkit.contrib.auth.flows import RESET_FLOW
+from domainkit.contrib.auth import AuthUnitOfWork
+from domainkit.contrib.auth.codes import PASSWORD_RESET, target_of
+from domainkit.contrib.auth.flows import RESET_FLOW, SET_PASSWORD, new_flow
+from domainkit.contrib.auth.tables import auth_codes
+from domainkit.contrib.auth.tokens import utc_now
+from domainkit.management.base import run_async
 from domainkit_tests.conftest import Api
 from domainkit_tests.support.auth import PASSWORD, bearer, create_user, login
+from domainkit_tests.test_auth_admin import ADMIN, staff
 from domainkit_tests.test_auth_flows import STEPS, flows, step
+from domainkit_tests.test_auth_pending_identifiers import rows
 from domainkit_tests.test_auth_recovery import run_worker
 from domainkit_tests.test_auth_reset_codes import NEW_PASSWORD, code_in, logs_in
 
@@ -141,3 +149,39 @@ def test_a_reset_ends_the_others_under_way(identity: Api) -> None:
 def test_a_flow_kind_is_its_codes_purpose() -> None:
     """``end_password_resets`` finds flows by their codes' purpose."""
     assert RESET_FLOW == PASSWORD_RESET
+
+
+def test_an_address_staff_replace_ends_the_resets(api: Api) -> None:
+    """A code asked by username, and a proved flow, end with the staff change."""
+    client = api()
+    clerk = staff("clerk", "auth.change_user", "auth.view_user")
+    alice = create_user("alice", email=ANN, proved=True)
+
+    async def under_way() -> None:
+        async with AuthUnitOfWork() as uow:
+            await uow.verification_codes.issue(
+                PASSWORD_RESET, target_of("alice"), user_id=alice
+            )
+            _, flow = new_flow(
+                RESET_FLOW,
+                SET_PASSWORD,
+                target_of("alice"),
+                expires_at=utc_now() + timedelta(minutes=10),
+                now=utc_now(),
+                identifier="alice",
+            )
+            await uow.step_flows.add(dataclasses.replace(flow, user_id=alice))
+            await uow.commit()
+
+    run_async(under_way())
+    assert len(flows()) == 1
+
+    changed = client.patch(
+        f"{ADMIN}/users/{alice}",
+        json={"fields": {"email": "ann@support.example"}},
+        headers=clerk,
+    )
+
+    assert changed.status_code == 200, changed.json()
+    assert rows(auth_codes) == []
+    assert flows() == []
