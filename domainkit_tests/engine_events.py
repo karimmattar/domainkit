@@ -21,7 +21,8 @@ often runs in a test that passes, whose log pytest drops.
 
 A connection that was given back and never closed, because its engine was
 dropped without ``dispose()``, is not such a leak, and fails a later test
-all the same: aiosqlite warns that it "was deleted before being closed".
+all the same: aiosqlite warns that it "was deleted before being closed",
+asyncpg of an "unclosed connection".
 Each connection a pool opens is kept by its address until the pool closes
 it (``OPENED``), and a failure that quotes that warning is listed with the
 test that opened the connection (``name_the_opener``).
@@ -111,8 +112,12 @@ leaks: Final[list[str]] = []
 OPENED: Final[dict[int, str]] = {}
 """Where each driver connection a pool opened and has not closed was opened,
 by the driver connection's address (what its warning prints)."""
-_UNCLOSED: Final = re.compile(r"aiosqlite\.core\.Connection object at (0x[0-9a-f]+)")
-"""The connection aiosqlite's "was deleted before being closed" names."""
+_UNCLOSED: Final = re.compile(
+    r"(?:aiosqlite\.core|asyncpg\.connection)\.Connection object at (0x[0-9a-f]+)"
+)
+"""The connection aiosqlite's "was deleted before being closed" names, or
+asyncpg's "unclosed connection": the PostgreSQL job failed so on Python
+3.15 now and then, in tests that never opened it."""
 
 
 def _here() -> tuple[str, list[str]]:

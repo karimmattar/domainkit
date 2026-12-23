@@ -161,6 +161,28 @@ def test_a_failure_that_quotes_an_unclosed_connection_names_who_opened_it(
     assert 0x7FCDE7F0E350 not in OPENED
 
 
+def test_asyncpg_s_unclosed_connection_is_named_too(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The warning of asyncpg gives the address as aiosqlite's does."""
+    monkeypatch.setattr(engine_events, "leaks", [])
+    monkeypatch.setitem(OPENED, 0x7FF26AEE7B50, "test_a (call)\n  a.py:1 in make")
+    failure = (
+        "ResourceWarning: unclosed connection <asyncpg.connection.Connection "
+        "object at 0x7ff26aee7b50>; run in asyncio debug mode to show the "
+        "traceback of connection origin"
+    )
+
+    engine_events.name_the_opener(failure, "test_b")
+
+    assert engine_events.leaks == [
+        (
+            "opened during test_a (call)\n  a.py:1 in make\n"
+            "never closed; the collector deleted it during test_b"
+        )
+    ]
+
+
 @pytest.mark.usefixtures("database_access")
 async def test_an_engine_dropped_with_its_connection_open_is_named(
     tmp_path: Path,
