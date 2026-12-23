@@ -794,7 +794,8 @@ def _related(
     """
     by_lower = {info.filename.lower(): info for info in archive.infolist()}
     shown, styles = _shown_parts(etree, archive, budget, by_lower)
-    named = dict.fromkeys([*styles, *DEFAULT_STYLES])
+    # The names as by_lower keeps them: stylesWithEffects has capitals.
+    named = dict.fromkeys([*styles, *(name.lower() for name in DEFAULT_STYLES)])
     found = [by_lower[name] for name in named if name in by_lower]
     if not found:
         return shown, _Styles()
