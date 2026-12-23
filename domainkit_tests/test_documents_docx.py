@@ -1273,6 +1273,25 @@ def test_styles_any_reader_may_take_are_each_read() -> None:
     assert placeholders(docx(runs("{{a}}"))).unseen == ()
 
 
+def test_the_styles_with_effects_are_read_though_nothing_relates_them() -> None:
+    """``word/stylesWithEffects.xml``, where Word 2010 keeps them (since 2.16, U10).
+
+    Read whatever the relationships say, as ``word/styles.xml`` is: its name
+    has capitals, and the parts are found by their lower-case names.
+    """
+    effects = {"word/stylesWithEffects.xml": part("styles", HIDDEN_DEFAULTS).encode()}
+    package = relationships(("officeDocument", "word/document.xml"))
+    related = {
+        "_rels/.rels": package,
+        "word/_rels/document.xml.rels": relationships(("styles", "styles.xml")),
+    }
+
+    assert placeholders(docx(runs("{{a}}"), extra=effects)).unseen == ("a",)
+    assert placeholders(docx(runs("{{a}}"), extra={**effects, **related})).unseen == (
+        "a",
+    )
+
+
 def test_text_a_table_style_hides_is_unseen() -> None:
     """Its own run properties, or a conditional part's (``w:tblStylePr``).
 
