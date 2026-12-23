@@ -195,6 +195,15 @@ class Filter:
     ``EXISTS`` in SQL. The reference may be a child entity's
     (``"lines.product_id"``); the field is typed from the referenced
     aggregate. A row that references none meets no such filter.
+
+    ``when={False: ~F("status").in_(ENDED), True: F("status").in_(ENDED)}``
+    (since 2.16, user report D2) makes a ``true``/``false`` parameter that
+    stands for a condition of its own, not a lookup of one field:
+    ``?ended=false`` keeps the rows ``when[False]`` meets. With
+    ``referenced``, the conditions are the referenced aggregate's, as
+    ``Referenced(reference, model, when[value])``; a value ``when`` does
+    not name is refused. ``field`` is then only the parameter's
+    description.
     """
 
     def __init__(
@@ -203,12 +212,19 @@ class Filter:
         field: str | None = None,
         max_length: int = 200,
         referenced: tuple[str, type] | None = None,
+        when: Mapping[bool, Criteria] | None = None,
     ) -> None:
         """Allow ``lookups`` (default: ``exact``) on ``field``.
 
         ``max_length`` bounds text values. ``referenced`` is a
         ``Reference`` field of the set's model and the aggregate it names,
-        whose ``field`` is filtered.
+        whose ``field`` is filtered. ``when`` maps ``True``, ``False``, or
+        both to the conditions they stand for.
+
+        Raises:
+            ValueError: A lookup cannot be offered, or ``when`` is empty,
+                names a key that is not a ``bool``, or comes with a lookup
+                other than ``exact``.
         """
         self.lookups = tuple(
             dict.fromkeys(Lookup(each) for each in lookups or ("exact",))
@@ -224,9 +240,15 @@ class Filter:
                 "regex and iregex are not offered over HTTP: a caller's pattern "
                 "can take exponential time. Offer icontains, or match in code."
             )
+        if when is not None:
+            if not when or not all(type(key) is bool for key in when):
+                raise ValueError("when maps True, False, or both to conditions.")
+            if self.lookups != (Lookup.EXACT,):
+                raise ValueError("A filter with when takes the exact lookup alone.")
         self.field = field
         self.max_length = max_length
         self.referenced = referenced
+        self.when = dict(when) if when is not None else None
         self.name = ""
 
     def __set_name__(self, owner: type, name: str) -> None:
@@ -459,7 +481,16 @@ class FilterSet:
             if field.kind is Money and lookup is not Lookup.ISNULL:
                 amounts.setdefault(each, []).append((lookup, argument))
             elif name not in compared:
-                condition: Criteria = F(each.field or name).lookup(lookup, argument)
+                condition: Criteria
+                if each.when is not None:
+                    if value not in each.when:
+                        allowed = " or ".join(
+                            str(key).lower() for key in sorted(each.when)
+                        )
+                        raise InvalidFilter(f"{name} takes {allowed}.")
+                    condition = each.when[value]
+                else:
+                    condition = F(each.field or name).lookup(lookup, argument)
                 if each.referenced is not None:
                     reference, model = each.referenced
                     condition = Referenced(reference, model, condition)
@@ -621,6 +652,13 @@ def _checked(model: type, each: Filter, lookup: Lookup) -> FieldInfo:
     """
     if each.referenced is not None:
         model = _referenced(model, each)
+    if each.when is not None:
+        for condition in each.when.values():
+            try:
+                condition.bind(model)
+            except InvalidQuery as exc:  # UnknownField too.
+                raise TypeError(f"{each.name}: {exc}") from None
+        return FieldInfo(each.name, model, bool)
     field = resolve(model, each.field or each.name)[-1]
     if each.referenced is not None and field.kind is Money:
         raise TypeError(
