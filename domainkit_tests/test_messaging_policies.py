@@ -667,8 +667,12 @@ async def test_a_task_runs_under_a_deadline_of_its_timeout() -> None:
         assert enforced is True
     shown = seen["bounded"][2]
     if shown is not None:  # PostgreSQL: SET LOCAL from the deadline.
-        assert re.fullmatch(r"\d+ms", shown)
-        assert 0 < int(shown.removesuffix("ms")) <= 3000
+        # SHOW names the largest unit that divides it: a task that started
+        # within half a millisecond sets 3000, which it shows as "3s".
+        found = re.fullmatch(r"(\d+)(ms|s)", shown)
+        assert found is not None, shown
+        milliseconds = int(found[1]) * (1000 if found[2] == "s" else 1)
+        assert 0 < milliseconds <= 3000
 
 
 @pytest.mark.usefixtures("messaging")

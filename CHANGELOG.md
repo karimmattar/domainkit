@@ -66,6 +66,14 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   whose `/Resources` is no dictionary: pypdf 7 laid it over without them
   (user report U12).
 
+### Security
+
+- Staff making a user's password unusable (the admin API's
+  `{"password": null}`, `set_password(user, None)`) now end the user's
+  password resets under way too, as a new password does since 2.15.3.
+  Before, a reset code or a proved reset flow still set a new password
+  after it, and so turned password logins back on.
+
 ## [2.15.3] - 2026-12-23
 
 2.15.3 is a security patch: a password reset under way now ends when the
