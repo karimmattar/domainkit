@@ -484,11 +484,21 @@ def _cut_holds_link(shown: str, *, spaced: bool = False) -> bool:
 
     Whole, or cut and ended with ``…`` past its ``SHORTEST_CUT``-th
     character, as a line may cut it, no longer than it shows
-    (``LINE_LENGTH``); with the spaced readings only if ``spaced``.
+    (``LINE_LENGTH``). With ``spaced``, the cut a line of ``LINE_LENGTH``
+    makes is read with the spaced readings too, as ``shows_link(...,
+    spaced_cut=True)`` reads stored text; the shorter cuts never are
+    (since 2.16, user report A17): a note of 30 characters fits a line
+    whole, yet 2.12 read its cut ``Approved by the board . th…`` as
+    ``board.th``. A screen's own lines, with their labels, are read so
+    as they are laid out (``laid_out``).
     """
     ends = range(SHORTEST_CUT, min(len(shown), LINE_LENGTH))
     cuts = (shown[:end] + CUT for end in ends)
-    return any(_holds_link(each, spaced=spaced) for each in (shown, *cuts))
+    if any(_holds_link(each, spaced=False) for each in (shown, *cuts)):
+        return True
+    if not spaced or len(shown) <= LINE_LENGTH:
+        return False
+    return _holds_link(shown[: LINE_LENGTH - len(CUT)] + CUT, spaced=True)
 
 
 def _spaced_cut() -> bool:
