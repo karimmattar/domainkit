@@ -295,7 +295,10 @@ def test_an_update_keeps_an_identifier_a_user_logs_in_with(
 
     use_auth(IDENTIFIERS=("mobile_number",))
     user = User.create(password=HASH, mobile_number="+33612345678", email="a@b.example")
-    with pytest.raises(IdentifierRequired, match="Keep one of mobile_number"):
+    with pytest.raises(
+        IdentifierRequired,
+        match="Keep one of these, which the user logs in with: Mobile number",
+    ):
         user.update(mobile_number=None, email="x@y.example")
     assert (user.mobile_number, user.email) == ("+33612345678", "a@b.example")
     user.update(mobile_number="+33612345670", email="")
@@ -318,7 +321,10 @@ def test_a_refused_update_changes_nothing(use_auth: UseAuth) -> None:
         first_name="Ann",
     )
     user.pull_events()
-    with pytest.raises(IdentifierRequired, match="Keep one of mobile_number"):
+    with pytest.raises(
+        IdentifierRequired,
+        match="Keep one of these, which the user logs in with: Mobile number",
+    ):
         user.update(mobile_number=None, first_name="Bob")
     with pytest.raises(IdentifierRequired, match="Keep a username"):
         user.update(mobile_number=None, email="", first_name="Bob")
@@ -364,3 +370,30 @@ def test_a_user_is_named_without_the_auth_domain_installed(
         pytest.raises(ImproperlyConfigured, match="Invalid AUTH settings"),
     ):
         user.get_username()
+
+
+def test_the_identifier_to_keep_is_named_in_the_requests_language(
+    use_auth: UseAuth, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """By its label, translated, and by its name beside it (user report A27).
+
+    It named the field (``mobile_number``), in English alone: staff on an
+    Arabic dashboard read neither.
+    """
+    from domainkit.i18n import override
+
+    use_auth(IDENTIFIERS=("mobile_number",))
+    user = User.create(password=HASH, mobile_number="+33612345678", email="a@b.example")
+    with pytest.raises(IdentifierRequired) as refused:
+        user.update(mobile_number=None)
+
+    assert refused.value.fields == ("mobile_number",)
+    assert refused.value.extensions() == {"identifier_fields": ["mobile_number"]}
+    with override("ar"):
+        assert str(refused.value.message) == (
+            "احتفظ بواحد مما يلي، فبه يسجّل المستخدم دخوله: رقم الجوال."
+        )
+    monkeypatch.setattr(User, "FIELD_LABELS", {"mobile_number": "Phone"})
+    assert str(refused.value.message) == (
+        "Keep one of these, which the user logs in with: Phone."
+    )

@@ -403,7 +403,9 @@ class AuthorizationsSettings(BaseModel):
     text: ``check_typed``, a screen's ``Typed`` values, and its lines of
     them, under ``TYPED_LINKS`` refused. A note cut to ``… at evil. com…``
     is refused; so is prose a line cuts so (``Ltd. com…``), reworded. Off:
-    a cut is read without them, as before 2.12 (user report A17)."""
+    a cut is read without them, as before 2.12 (user report A17). Since
+    2.16 only the cut a line of ``LINE_LENGTH`` makes is read spaced, not
+    each shorter one."""
     HELD_TTL: timedelta | None = Field(default=None, gt=timedelta(0), le=MAX_HELD_TTL)
     """How long past its expiry a confirmed authorization is kept while its
     act waits for approval (approvals' ``approval_pending``, a guard

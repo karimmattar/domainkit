@@ -1195,3 +1195,69 @@ def test_a_long_name_is_checked_as_far_as_a_line_could_cut_it(
     assert time.perf_counter() - start < 5
     with pytest.raises(LinkNotShown):
         check_typed("Approved; details at our partner evil.co".rjust(63) + "rporate")
+
+
+SPACED_WORDS: Final = (
+    "Approved by the board . thanks",
+    "Missing page 2 . co-signer absent",
+    "Dr.Ahmed-Ali, Mr.Smith-Jones, St.Mary's",
+    "Issued 01-02-2026, expires 01/02/2031",
+)
+"""Notes and names a screen shows whole, which 2.12's ``SPACED_CUT`` refused
+by a cut no screen makes of them (user report A17)."""
+
+
+def test_spaced_cut_reads_spaced_only_the_cut_a_line_makes(use_auth: UseAuth) -> None:
+    """Each shorter cut is read plain, the line's cut spaced too (since 2.16).
+
+    2.12 read every cut from the 20th character spaced: ``Approved by the
+    board . th…`` read as ``board.th``. ``SPACED_CUT`` now refuses only
+    what the line ``shows_link(..., spaced_cut=True)`` reads shows, beside
+    what the plain cuts refuse, as without it.
+    """
+
+    def refused(words: str, *, spaced: bool) -> bool:
+        try:
+            check_typed(words, spaced_cut=spaced)
+        except LinkNotShown:
+            return True
+        return False
+
+    use_auth(AUTHORIZATIONS={"TYPED_LINKS": "refused"})
+
+    for words in SPACED_WORDS:
+        assert refused(words, spaced=True) == refused(words, spaced=False), words
+        assert not shows_link(words, spaced_cut=True)
+    check_typed("Approved by the board . thanks", spaced_cut=True)
+    check_typed("Missing page 2 . co-signer absent", spaced_cut=True)
+    assert refused(SPACED_NOTE, spaced=True)  # Its line ends ``evil. com…``.
+    assert not refused(SPACED_NOTE, spaced=False)
+    assert refused("x" * 30 + " evil.corporate", spaced=False)  # Plain cuts stay.
+
+
+def test_spaced_cut_reads_a_group_items_cut_name_spaced(use_auth: UseAuth) -> None:
+    """A name its item cuts shorter than a line is read spaced too (user report A17).
+
+    The id and the counts beside a group's name leave it less than a line:
+    ``… renew at evil. com…`` is the item's own cut, never longer than
+    ``LINE_LENGTH``, so 2.16's first reading of only the line's cut left
+    it unread.
+    """
+    item = next(
+        each
+        for width in range(40)
+        if (
+            each := group_item(
+                "x" * width + " renew at evil. commercial-registry", GROUP_ID, 3
+            )
+        )
+        .rpartition(" (")[0]
+        .endswith(" evil. com…")
+    )
+    use_auth(AUTHORIZATIONS={"TYPED_LINKS": "refused"})
+    assert laid_out({"Adds": [item]})
+
+    use_auth(AUTHORIZATIONS={"TYPED_LINKS": "refused", "SPACED_CUT": True})
+
+    with pytest.raises(LinkNotShown):
+        laid_out({"Adds": [item]})

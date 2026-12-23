@@ -137,10 +137,14 @@ def _fitting(make: Callable[[str], str], name: str) -> str:
 def field_label(name: str) -> str:
     """How a screen names the user's field ``name``: "Email", "Display name".
 
-    The built-in user's fields have labels in the request's language;
+    The user model's ``FIELD_LABELS`` (since 2.16, user report A28), then
+    the built-in user's fields, have labels in the request's language;
     another is its name, its underscores spaces, its first letter a
     capital, as Django names a field without a ``verbose_name``.
     """
+    own = getattr(get_user_model(), "FIELD_LABELS", {})
+    if name in own:
+        return gettext(own[name])
     if name in FIELDS:
         return gettext(FIELDS[name])
     spaced = name.replace("_", " ").strip()

@@ -535,6 +535,58 @@ def test_a_page_pypdf_cannot_merge_is_refused() -> None:
         overlay_pdf(broken.getvalue(), overlay_for(document))
 
 
+def malformed(document: bytes, key: str, value: Any) -> bytes:  # noqa: ANN401 - pypdf's.
+    """``document`` with its first page's ``key`` set to ``value``."""
+    writer = PdfWriter(clone_from=PdfReader(io.BytesIO(document)))
+    writer.pages[0][NameObject(key)] = value
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+MALFORMED: Final = [
+    ("/Contents", NumberObject(5)),
+    ("/Contents", ArrayObject([NumberObject(5)])),
+    ("/Resources", NumberObject(5)),
+]
+"""A page's content that is no stream, nor an array of streams; resources that
+are no dictionary (user report U12)."""
+
+
+@pytest.mark.parametrize(("key", "value"), MALFORMED)
+def test_a_page_whose_content_or_resources_are_malformed_is_refused(
+    key: str,
+    value: Any,  # noqa: ANN401 - pypdf's.
+) -> None:
+    """As pypdf 6 refused it; pypdf 7 lays it over without what it cannot read.
+
+    A ``/Contents`` of 5 lost the page's own text; a ``/Resources`` of 5
+    drew it in the overlay's font (since 2.16, user report U12). As an
+    overlay, the same.
+    """
+    document = pdf(Page(content=text((72, 700), "OWN")))
+    broken = malformed(document, key, value)
+
+    for laid in ((broken, overlay_for(document)), (document, broken)):
+        with pytest.raises(DocumentError, match="content is not a stream, or its"):
+            overlay_pdf(*laid)
+
+
+def test_a_page_whose_content_is_an_array_of_streams_is_laid_over() -> None:
+    """The well-formed kinds: one stream, an array of them, none at all."""
+    document = pdf(Page(content=text((72, 700), "OWN")))
+    reader = PdfReader(io.BytesIO(document))
+    writer = PdfWriter(clone_from=reader)
+    page = writer.pages[0]
+    page[NameObject("/Contents")] = ArrayObject([page.raw_get("/Contents")])
+    array = io.BytesIO()
+    writer.write(array)
+    blank = malformed(document, "/Contents", ArrayObject())
+
+    for good in (array.getvalue(), blank):
+        assert overlay_pdf(good, overlay_for(document))
+
+
 # What is decoded ----------------------------------------------------------------------
 
 

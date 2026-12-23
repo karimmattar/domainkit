@@ -721,3 +721,65 @@ def test_a_referenced_filter_is_a_typed_query_parameter() -> None:
     assert "Referenced" in taken.json()[0]
     assert refused.status_code == 422
     assert refused.json()["code"] == "validation_error"
+
+
+def test_a_parameter_may_stand_for_a_condition_of_its_own() -> None:
+    """``when``: ``?blue=false`` is a predicate, not a lookup of one field.
+
+    Since 2.16 (user report D2): a person's received contracts are listed
+    with ``?ended=false``, the parties of contracts not ended unsigned, a
+    condition of the status no single lookup gives under that name.
+    """
+    blues = (Color.BLUE,)
+
+    class ReviewFilters(FilterSet):
+        model = Review
+        blue = Filter(
+            field="color",
+            referenced=("gadget_id", Gadget),
+            when={True: F("color").in_(blues), False: ~F("color").in_(blues)},
+        )
+        liked = Filter(when={True: F("stars") >= 4})
+
+    assert ReviewFilters(blue=False).criteria == Referenced(
+        "gadget_id", Gadget, ~F("color").in_(blues)
+    )
+    assert ReviewFilters(liked=True).criteria == (F("stars") >= 4)
+    with pytest.raises(InvalidFilter, match="liked takes true"):
+        ReviewFilters(liked=False)
+    assert ReviewFilters.filters["blue"][2].kind is bool
+
+    app = FastAPI()
+    install_exception_handlers(app)
+
+    @app.get("/reviews")
+    def listing(filters: Annotated[ReviewFilters, Depends()]) -> list[str]:
+        return [str(filters.criteria)]
+
+    client = TestClient(app)
+    assert client.get("/reviews", params={"blue": "false"}).status_code == 200
+    assert client.get("/reviews", params={"blue": "maybe"}).status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("make", "message"),
+    [
+        (lambda: Filter(when={}), "when maps True, False, or both"),
+        (lambda: Filter(when={"yes": F("stars") > 1}), "when maps True, False"),  # type: ignore[dict-item]  # Refused.
+        (lambda: Filter("gte", when={True: F("stars") > 1}), "exact lookup alone"),
+    ],
+)
+def test_a_condition_parameter_is_checked_when_made(make: Any, message: str) -> None:  # noqa: ANN401 - a maker.
+    """``when`` needs bool keys, and the bare parameter alone."""
+    with pytest.raises(ValueError, match=message):
+        make()
+
+
+def test_a_condition_parameter_is_checked_against_the_model() -> None:
+    """A field its condition names that the model lacks: refused when declared."""
+    with pytest.raises(TypeError, match="x: "):
+        type(
+            "Broken",
+            (FilterSet,),
+            {"model": Review, "x": Filter(when={True: F("colour") == 1})},
+        )

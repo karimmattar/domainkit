@@ -337,3 +337,36 @@ def test_an_upload_route_stores_the_file_sealed_for_the_aggregate_reached(
     [name] = kept.files
     assert PDF_FILE[:32] not in kept.files[name]
     assert run_async(opened(SealedStorage(kept), name)) == PDF_FILE
+
+
+@pytest.mark.anyio
+async def test_a_file_opens_only_for_the_purpose_it_was_sealed_for(
+    database_url: str, tmp_path: Path
+) -> None:
+    """A draft never opens as the document to sign (since 2.16, user report U11).
+
+    The key ring's envelope took associated data; ``SealedStorage`` bound a
+    file to its name alone, so any name a row gave of a subject's file
+    opened it.
+    """
+    kept = MemoryStorage()
+    with project(database_url, tmp_path):
+        draft = SealedStorage(kept, subject=ANN, purpose=b"contract:7:draft")
+        document = SealedStorage(kept, subject=ANN, purpose=b"contract:7:document")
+        plain = SealedStorage(kept, subject=ANN)
+        name = await draft.save(b"the draft", extension=".pdf")
+        unbound = await plain.save(b"as in 2.11", extension=".pdf")
+
+        assert await opened(draft, name) == b"the draft"
+        assert await opened(SealedStorage(kept, purpose=b"contract:7:draft"), name)
+        for other in (document, plain):
+            with pytest.raises(DecryptionFailed):
+                await opened(other, name)
+        assert await opened(plain, unbound) == b"as in 2.11"  # 2.11's files open.
+        with pytest.raises(DecryptionFailed):
+            await opened(draft, unbound)
+        assert "purpose" in repr(draft)
+        assert b"contract" not in repr(draft).encode()
+    for refused in (b"", b"x" * 1025):
+        with pytest.raises(ValueError, match="A purpose is 1 to 1024 bytes"):
+            SealedStorage(kept, subject=ANN, purpose=refused)

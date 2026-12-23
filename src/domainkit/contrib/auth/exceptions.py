@@ -1,8 +1,9 @@
 """Errors of ``domainkit.contrib.auth``; each maps to an HTTP status."""
 
-from collections.abc import Sequence
+from collections.abc import Collection, Mapping, Sequence
 
 from domainkit.ddd import BusinessRuleViolation, Conflict, DuplicateValue, NotFound
+from domainkit.i18n.lazy import LazyString
 
 
 class InvalidUsername(BusinessRuleViolation):
@@ -42,9 +43,23 @@ class EmailTaken(DuplicateValue):
 
 
 class IdentifierRequired(BusinessRuleViolation):
-    """A user needs at least one identifier: a username, an email, or a number."""
+    """A user needs at least one identifier: a username, an email, or a number.
+
+    ``fields`` names the fields the user must keep one of, where a change
+    would clear every one of ``AUTH.IDENTIFIERS``: over HTTP, the body
+    carries them as ``identifier_fields`` (since 2.16, user report A27).
+    """
 
     code = "identifier_required"
+
+    def __init__(self, message: str | LazyString, fields: Collection[str] = ()) -> None:
+        """Keep the message, and the fields to keep one of, if named."""
+        super().__init__(message)  # type: ignore[arg-type]  # Shown as its text.
+        self.fields = tuple(fields)
+
+    def extensions(self) -> Mapping[str, object]:
+        """``identifier_fields``: the fields to keep one of, where named."""
+        return {"identifier_fields": list(self.fields)} if self.fields else {}
 
 
 class InvalidGroupName(BusinessRuleViolation):

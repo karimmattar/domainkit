@@ -126,7 +126,7 @@ def test_twenty_pages_of_deflated_spaces_are_refused() -> None:
         ([0], [stream(spaces(1000), "[/FlateDecode]")], 1000),
         ([0], [stream(spaces(1000) + b"junk after the end")], 1000),
         ([0], [stream(spaces(1000)[:-4])], 1000),
-        (["null", "[null 1 0 R]", "/Name"], [], 0),
+        (["null", "[null]"], [], 0),
     ],
 )
 def test_each_pages_content_counts_each_time_it_is_drawn(
@@ -903,3 +903,32 @@ def test_a_binary_part_that_starts_as_xml_is_not_refused() -> None:
     # Nothing that begins an element counts as binary: about 4 in 100 such
     # blobs do (``<f.`` then a control byte), refused with the documents.
     assert verdict(OfficeCheck("docx"), font(b"<f.\x18I'\x95" + bytes(100))) == COMPLEX
+
+
+@pytest.mark.parametrize(
+    ("contents", "expected"),
+    [
+        (0, "ok"),  # One stream.
+        ([0, 0], "ok"),  # An array of streams.
+        ("[]", "ok"),  # A blank page.
+        ("4 0 R /Resources << /Font << >> >>", "ok"),
+        ("5", "unreadable_file"),  # No stream: pypdf 7 lays it over without it.
+        ("[4 0 R 5]", "unreadable_file"),  # An array holding a number.
+        ("4 0 R /Resources 5", "unreadable_file"),  # Drawn in the overlay's font.
+        ("4 0 R /Resources [1]", "unreadable_file"),
+        ("[null 1 0 R]", "unreadable_file"),  # The catalog: no stream.
+        ("/Name", "unreadable_file"),
+        ("null", "ok"),
+    ],
+)
+def test_a_page_whose_content_or_resources_are_malformed_is_refused(
+    contents: int | list[int] | str, expected: str
+) -> None:
+    """Readers draw such a page each its own way (since 2.16, user report U12).
+
+    ``overlay_pdf`` refused it on pypdf 6, and lays it over without what it
+    cannot read on pypdf 7: what a template's owner previewed was not the
+    page they uploaded.
+    """
+    data = paged([contents], stream(b"BT ET", filters=""))
+    assert verdict(PdfCheck(), data) == expected

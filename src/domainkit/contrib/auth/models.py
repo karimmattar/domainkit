@@ -14,7 +14,7 @@ import re
 import secrets
 import string
 import unicodedata
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Annotated, Any, ClassVar, Final, NewType, Self
@@ -30,6 +30,7 @@ from domainkit.ddd import (
     Sensitive,
     ValueObject,
 )
+from domainkit.i18n.lazy import LazyString, gettext_noop
 from domainkit.signing import derive_key
 
 from .events import (
@@ -265,6 +266,8 @@ Credentials, status flags, and grants change through their own methods,
 which the admin API guards (only superusers make superusers) and which
 record their own events.
 """
+VERIFIED_FIELDS: Final = frozenset({"email_verified", "mobile_number_verified"})
+"""Fields only a proof sets: a signup never gives them, read-only or not."""
 HIDDEN_FIELDS: Final = frozenset(
     {"id", "version", "password", "groups", "user_permissions", "last_login"}
 )
@@ -308,9 +311,19 @@ class AbstractBaseUser(AggregateRoot[UserId]):
     """Fields ``POST /signup`` may take under ``fields``, beside those it must.
 
     Any of them may be given, or none (*new in 2.13*). Each must be in
-    ``editable_fields()``, and none an identifier, the username, the
-    email, or in ``REQUIRED_FIELDS``: startup refuses it otherwise.
+    ``editable_fields()``, or in ``READ_ONLY_FIELDS`` (since 2.16: a field
+    a signup gives and nobody changes after, such as the terms a person
+    accepted), and none an identifier, the username, the email, a verified
+    flag, or in ``REQUIRED_FIELDS``: startup refuses it otherwise.
     ``createsuperuser`` and a provider's signup never ask for them.
+    """
+    FIELD_LABELS: ClassVar[Mapping[str, str]] = {}
+    """How a screen names the model's own fields, by name (since 2.16).
+
+    Mark each label with ``gettext_noop``, so ``makemessages`` finds it and
+    a screen shows it in the request's language, as it does the built-in
+    fields' ("Email"): ``{"birth_date": gettext_noop("Date of birth")}``.
+    A field left out is named after itself ("Birth date").
     """
     is_authenticated: ClassVar[bool] = True
     is_anonymous: ClassVar[bool] = False
@@ -535,7 +548,23 @@ class AbstractBaseUser(AggregateRoot[UserId]):
             *getattr(cls, "IDENTIFIER_FIELDS", ()),
             *cls.REQUIRED_FIELDS,
         }
-        return (cls.SIGNUP_OPTIONAL_FIELDS & cls.editable_fields()) - named
+        settable = cls.editable_fields() | cls.signup_only_fields()
+        return (cls.SIGNUP_OPTIONAL_FIELDS & settable) - named
+
+    @classmethod
+    def signup_only_fields(cls) -> frozenset[str]:
+        """``READ_ONLY_FIELDS`` a signup may still give (since 2.16, user report A28).
+
+        Those ``SIGNUP_OPTIONAL_FIELDS`` names: ``/signup`` takes them,
+        staff see them, and ``update`` never changes them. Never
+        credentials, status, grants, the username, or a verified flag.
+        """
+        protected = cls.PROTECTED_FIELDS | PROTECTED_FLOOR | VERIFIED_FIELDS
+        return (
+            (cls.SIGNUP_OPTIONAL_FIELDS & cls.READ_ONLY_FIELDS)
+            - protected
+            - {cls.USERNAME_FIELD}
+        )
 
     @classmethod
     def admin_fields(cls) -> frozenset[str]:
@@ -607,6 +636,13 @@ class AbstractUser(AbstractBaseUser):
     READ_ONLY_FIELDS: ClassVar[frozenset[str]] = frozenset(
         {"date_joined", "email_verified", "mobile_number_verified"}
     )
+    ERASED_BY_HOOK: ClassVar[frozenset[str]] = frozenset(
+        {"username", "email", "mobile_number", "first_name", "last_name"}
+    )
+    """The ``Personal`` fields ``erase_personal_data`` erases itself; the
+    privacy app erases a subclass's own by default (since 2.16, user report
+    A28). A subclass whose method erases one of its own fields another way
+    adds it here."""
 
     username: Annotated[str | None, Personal(of="id")] = None
     """Optional (ADR 0126): unique among users, in any case, when set."""
@@ -799,7 +835,7 @@ class AbstractUser(AbstractBaseUser):
             held(name) for name in configured
         ):
             raise IdentifierRequired(
-                f"Keep one of {', '.join(configured)}: the user logs in with it."
+                LazyString(_keep_one_of, tuple(configured)), fields=configured
             )
         email, mobile_number = self.email, self.mobile_number
         super().update(**fields)
@@ -1093,3 +1129,25 @@ def _group_name(name: str) -> str:
             f"A group name has 1 to {GROUP_NAME_MAX_LENGTH} characters."
         )
     return name
+
+
+KEEP_ONE_OF: Final = gettext_noop(
+    "Keep one of these, which the user logs in with: {fields}."
+)
+"""The refusal of a change that clears every one of ``AUTH.IDENTIFIERS``."""
+
+
+def _keep_one_of(fields: tuple[str, ...]) -> str:
+    """``KEEP_ONE_OF`` in the request's language, the fields named by their labels.
+
+    Staff on a dashboard in Arabic read it in Arabic, with "Mobile number"
+    as a screen names it, never ``mobile_number`` (since 2.16, user report
+    A27).
+    """
+    from domainkit.i18n import gettext
+
+    from ._shown import field_label
+
+    return gettext(KEEP_ONE_OF).format(
+        fields=", ".join(field_label(name) for name in fields)
+    )

@@ -963,10 +963,17 @@ async def test_a_guarded_client_inflates_what_its_call_asked_for(
 
 
 async def test_a_refusal_names_the_codings_and_takes_empty_ones_for_none() -> None:
-    """Every coding used is named; an empty ``Content-Encoding`` is identity."""
+    """Every coding used is named; an empty ``Content-Encoding`` is identity.
+
+    The compressed answer comes as a stream, as a server's does: httpx2
+    reads ``content=`` as it builds the response, and since 2.18 refuses
+    to inflate ``x`` there, before the guard sees it.
+    """
     both = Upstream(
         lambda request: httpx2.Response(
-            200, headers={"Content-Encoding": "deflate, gzip"}, content=b"x"
+            200,
+            headers={"Content-Encoding": "deflate, gzip"},
+            stream=httpx2.ByteStream(b"x"),
         )
     )
     empty = Upstream(

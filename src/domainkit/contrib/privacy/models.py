@@ -12,6 +12,12 @@ Any other field needs the aggregate to erase it itself, in a method::
 
 which then erases every field it is given, as its rules allow, and should
 do nothing to fields already erased.
+
+An aggregate whose method erases only some of its fields (a base class's
+method, which a subclass's own fields pass over) names them in
+``ERASED_BY_HOOK``, a ``frozenset`` of field names; every other field is
+then erased by default too, right after the method (since 2.16, user report
+A28). Without it, the method takes every field, as before.
 """
 
 import secrets
@@ -35,6 +41,7 @@ from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.orm import Mapper
 
 from domainkit.apps import DomainConfig, registry
+from domainkit.checks import CheckMessage, Level
 from domainkit.contrib.audit.tables import audit_log, audit_seals
 from domainkit.db import UTCDateTime, metadata
 from domainkit.db.models import installed_models
@@ -46,6 +53,8 @@ from .retention import Retention
 
 HOOK: Final = "erase_personal_data"
 """The aggregate method that erases fields the defaults cannot."""
+HOOK_FIELDS: Final = "ERASED_BY_HOOK"
+"""The class attribute naming the fields ``HOOK`` erases (all, without it)."""
 ERASED: Final = "erased-"
 """How unique text erased by default starts."""
 APPEND_ONLY: Final = frozenset({audit_log.name, audit_seals.name})
@@ -84,7 +93,8 @@ class PersonalModel:
     columns: Mapping[str, Column[Any]]
     """The column of each field above."""
     erasures: Mapping[str, Erasure] = field(default_factory=dict)
-    """How each personal field is erased, unless the aggregate does it."""
+    """How each personal field is erased by default: every one, without the
+    hook; with it, each one ``ERASED_BY_HOOK`` leaves out."""
 
     @property
     def key(self) -> str:
@@ -103,6 +113,16 @@ class PersonalModel:
     def erases_itself(self) -> bool:
         """Whether the aggregate erases its fields itself (``erase_personal_data``)."""
         return callable(getattr(self.cls, HOOK, None))
+
+    def erased_by_hook(self) -> frozenset[str]:
+        """The fields the hook erases itself: ``ERASED_BY_HOOK``, else every one.
+
+        Empty without the hook.
+        """
+        if not self.erases_itself():
+            return frozenset()
+        named = getattr(self.cls, HOOK_FIELDS, None)
+        return frozenset(self.fields if named is None else named)
 
 
 @dataclass(frozen=True)
@@ -159,17 +179,33 @@ def retention_policies() -> list[Policy]:
 
 
 def problems() -> list[str]:
-    """What keeps privacy requests or retention from working, as sentences."""
+    """What keeps privacy requests or retention from working, as sentences.
+
+    Never a warning (``privacy.W001``): ``warnings`` lists those, which
+    ``check`` reports and a deployed application starts with.
+    """
     models, found = _inspect_models()
     _, refused = _inspect_policies({model.cls: model for model in models})
-    return [*found, *refused]
+    return [each for each in [*found, *refused] if not _is_warning(each)]
+
+
+def warnings() -> list[str]:
+    """What privacy applies, but maybe not as meant: ``privacy.W001``."""
+    _, found = _inspect_models()
+    return [each for each in found if _is_warning(each)]
+
+
+def _is_warning(found: str) -> bool:
+    """Whether ``found`` is a check message below an error."""
+    return isinstance(found, CheckMessage) and found.level < Level.ERROR
 
 
 def _refuse(found: list[str]) -> None:
-    """Raise with every problem found, if any."""
-    if found:
+    """Raise with every problem found, if any; a warning is no problem."""
+    errors = [each for each in found if not _is_warning(each)]
+    if errors:
         raise ImproperlyConfigured(
-            "Privacy cannot be applied:\n  " + "\n  ".join(found)
+            "Privacy cannot be applied:\n  " + "\n  ".join(errors)
         )
 
 
@@ -203,20 +239,39 @@ def _inspect_models() -> tuple[list[PersonalModel], list[str]]:
         model = PersonalModel(
             installed.domain, installed.options.model, cls, subjects, columns
         )
-        if not model.erases_itself():
-            model = replace(model, erasures=_erasures(model, found))
+        model = replace(model, erasures=_erasures(model, found))
         models.append(model)
     return models, found
 
 
 def _erasures(model: PersonalModel, found: list[str]) -> dict[str, Erasure]:
-    """The default erasure of each field; a problem for each that has none."""
+    """The default erasure of each field the hook leaves; a problem if none.
+
+    Where the hook is given a field ``ERASED_BY_HOOK`` leaves out, and no
+    default erases it, the hook is trusted with it, as before 2.16, with a
+    warning (``privacy.W001``): name it in ``ERASED_BY_HOOK`` once the hook
+    erases it.
+    """
     hints = get_type_hints(model.cls, include_extras=True)
     erasures: dict[str, Erasure] = {}
+    hooked = model.erased_by_hook()
     for name in model.fields:
+        if name in hooked:
+            continue
         column = model.columns[name]
         erasure = _default(hints[name], column)
-        if erasure is None or column.primary_key:
+        if (erasure is None or column.primary_key) and model.erases_itself():
+            found.append(
+                CheckMessage(
+                    "privacy.W001",
+                    f"{model.cls.__qualname__}.{name} is personal, but "
+                    f"{HOOK_FIELDS} leaves it out and it cannot be erased by "
+                    f"default (only optional fields and text can).",
+                    f"Erase it in {model.cls.__qualname__}.{HOOK}() and add "
+                    f"it to {model.cls.__qualname__}.{HOOK_FIELDS}.",
+                )
+            )
+        elif erasure is None or column.primary_key:
             found.append(
                 f"{model.cls.__qualname__}.{name} cannot be erased by default "
                 f"(only optional fields and text can); define {HOOK}() on "

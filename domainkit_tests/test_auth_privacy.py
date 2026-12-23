@@ -33,6 +33,7 @@ from domainkit.contrib.privacy import (
     personal_models,
     problems,
 )
+from domainkit.contrib.privacy.models import warnings as privacy_warnings
 from domainkit.db import connections
 from domainkit.management import call_command
 from domainkit.management.base import CommandError, run_async
@@ -387,3 +388,115 @@ def test_without_a_key_no_name_is_held(private: Api) -> None:
     private()
     with override_settings(SECRET_KEY=UNSET):
         assert create_user("carol")
+
+
+# A user model's own personal fields (user report A28) --------------------------------
+
+PERSONAS: Final = "domainkit_tests.sample_domains.personas"
+
+
+@pytest.fixture
+def personas(database_url: str, tmp_path: Path) -> Iterator[None]:
+    """Privacy over a custom user with personal fields of its own."""
+    registry.clear()
+    with override_settings(
+        INSTALLED_DOMAINS=[*IDENTITY_DOMAINS, PERSONAS, PRIVACY],
+        DATABASES={"default": {"URL": database_url}},
+        MIGRATIONS_DIR=tmp_path / "migrations",
+        MAIL=MEMORY_MAIL,
+        AUTH={
+            "PASSWORD_HASHERS": [FAST_HASHER],
+            "USER_MODEL": f"{PERSONAS}.models.Persona",
+            "USER_TABLE": f"{PERSONAS}.tables.personas",
+        },
+    ):
+        setup()
+        call_command("makemigrations", "-m", "personas", stdout=io.StringIO())
+        call_command("migrate", stdout=io.StringIO())
+        yield
+    registry.clear()
+
+
+def test_a_user_models_own_personal_fields_outlive_no_erasure(personas: None) -> None:
+    """Fields ``AbstractUser`` does not know are erased by default too.
+
+    Before 2.16 the hook took every field, and erased only its own: a
+    display name outlived ``privacy erase``.
+    """
+    from datetime import date
+
+    from domainkit_tests.sample_domains.personas.tables import personas as table
+
+    mona = create_user(
+        "mona",
+        email="mona@example.com",
+        display_name="Mona S.",
+        birth_date=date(1990, 5, 1),
+        shoe_size=38,
+    )
+    (persona,) = [
+        model for model in personal_models() if model.key == "personas.persona"
+    ]
+    assert persona.erased_by_hook() == {
+        "username",
+        "email",
+        "mobile_number",
+        "first_name",
+        "last_name",
+        "shoe_size",
+    }
+    assert set(persona.erasures) == {"display_name", "birth_date"}
+    assert problems() == []
+
+    run_async(erase_subject(str(mona)))
+
+    (row,) = rows(table)
+    assert (row["display_name"], row["birth_date"], row["shoe_size"]) == ("", None, 0)
+    assert (row["email"], row["is_active"]) == ("", False)
+    (erased,) = audited("privacy.personal_data_erased")
+    assert set(erased["details"]["fields"]) >= {"display_name", "birth_date"}
+
+
+def test_a_field_no_default_erases_is_left_to_the_hook_with_a_warning(
+    personas: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Left out of ``ERASED_BY_HOOK``, the shoe size is the hook's, as before."""
+    from domainkit.checks import CheckMessage, Level
+    from domainkit.contrib.auth import AbstractUser
+    from domainkit_tests.sample_domains.personas.models import Persona
+
+    monkeypatch.setattr(Persona, "ERASED_BY_HOOK", AbstractUser.ERASED_BY_HOOK)
+
+    assert problems() == []  # A warning keeps nothing from working.
+    (found,) = privacy_warnings()
+    assert isinstance(found, CheckMessage)
+    assert (found.id, found.level) == ("privacy.W001", Level.WARNING)
+    assert "Persona.shoe_size" in found
+    assert "ERASED_BY_HOOK" in found.hint
+    (persona,) = [
+        model for model in personal_models() if model.key == "personas.persona"
+    ]
+    assert set(persona.erasures) == {"display_name", "birth_date"}
+
+
+def test_a_deployed_application_starts_with_the_warning(
+    personas: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``privacy.W001`` is no application problem: ``check`` lists it, startup passes.
+
+    Staging and production refuse every application problem, whatever its
+    level, so a warning there would stop the deployment it only warns.
+    """
+    from domainkit.contrib.auth import AbstractUser
+    from domainkit.http.application import application_problems, build_application
+    from domainkit_tests.sample_domains.personas.models import Persona
+
+    monkeypatch.setattr(Persona, "ERASED_BY_HOOK", AbstractUser.ERASED_BY_HOOK)
+
+    found = application_problems(build_application())
+    shown = io.StringIO()
+    call_command("check", stdout=shown)
+
+    assert not [each for each in found if "shoe_size" in each]
+    assert "privacy.W001" in shown.getvalue()
+    assert "Persona.shoe_size" in shown.getvalue()

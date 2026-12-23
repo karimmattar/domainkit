@@ -36,6 +36,42 @@ never published), with each section below.
    for the deployment checks this version adds.
 7. Deploy as usual: [operations.md](operations.md#migrations-in-a-rollout).
 
+## 2.15 to 2.16
+
+2.16 adds what identityApp's notes asked for, and changes no table and no
+setting's default. There is no migration to make. Four behaviours change,
+each to refuse or erase what slipped through before; read them before
+you deploy:
+
+- **`privacy erase` erases a user model's own `Personal` fields.** A
+  custom user's hook (`erase_personal_data`) that called `AbstractUser`'s
+  left its own fields as they were, unless it erased them itself. Now each
+  one `ERASED_BY_HOOK` leaves out is erased by default after the hook:
+  `None` if optional, `""` if text. A hook that erases one of its own
+  fields another way (a date kept to its year, a placeholder name) adds
+  it to `ERASED_BY_HOOK`, or the default overwrites what it set.
+  `manage.py check` warns (`privacy.W001`) of a field no default erases
+  that `ERASED_BY_HOOK` leaves out: the hook keeps it, as before. A
+  deployed application still starts; `check --deploy` fails on it until
+  the hook erases the field and `ERASED_BY_HOOK` names it, or
+  `SILENCED_CHECKS` lists `privacy.W001`.
+- **`PdfCheck` refuses a page whose `/Contents` is no stream or array of
+  streams, or whose `/Resources` is no dictionary** (`422
+  unreadable_file`), and `overlay_pdf` refuses to lay over it, as it did
+  on pypdf 6. A template already stored that holds one stops making
+  contracts: check yours with `PdfCheck()`.
+- **`Placeholders.unseen` reads more**: a table's style, every styles
+  part a reader may take, `word/styles.xml` though a relationship names
+  another. It names fewer split placeholders: one whose first run shows.
+  A template it passed may now be named.
+- **`SPACED_CUT` refuses less**: only the cut a line makes is read with
+  the spaced readings, and a group's name as its item already cuts it.
+
+`409 phone_unavailable` adds `reason` and, where it passes, `retry_at` and
+`Retry-After`; the refusal of a change that clears every identifier adds
+`identifier_fields` and is translated: a client that compared its detail
+to the English text reads the code instead.
+
 ## 2.14 to 2.15
 
 2.15 deprecates two things 3.0 removes, and changes nothing else: no

@@ -1,5 +1,6 @@
 """One validation path: objects check their own fields' markers, and ``clean()``."""
 
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, Annotated
 from uuid import UUID, uuid4
@@ -7,6 +8,7 @@ from uuid import UUID, uuid4
 import pytest
 
 from domainkit.ddd import (
+    Age,
     AggregateRoot,
     BusinessRuleViolation,
     Command,
@@ -14,6 +16,7 @@ from domainkit.ddd import (
     InvalidField,
     MaxLength,
     MinLength,
+    OneOf,
     Pattern,
     Range,
     Repository,
@@ -22,6 +25,7 @@ from domainkit.ddd import (
     in_memory,
 )
 from domainkit.ddd._validation import checks_of
+from domainkit.ddd.markers import age_on
 
 if TYPE_CHECKING:
     from domainkit_tests.gadgets import Gadget
@@ -256,3 +260,94 @@ async def test_before_save_derives_fields_then_clean_and_markers_hold() -> None:
 
     assert article.slug == "hi-yo"
     assert uow.committed == 1
+
+
+# A project's own markers, ages, and choices (since 2.16, user report A28) ------------
+
+
+class Even:
+    """A project's own marker: any object with ``problem``."""
+
+    def problem(self, value: object) -> str | None:
+        """Odd numbers are refused."""
+        return "Use an even number." if isinstance(value, int) and value % 2 else None
+
+
+LANGUAGES: list[str] = ["en", "ar"]
+
+
+class Person(AggregateRoot[UUID]):
+    """A date of birth from 14 to 120 years ago, a language of a list, a pair."""
+
+    born: Annotated[date | None, Age(min=14, max=120)] = None
+    language: Annotated[str, OneOf(lambda: LANGUAGES)] = "en"
+    shoes: Annotated[int, Even()] = 0
+    kind: Annotated[str, OneOf(["a", "b"])] = "a"
+
+
+def test_a_projects_own_marker_is_checked_as_the_fields_are_set() -> None:
+    """Before 2.16 only the built-in markers were: ``Even`` was never asked."""
+    person = Person(id=uuid4(), shoes=2)
+    with pytest.raises(InvalidField, match="shoes: Use an even number"):
+        person.shoes = 3
+    with pytest.raises(InvalidField, match="shoes"):
+        Person(id=uuid4(), shoes=5)
+    assert set(checks_of(Person)) == {"born", "language", "shoes", "kind"}
+
+
+def test_a_date_is_judged_against_today_as_it_is_set() -> None:
+    """14 to 120 years ago, from today's date; a row loaded is never judged."""
+    from domainkit.clock import freeze_time
+
+    with freeze_time("2026-12-23T12:00:00Z"):
+        person = Person(id=uuid4(), born=date(2012, 12, 23))  # 14 today.
+        with pytest.raises(InvalidField, match="at least 14 years ago"):
+            person.born = date(2012, 12, 24)
+        with pytest.raises(InvalidField, match="at most 120 years ago"):
+            person.born = date(1905, 12, 22)
+        with pytest.raises(InvalidField, match="has passed"):
+            person.born = date(2027, 1, 1)
+        person.born = date(1906, 12, 23)
+        stored = Person.__new__(Person)
+        stored.__dict__.update(id=uuid4(), born=date(1800, 1, 1))  # As an ORM loads.
+        assert stored.born == date(1800, 1, 1)
+    assert age_on(date(2008, 2, 29), date(2026, 2, 28)) == 17
+    assert age_on(date(2008, 2, 29), date(2026, 3, 1)) == 18
+
+
+def test_a_choice_a_callable_gives_is_read_each_time() -> None:
+    """A language follows the list it is read from when judged."""
+    person = Person(id=uuid4(), language="ar")
+    with pytest.raises(InvalidField, match="language: Choose one"):
+        person.language = "fr"
+    LANGUAGES.append("fr")
+    try:
+        person.language = "fr"
+    finally:
+        LANGUAGES.remove("fr")
+    with pytest.raises(InvalidField, match="kind"):
+        person.kind = "c"
+
+
+def test_age_leaves_what_is_not_a_date_to_its_type() -> None:
+    """A string, or a datetime, is not judged as an age: its type refuses it."""
+    adult = Age(min=18)
+
+    assert adult.problem("2000-01-01") is None
+    assert adult.problem(datetime(2020, 1, 1, tzinfo=UTC)) is None
+    assert adult.problem(date(2020, 1, 1)) is not None
+
+
+@pytest.mark.parametrize(
+    ("make", "says"),
+    [
+        (lambda: Age(), "min, max, or both"),
+        (lambda: Age(min=-1), "0 or more"),
+        (lambda: Age(min=5, max=4), "above max"),
+        (lambda: OneOf([]), "at least one choice"),
+    ],
+)
+def test_markers_refuse_what_they_cannot_judge(make: object, says: str) -> None:
+    """Bounds that hold no date, and no choice."""
+    with pytest.raises(ValueError, match=says):
+        make()  # type: ignore[operator]

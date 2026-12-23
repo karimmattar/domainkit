@@ -387,7 +387,12 @@ AUTH = {"ADMIN_ACTION": True, "AUTHORIZATIONS": {"TYPED_LINKS": "refused"}}
   too under `AUTH["AUTHORIZATIONS"]["SPACED_CUT"] = True`: `check_typed`,
   a screen's `Typed` values and the lines that show them, so that what is
   refused typed and what is hidden stored are one; `check_typed(text,
-  spaced_cut=True)` asks it of one call.
+  spaced_cut=True)` asks it of one call. *Since 2.16* only the cut a
+  line makes (`LINE_LENGTH`) is read spaced, as `shows_link` reads it,
+  and a group item's name as its item cuts it, shorter for the id and
+  counts beside it; the shorter cuts, read plain as before, are not: 2.12 refused
+  `Approved by the board . thanks`, which fits a line whole, by its cut
+  `… board . th…`.
 - **`numbers=False`** (since 2.10), on `holds_link` and `shows_link`, for
   a field whose digits are a licence's or a file's number
   (`No. 123 456 789`, `2026/0045`): seven digits or more are a number to

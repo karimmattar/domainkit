@@ -736,6 +736,29 @@ type of its `id`: where two aggregates' ids are both UUIDs,
 `referenced=("customer_id", Contract)` is accepted and matches the wrong
 rows, so name the model the reference was declared for.
 
+**A parameter that stands for a condition.** *New in 2.16.* `when` maps
+`True`, `False`, or both to conditions of their own, for a `true`/`false`
+parameter that no lookup of one field gives under its name:
+
+```python
+ENDED = ("declined", "cancelled", "expired", "failed")
+
+
+class ReceivedFilters(FilterSet):
+    model = ContractParty
+    ended = Filter(
+        referenced=("contract_id", Contract),
+        when={True: F("status").in_(ENDED), False: ~F("status").in_(ENDED)},
+    )
+```
+
+`?ended=false` keeps the parties of contracts not ended, with no copy of
+the end on each party. With `referenced`, the conditions are the
+referenced aggregate's; without, the set's own model's. A value `when`
+does not name is refused (`?ended=true` with only `False` mapped), and
+a condition that names a field the model lacks is refused when the set
+is declared. Such a filter takes the bare parameter alone.
+
 **Searching through a reference.** An aggregate refers to another by id,
 often in another domain or database: a membership's `user_id`, a
 document's `company_id`. No join reaches what that id names.

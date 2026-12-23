@@ -26,7 +26,11 @@ Every object the table declares is read, every reference from the
 trailer followed, and every ``N G obj`` written in the file (an earlier
 revision, an object no table lists) parsed too. A PDF is refused when it
 is encrypted, has more than ``max_pages`` pages, pages whose contents
-decode to more than ``max_content`` bytes in all, or holds JavaScript (in
+decode to more than ``max_content`` bytes in all, a page whose
+``/Contents`` is neither a stream nor an array of streams or whose
+``/Resources`` is not a dictionary (since 2.16: readers draw such a page
+each its own way, and ``overlay_pdf`` with pypdf 7 drops what it cannot
+read), or holds JavaScript (in
 an action, a name tree, a 3D annotation's ``/OnInstantiate``), an action
 run on opening or on an event (``/OpenAction`` with an action, ``/AA``),
 an action that launches, opens another file or sends data (``/Launch``,
@@ -1440,7 +1444,7 @@ class _Pdf:
                 reads too many values, or the time ran out.
         """
         import pypdf
-        from pypdf.generic import ArrayObject, IndirectObject
+        from pypdf.generic import ArrayObject, DictionaryObject, IndirectObject
 
         check = self.check_of
         content = DecodeBudget(
@@ -1464,6 +1468,7 @@ class _Pdf:
                 self.clock.check()
                 named = dict.get(page, "/Contents")
                 contents = _resolved(named)
+                _refuse_malformed_page(page, contents, ArrayObject, DictionaryObject)
                 if not isinstance(contents, ArrayObject):
                     references = [named]
                     array = None
@@ -1493,6 +1498,7 @@ class _Pdf:
                         content.count(decoded[key])
                         continue
                     stream = _resolved(reference)
+                    _refuse_unless_stream(stream)  # Once an array: then it is drawn.
                     if hasattr(stream, "get_data"):
                         left = content.left
                         content.spend(stream)
@@ -1569,6 +1575,48 @@ def _check_pdf_dictionary(entries: dict[Any, Any]) -> None:
         raise FileRefused(EXTERNAL)
     if isinstance(target, str):
         _check_link(target)
+
+
+def _refuse_malformed_page(
+    page: Any,  # noqa: ANN401 - pypdf's types.
+    contents: object,
+    array: type,
+    dictionary: type,
+) -> None:
+    """Refuse a page whose content or resources no reader draws the same way.
+
+    ``/Contents`` is a stream, an array of streams (a null among them is
+    none), or absent (a blank page); ``/Resources`` a dictionary or absent
+    (ISO 32000-1, 7.7.3.3). An array's items are looked at as
+    ``_count_content`` walks it, once for the pages that share it. pypdf 6
+    refused to lay over another one; pypdf 7 lays it over without what it
+    cannot read, so a contract made from it lost the page's own text, or
+    drew it in the overlay's font (user report U12).
+
+    Raises:
+        FileRefused: It is malformed (``unreadable_file``).
+    """
+    if not isinstance(contents, array):
+        _refuse_unless_stream(contents)
+    resources = _resolved(dict.get(page, "/Resources"))
+    if resources is not None and not isinstance(resources, dictionary):
+        raise FileRefused(DAMAGED, code=UNREADABLE)
+
+
+def _refuse_unless_stream(content: object) -> None:
+    """Refuse a page's content, or an item of its array, that is no stream.
+
+    None and null are no content: a blank page, an item a reader skips.
+
+    Raises:
+        FileRefused: It is something else (``unreadable_file``).
+    """
+    from pypdf.generic import NullObject
+
+    if content is None or isinstance(content, NullObject):
+        return
+    if not hasattr(content, "get_data"):
+        raise FileRefused(DAMAGED, code=UNREADABLE)
 
 
 def _resolved(value: object) -> object:

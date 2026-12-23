@@ -777,12 +777,15 @@ Approve sign-ins from the user's mobile app: OIDC CIBA, push and QR.
 - `CibaUnitOfWork`: The devices unit of work, with the CIBA tables (on the same database).
 - `DifferentNetwork`: The phone is not on the address of the page (403, `QR_SAME_NETWORK`).
 - `DigestRequired`: Approving an act needs the digest the phone was shown (422).
+- `Hold`: Why no push reaches a user's phone now, and when that passes.
 - `PhoneApprovalRequired`: This login must be approved from the user's mobile app (403).
 - `PhoneEnrollmentRequired`: The user has no bound device, and every login comes from one (403).
 - `PhoneRequired`: Only the user's mobile app manages their logins (403).
+- `PhoneStatus`: What staff see of a user's phone (since 2.16, user report A29).
 - `PhoneUnavailable`: No phone of the signed-in user can be asked now (409).
 - `PollRefused`: A poll that gives no tokens (400); `code` says why.
 - `QrCodeExpired`: The QR code is unknown, was claimed, or expired (422).
+- `ReportLifted`: Staff lifted a user's reports, so pushes reach their phone again.
 - `Requester`: Who started a sign-in, as the phone is shown it: an address, a browser.
 - `SignInApproved`: A user approved a sign-in from one of their bound devices.
 - `SignInDenied`: A user denied a sign-in.
@@ -801,6 +804,8 @@ Approve sign-ins from the user's mobile app: OIDC CIBA, push and QR.
 - `cancel`: Withdraw the request `handle` polls for, if unanswered (user report A16).
 - `claim`: Make the QR request whose code a phone of `user_id` scanned theirs.
 - `deny`: Deny the user's request; with `report`, every other one waiting too.
+- `lift_report`: Lift the user's reports within `REPORT_COOLDOWN`: pushes reach them again.
+- `phone_status`: Why the user's phone can or cannot be asked now, and their last requests.
 - `poll`: The approved request `handle` polls for, redeemed now; it works once.
 - `start_push`: Ask `user`'s phone to approve a sign-in; queue the push to their apps.
 - `start_qr`: A request for whichever phone scans its QR code, within `QR_TTL`.
@@ -827,6 +832,7 @@ CIBA clients: registered by staff, authenticated on every request.
 
 What happens to a user's sign-in requests (audited as `ciba.*`).
 
+- `ReportLifted`: Staff lifted a user's reports, so pushes reach their phone again.
 - `SignInApproved`: A user approved a sign-in from one of their bound devices.
 - `SignInDenied`: A user denied a sign-in.
 - `SignInReported`: A user denied a sign-in they did not start: someone else knows them.
@@ -886,6 +892,8 @@ The OpenID Provider's CIBA routes, for clients that ask a user's phone.
 Start a sign-in request, let the phone answer it, and poll it (ADR 0128).
 
 - `PUSH_KIND`: The `type` of a push's data: the app fetches the request it names.
+- `Hold`: Why no push reaches a user's phone now, and when that passes.
+- `PhoneStatus`: What staff see of a user's phone (since 2.16, user report A29).
 - `Requester`: Who started a sign-in, as the phone is shown it: an address, a browser.
 - `Started`: A request started: what its initiator keeps, and shows on its page.
 - `approve`: Approve the user's request from their device `device_id`.
@@ -894,6 +902,8 @@ Start a sign-in request, let the phone answer it, and poll it (ADR 0128).
 - `ciba_settings`: `CIBA`, validated (the defaults when it is unset).
 - `claim`: Make the QR request whose code a phone of `user_id` scanned theirs.
 - `deny`: Deny the user's request; with `report`, every other one waiting too.
+- `lift_report`: Lift the user's reports within `REPORT_COOLDOWN`: pushes reach them again.
+- `phone_status`: Why the user's phone can or cannot be asked now, and their last requests.
 - `poll`: The approved request `handle` polls for, redeemed now; it works once.
 - `start_push`: Ask `user`'s phone to approve a sign-in; queue the push to their apps.
 - `start_qr`: A request for whichever phone scans its QR code, within `QR_TTL`.

@@ -21,7 +21,7 @@ from types import NoneType, UnionType
 from typing import Annotated, Any, Final, Union, get_args, get_origin, get_type_hints
 
 from domainkit.ddd.exceptions import InvalidField
-from domainkit.ddd.markers import MARKERS
+from domainkit.ddd.markers import is_marker
 
 _CHECKS: Final = "__domainkit_checks__"
 """Where a class keeps its checks, by field name, once worked out."""
@@ -162,7 +162,7 @@ def _markers(hint: object) -> tuple[Any, ...]:
     """The markers ``hint`` carries, on itself or on the non-None part of a union."""
     origin = get_origin(hint)
     if origin is Annotated:
-        return tuple(each for each in get_args(hint)[1:] if isinstance(each, MARKERS))
+        return tuple(each for each in get_args(hint)[1:] if is_marker(each))
     if origin in (Union, UnionType):
         parts = [each for each in get_args(hint) if each is not NoneType]
         if len(parts) == 1:

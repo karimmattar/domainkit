@@ -11,9 +11,11 @@ of domainkit's.
 
 import ipaddress
 import re
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated, Final
+from typing import Annotated, Final, Protocol, runtime_checkable
 
 
 def _is_number(value: object) -> bool:
@@ -143,8 +145,126 @@ class IPAddressFormat:
         return None
 
 
-MARKERS: tuple[type, ...] = (MaxLength, MinLength, Pattern, Range, IPAddressFormat)
-"""The markers an object checks itself."""
+@dataclass(frozen=True, slots=True)
+class Age:
+    """``Annotated`` metadata: a date from ``min`` to ``max`` whole years ago.
+
+    Read against today's date (``domainkit.clock``) as the field is set,
+    never as it is stored: a date of birth set at 14 is not refused once
+    its owner turns 121, nor is a row loaded judged again (since 2.16,
+    user report A28). Either bound may be None. Request schemas and columns
+    leave it alone: a date is a date to them.
+    """
+
+    min: int | None = None
+    max: int | None = None
+
+    def __post_init__(self) -> None:
+        """Refuse an empty range, a negative bound, and one without a bound."""
+        if self.min is None and self.max is None:
+            raise ValueError("Age needs min, max, or both.")
+        if any(bound is not None and bound < 0 for bound in (self.min, self.max)):
+            raise ValueError("Age takes bounds of 0 or more.")
+        if self.min is not None and self.max is not None and self.min > self.max:
+            raise ValueError(f"Age has min {self.min} above max {self.max}.")
+
+    def problem(self, value: object) -> str | None:
+        """What is wrong with ``value``: a date outside the ages, or ahead."""
+        if not isinstance(value, date) or isinstance(value, datetime):
+            return None
+        from domainkit.clock import today  # Imported late: see the module.
+
+        years = age_on(value, today())
+        if years < 0:
+            return "Enter a date that has passed."
+        if self.min is not None and years < self.min:
+            return f"Enter a date at least {self.min} years ago."
+        if self.max is not None and years > self.max:
+            return f"Enter a date at most {self.max} years ago."
+        return None
+
+
+def age_on(born: date, day: date) -> int:
+    """The whole years from ``born`` to ``day``; negative when ``born`` is later.
+
+    Born on 29 February, a person turns a year older on 1 March of a
+    year that has no 29 February.
+    """
+    years = day.year - born.year
+    return years - 1 if (day.month, day.day) < (born.month, born.day) else years
+
+
+@dataclass(frozen=True, slots=True)
+class OneOf:
+    """``Annotated`` metadata: one of ``choices``, or of what ``choices()`` gives.
+
+    A callable is read each time a value is judged, so a choice a setting
+    holds follows the setting (since 2.16, user report A28)::
+
+        language: Annotated[
+            str, OneOf(lambda: [code for code, _ in settings.LANGUAGES])
+        ]
+
+    Request schemas and columns leave it alone.
+    """
+
+    choices: Iterable[object] | Callable[[], Iterable[object]]
+
+    def __post_init__(self) -> None:
+        """Keep fixed choices as a tuple; refuse none."""
+        if not callable(self.choices):
+            fixed = tuple(self.choices)
+            if not fixed:
+                raise ValueError("OneOf needs at least one choice.")
+            object.__setattr__(self, "choices", fixed)
+
+    def allowed(self) -> tuple[object, ...]:
+        """The choices, read now."""
+        found = self.choices() if callable(self.choices) else self.choices
+        return tuple(found)
+
+    def problem(self, value: object) -> str | None:
+        """What is wrong with ``value``: it is not one of the choices."""
+        if value in self.allowed():
+            return None
+        return "Choose one of the values offered."
+
+
+@runtime_checkable
+class Marker(Protocol):
+    """What makes ``Annotated`` metadata a marker: a ``problem`` method.
+
+    A project's own marker is checked as the built-in ones are, whenever
+    its field is set (since 2.16, user report A28): ``problem`` says what
+    is wrong with a value, or None. Request schemas and columns read only
+    the built-in markers they know.
+    """
+
+    def problem(self, value: object) -> str | None:
+        """What is wrong with ``value``; None when nothing is."""
+
+
+MARKERS: tuple[type, ...] = (
+    MaxLength,
+    MinLength,
+    Pattern,
+    Range,
+    IPAddressFormat,
+    Age,
+    OneOf,
+)
+"""The built-in markers; any other object with ``problem`` is one too (``Marker``)."""
+
+
+def is_marker(metadata: object) -> bool:
+    """Whether ``metadata``, an ``Annotated`` argument, is a marker an object checks.
+
+    A built-in one, or an instance (never a class) with a ``problem`` method.
+    """
+    return isinstance(metadata, MARKERS) or (
+        not isinstance(metadata, type) and isinstance(metadata, Marker)
+    )
+
 
 EMAIL_PATTERN: Final = r"[^@\s]+@[^@\s.]+(?:\.[^@\s.]+)+"
 """A local part, an ``@``, and a domain of two labels or more: what an address

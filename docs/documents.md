@@ -424,11 +424,17 @@ may never show them, though `fill_docx` fills them there as anywhere:
   without one), a style either is based on, or the document's default
   run properties. A run's own property decides what it sets (`<w:vanish
   w:val="false"/>` shows it); any style that turns one on hides it,
-  though Word reads a toggle two styles turn on as off. A placeholder
-  split over runs is unseen if any of them is hidden. The styles are the
-  part the body relates as its styles, or `word/styles.xml`, read within
-  `limits` of their own, so that the parts are counted as `fill_docx`
-  counts them.
+  though Word reads a toggle two styles turn on as off. *Since 2.16*
+  the style of the table it sits in hides it too, a conditional part's
+  (`w:tblStylePr`, the first row say) read as holding anywhere in the
+  table. A placeholder split over runs is unseen if its first run, where
+  `fill_docx` writes the value, is hidden (2.12 to 2.15: if any of them
+  was). The styles are every part a reader may take for them, each read
+  within `limits` of its own, so that the parts are counted as
+  `fill_docx` counts them: each the body relates as its styles or, *since
+  2.16*, its styles with effects (`stylesWithEffects`, which Word 2010
+  reads instead), and `word/styles.xml` and `word/stylesWithEffects.xml`
+  whatever the relationships say. Text any of them hides is unseen.
 
 A value written there reaches whoever gets the file, unseen by whoever
 reviewed it. Refuse a template a user uploaded with `unseen` names, as
@@ -447,8 +453,8 @@ the package's relationships (`_rels/.rels`), which every Word document
 has, every part is taken as shown.
 
 What `unseen` does not read is the template's own check to make: text
-hidden by a table's style, a field's result (`IF`), a font's colour or
-size, or a drawing laid over it.
+hidden by a field's result (`IF`), a font's colour or size, or a drawing
+laid over it.
 
 ## Laying text over a PDF
 
@@ -489,7 +495,10 @@ Escape `name` with `html.escape` before you place it, or clean it with
 `clean_html` if it is rich text. `page_sizes` and `overlay_pdf` work on
 the CPU, so they run in a thread. If a section's text runs onto a second
 page, the overlay has more pages than the contract, and `overlay_pdf`
-refuses it.
+refuses it. Since 2.16 it also refuses a page, of either PDF, whose
+`/Contents` is no stream nor array of streams, or whose `/Resources` is
+no dictionary, as it did on pypdf 6: pypdf 7 would lay it over without
+what it cannot read. `PdfCheck` refuses such a page at upload.
 
 A page's shown size is its crop box (where it lies within the media box),
 turned by its rotation: a portrait page rotated 90 degrees is shown, and

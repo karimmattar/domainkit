@@ -736,7 +736,12 @@ A Word document with macros, sent as `contract.docx`:
   storing more than `max_content / 32` in all, LZW `/ 512`); then decoded
   no further than what is left of `max_content`, and the deadline read.
   A stream named again is counted again, not decoded again; each name
-  is a value the check reads.
+  is a value the check reads. *Since 2.16* it refuses a page whose
+  `/Contents` is neither a stream nor an array of streams, or whose
+  `/Resources` is not a dictionary (`unreadable_file`): each reader draws
+  such a page its own way, and pypdf 7 lays it over without what it
+  cannot read, so a contract made from the template lost the page's own
+  text, or drew it in the overlay's font. `overlay_pdf` refuses it too.
 - **`DOCX`, `XLSX`, `PPTX`** (`OfficeCheck`) refuse a document whose main
   part is macro-enabled (a `.docm` named `.docx`), macros (`vbaProject.bin`,
   Excel 4.0 macro sheets), OLE objects, ActiveX controls, chunks imported
@@ -1112,6 +1117,13 @@ return await serve(
   A segment changed, dropped or moved, a file cut short, or one renamed
   or copied under another name, does not open: `DecryptionFailed`. A
   file grows by 52 bytes, and 16 a segment.
+- `purpose=` (bytes, since 2.16) binds each file to what it was sealed
+  for, as the key ring's `associated_data` does a value: a contract's
+  draft saved with `purpose=b"contract:7:draft"` opens only with that
+  purpose, never as the document to sign, whatever name a row gives
+  (`DecryptionFailed`). Name what the file is, never data about the
+  person. A file sealed without a purpose opens only without one, as
+  2.11 to 2.15's files do.
 - A file whose subject was erased raises `FileShredded`, a `FileMissing`:
   `serve` answers 404, as for a file deleted, and tells nothing of the
   erasure. The sealed bytes stay until they are deleted.
