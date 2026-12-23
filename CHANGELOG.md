@@ -20,6 +20,19 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   every extra, the tutorial's nine parts, CI's free-threaded job and the
   servers its integration job uses, and the 21 mutation shards.
 
+### Security
+
+- A new password, address, or number ends the user's password resets under
+  way. Before, a reset code sent before the user changed their password,
+  or their address or number, still set a new password for its 10 minutes,
+  and so did a reset flow whose code came back (`AUTH["STEP_FLOWS"]`, at
+  `set_password`); a code asked for by username outlived the address it
+  went to. Now every password set (`/password`, a reset, the first-use
+  change, the admin API, `changepassword`) and every address or number
+  replaced, by its code or by staff, deletes the user's reset codes and
+  reset flows, as Django's reset links stop working once the password
+  changes. A reset by one flow ends the user's other flows too.
+
 ## [2.15.2] - 2026-12-23
 
 2.15.2 is the first published 2.15 release. Neither 2.15.0 nor 2.15.1
