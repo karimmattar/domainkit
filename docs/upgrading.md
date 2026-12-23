@@ -36,6 +36,28 @@ never published), with each section below.
    for the deployment checks this version adds.
 7. Deploy as usual: [operations.md](operations.md#migrations-in-a-rollout).
 
+## 2.16 to 3.0
+
+3.0 removes what 2.x deprecated
+([versioning.md](versioning.md#deprecated-in-2x)), and makes errors of
+the warnings 2.x said 3.0 refuses. Reach 2.16 first, and clear its
+deprecations (step 2 above) and `check --deploy`'s warnings: each one
+names its fix. Each change below says what to do.
+
+### `architecture.W001` is an error
+
+The imports 2.9 to 2.16 warned of are refused, as `architecture.E001`,
+which `SILENCED_CHECKS` cannot silence: a name the infrastructure layer
+takes from `domainkit.http.uploads` (or the client's 2.8 path) that its
+`__all__` does not list, such as Starlette's `UploadFile` or
+`StreamingResponse`, and `uploads.serve`. Import the names the module
+lists (`Upload` in place of `UploadFile`), and let the route call
+`serve` with what the gateway returns
+([Layer rules](reference/settings.md#layer-rules)). Drop
+`architecture.W001` from `SILENCED_CHECKS`: it is retired.
+`domainkit.architecture.layer_warnings` returns nothing and warns: it
+goes in 4.0.
+
 ## 2.15 to 2.16
 
 2.16 adds what identityApp's notes asked for, and changes no table and no

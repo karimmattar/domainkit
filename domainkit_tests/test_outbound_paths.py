@@ -297,6 +297,4 @@ def test_infrastructure_moves_to_the_new_paths_without_a_problem(
     strict = rules.extend(forbidden_libraries={"infrastructure": ["domainkit.http"]})
 
     assert architecture.check_domain("movedgw.identity", rules=rules) == []
-    assert architecture.layer_warnings(["movedgw.identity"], rules=rules) == []
     assert architecture.check_domain("movedgw.identity", rules=strict) == []
-    assert architecture.layer_warnings(["movedgw.identity"], rules=strict) == []

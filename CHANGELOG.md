@@ -10,6 +10,21 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** what `architecture.W001` warned of since 2.9 is
+  `architecture.E001`: a name the infrastructure layer imports from
+  `domainkit.http.client` or `domainkit.http.uploads` that their
+  `__all__` does not list, and `uploads.serve`
+  ([upgrading.md](docs/upgrading.md#architecturew001-is-an-error),
+  ADR 0188). `architecture.W001` is retired.
+
+### Deprecated
+
+- `domainkit.architecture.layer_warnings`, which returns nothing since
+  3.0 and warns: `check_domains` refuses what it listed. It is removed
+  in 4.0.
+
 ## [2.16.0] - 2026-12-23
 
 2.16.0 adds what identityApp's notes on 2.15.2 asked for, and closes one

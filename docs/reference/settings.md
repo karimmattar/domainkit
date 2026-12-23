@@ -262,7 +262,7 @@ more (*new in 2.10*): with `{"gateways": "infrastructure"}`, a domain's
 exceptions: it calls a provider through `domainkit.outbound`, takes
 uploads through `domainkit.http.uploads`, and refuses a file with
 `domainkit.http.problems`, while the rest of `domainkit.http` stays out.
-It is warned of the names 3.0 refuses (`architecture.W001`, below), and
+It is refused the names its modules' `__all__` does not list (below), and
 a project's rule on the infrastructure layer holds it too. The inner
 layers may not import it, and it may not import the api layer.
 
@@ -273,8 +273,8 @@ From the two 2.x modules, `domainkit.http.client` and
 `domainkit.http.uploads`, the infrastructure layer imports the names
 their `__all__` lists, but `uploads.serve`, which answers a request:
 another name they hold, such as Starlette's `UploadFile` or
-`StreamingResponse`, or `serve`, is `architecture.W001`, a warning, which
-3.0 makes a refusal (*new in 2.9*, ADR 0188).
+`StreamingResponse`, or `serve`, is `architecture.E001` since 3.0 (2.9
+to 2.x warned of it, `architecture.W001`; ADR 0188).
 
 | `ARCHITECTURE` key | Default | Meaning |
 | --- | --- | --- |

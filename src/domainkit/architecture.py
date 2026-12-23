@@ -121,28 +121,25 @@ A project's rule that names an old path, or a package that held it, names
 the new one too: it keeps applying to the same code.
 """
 
-_PUBLIC_ONLY: Final = ("domainkit.http.problems",)
+_PUBLIC_ONLY: Final = (
+    "domainkit.http.client",
+    "domainkit.http.uploads",
+    "domainkit.http.problems",
+)
 """Allowed modules a layer may import only the names of their ``__all__`` from.
 
 ``from domainkit.http.problems import HTTPException`` would pass otherwise:
 the rules read names, and a module holds every name it imports. The 2.7
-modules (``client``, ``uploads``) are not held to it yet (ADR 0182): they
-are warned of (``_PUBLIC_FROM_3_0``).
-"""
-
-_PUBLIC_FROM_3_0: Final = ("domainkit.http.client", "domainkit.http.uploads")
-"""Allowed modules whose other names ``layer_warnings`` warns of; 3.0 refuses them.
-
-``from domainkit.http.uploads import UploadFile`` passed in 2.8, and so did
-Starlette's ``StreamingResponse`` and every name either module imports
-(ADR 0188).
+modules (``client``, ``uploads``) are held to it since 3.0: 2.9 to 2.x
+warned of the rest (``architecture.W001``, ADR 0182, ADR 0188), such as
+Starlette's ``UploadFile`` and ``StreamingResponse``.
 """
 
 _SERVING: Final = MappingProxyType({"domainkit.http.uploads": frozenset({"serve"})})
 """Names of an allowed module's ``__all__`` that answer a request with a response.
 
-A route answers; a gateway hands it what to answer with. Warned of by
-``layer_warnings``, refused by 3.0.
+A route answers; a gateway hands it what to answer with. Refused since
+3.0, warned of before.
 """
 
 FORBIDDEN_LAYERS: Final = {
@@ -378,50 +375,27 @@ def check_domains(
 def layer_warnings(
     installed: Iterable[str], rules: LayerRules | None = None
 ) -> list[Violation]:
-    """Imports the rules let through in 2.x and 3.0 refuses (``architecture.W001``).
+    """Nothing since 3.0: what it warned of is ``check_domains``'s error now.
 
-    Of each domain in ``installed``, under ``rules`` (the project's): a
-    name a layer takes from an allowed module (``ALLOWED_MODULES``) that
-    its ``__all__`` does not list, such as Starlette's ``UploadFile`` from
-    ``domainkit.http.uploads``, and ``serve``, which builds a route's
-    response. ``check`` lists them as warnings, so ``check --deploy``
-    fails until the import changes (ADR 0188).
+    2.9 to 2.x listed here the imports 3.0 refuses (``architecture.W001``):
+    a name a layer took from ``domainkit.http.client`` or
+    ``domainkit.http.uploads`` that their ``__all__`` does not list, and
+    ``uploads.serve``. ``check_domains`` refuses them (``architecture.E001``).
+    Deprecated in 3.0, removed in 4.0: it warns, and returns no warning.
     """
-    rules = project_rules() if rules is None else rules
-    names = [name for name in installed if not _within(name, FRAMEWORK_PACKAGES)]
-    found = []
-    for name in names:
-        for module, imported in iter_imports(name):
-            layer = _layer(name, module, rules)
-            if layer is not None and (rule := _refused_in_3_0(layer, imported, rules)):
-                found.append(Violation(module, imported, rule))
-    return list(dict.fromkeys(found))
+    import warnings
 
+    from domainkit.deprecation import DomainkitDeprecationWarning
 
-def _refused_in_3_0(layer: str, imported: str, rules: LayerRules) -> str | None:
-    """The rule 3.0 adds that ``imported`` breaks in ``layer``, if any."""
-    library = _closest(imported, rules.forbidden_libraries.get(layer, ()))
-    exception = _closest(imported, rules.allowed_modules.get(layer, ()))
-    if (
-        library is None
-        or exception is None
-        or exception not in _PUBLIC_FROM_3_0
-        or len(exception) <= len(library)
-        or imported == exception
-    ):
-        return None
-    name = imported.removeprefix(f"{exception}.").partition(".")[0]
-    if name in _SERVING.get(exception, ()):
-        return (
-            f"the {layer} layer may not answer a request with {exception}.{name}, "
-            "which is its route's; 3.0 refuses it"
-        )
-    if name not in _public_names(exception):
-        return (
-            f"the {layer} layer may import only the __all__ of {exception}; "
-            "3.0 refuses the rest"
-        )
-    return None
+    del installed, rules
+    warnings.warn(
+        "domainkit.architecture.layer_warnings is deprecated and returns nothing: "
+        "since domainkit 3.0, check_domains refuses what it warned of "
+        "(architecture.E001). It is removed in domainkit 4.0.",
+        DomainkitDeprecationWarning,
+        stacklevel=2,
+    )
+    return []
 
 
 def _layer_rule(
@@ -453,6 +427,11 @@ def _layer_rule(
         return f"the {layer} layer must not use {imported.partition('.')[0]}"
     if library is not None and exception in _PUBLIC_ONLY and imported != exception:
         name = imported.removeprefix(f"{exception}.").partition(".")[0]
+        if name in _SERVING.get(exception, ()):
+            return (
+                f"the {layer} layer may not answer a request with "
+                f"{exception}.{name}, which is its route's"
+            )
         if name not in _public_names(exception):
             return f"the {layer} layer may import only the __all__ of {exception}"
     return None
