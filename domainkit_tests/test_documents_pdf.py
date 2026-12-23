@@ -16,6 +16,7 @@ import zlib
 from typing import Any, Final, TypedDict
 
 import pypdf
+import pypdf.filters
 import pytest
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import (
