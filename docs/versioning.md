@@ -238,7 +238,17 @@ lines get fixes (INFRA-18):
   release.
 - Fixes for 1.8 are made on a `1.x` maintenance branch, made from the
   `v1.8.0` tag when the first one is needed. `release.yml` and the
-  rulesets, which release only commits of `main`, gain that branch then.
+  rulesets, which release only commits of `main` and `2.x`, gain that
+  branch then.
+- Fixes for the last 2.x minor are made on the `2.x` maintenance branch,
+  made from `main` before 3.0's first breaking change is merged there
+  (below). A fix goes to `2.x` as a pull request, under the same ruleset
+  and checks as `main`; its release pull request sets the version and the
+  changelog there, and the tag goes on that release commit of `2.x`, as on
+  `main`. The fix is then brought to `main` in a pull request of its own.
+  `release.yml` publishes a tag on `2.x` only for a 2.x version
+  (`.github/scripts/release_branch.py`), and no tag on any other branch
+  but `main`.
 
 ## Supported Python and dependencies
 
@@ -437,6 +447,27 @@ Before the first release:
   - `release-tags.json`: nobody, admins included, moves or deletes a
     `v*` tag.
   - `release-tag-creation.json`: only admins create `v*` tags.
+- Before 3.0's first breaking change is merged to `main`, make the `2.x`
+  maintenance branch from `main`'s newest commit, and import `main.json`
+  again, which now guards `2.x` too (its `ref_name` includes
+  `refs/heads/2.x`). Make the branch first, before the ruleset targets
+  it:
+  1. Make the branch, at a commit of `main` whose CI run passed: on the
+     repository's page, the branch menu (it shows `main`), type `2.x`,
+     and choose "Create branch 2.x from main". With the GitHub CLI:
+     `gh api repos/OWNER/REPO/git/refs -f ref=refs/heads/2.x -f sha=SHA`.
+  2. Right after, since `2.x` has no protection until then: Settings,
+     Rules, Rulesets, `main`, Target branches, Add target, Include by
+     pattern, `2.x`, Add inclusion, Save changes. Or replace the ruleset
+     with the file, as above (`--method PUT`). Then
+     `gh api repos/OWNER/REPO/rules/branches/2.x` lists the rules that
+     hold the branch: those of `main`.
+
+  Renovate opens pull requests on `2.x` for vulnerabilities only
+  (`renovate.json`, `baseBranchPatterns`).
+
+  The `pypi` environment's rule, `v*` tags, already covers a tag on
+  `2.x`, and still waits for its reviewer.
 - The `main` ruleset requires no approving review while there is one
   maintainer. GitHub does not let authors approve their own pull
   requests, so requiring one would make every merge a bypass, which skips

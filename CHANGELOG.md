@@ -10,6 +10,19 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ## [Unreleased]
 
+### Changed
+
+- Releases may also come from `2.x`, the maintenance branch of the last
+  2.x minor, made from `main` before 3.0's first breaking change is merged
+  there: a 2.x patch is tagged on its release commit of `2.x`, under the
+  same ruleset and checks as `main` (CI's run of the push, its
+  attestations, the `pypi` approval). `release.yml` and `docs.yml` refuse
+  a tag on any other branch, and a 3.x tag on `2.x`
+  (`.github/scripts/release_branch.py`); CI and CodeQL run on pushes to
+  `2.x`, `.github/rulesets/main.json` guards it, and Renovate opens its
+  vulnerability fixes there. Nothing a project
+  uses changed. `docs/versioning.md` says how the branch is made.
+
 ## [2.16.0] - 2026-12-23
 
 2.16.0 adds what identityApp's notes on 2.15.2 asked for, and closes one
