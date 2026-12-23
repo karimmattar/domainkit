@@ -66,6 +66,19 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   whose `/Resources` is no dictionary: pypdf 7 laid it over without them
   (user report U12).
 
+## [2.15.3] - 2026-12-23
+
+2.15.3 is a security patch: a password reset under way now ends when the
+user's password, address, or number changes (below). Projects change
+nothing to take it: no table, no setting, no route changed. A reset code
+sent before such a change is now refused as an expired code would be.
+Beyond that, only domainkit's own tests and CI changed, to stop their
+random failures, and the release check now names the release commit
+when a tag sits on a later one. The top-level domains are IANA's list of
+2026-12-23, unchanged.
+
+### Changed
+
 - The documentation checked against 2.15.2 before 3.0. The pages that
   pointed a payment to `auth.sca` (choosing a feature, the threat model,
   stepping up, `AUTH["SCA"]`) now point to action authorizations, and say
@@ -10555,7 +10568,8 @@ First version, extracted from a production service template.
 - `domainkit.testing`: a pytest plugin with migrated `database` and `client`
   fixtures, used by the tests `startdomain` generates.
 
-[Unreleased]: https://github.com/karimmattar/domainkit/compare/v2.15.2...HEAD
+[Unreleased]: https://github.com/karimmattar/domainkit/compare/v2.15.3...HEAD
+[2.15.3]: https://github.com/karimmattar/domainkit/compare/v2.15.2...v2.15.3
 [2.15.2]: https://github.com/karimmattar/domainkit/compare/v2.14.0...v2.15.2
 [2.15.1]: https://github.com/karimmattar/domainkit/commit/6f5e933d87655a0ab25d3dfcf92f1e124fc13d6a
 [2.15.0]: https://github.com/karimmattar/domainkit/commit/9a8ee0e3b793c5d941639d361da8ee39b468a045
