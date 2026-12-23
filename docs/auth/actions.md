@@ -1302,7 +1302,8 @@ as_alice.delete(act, headers={"Action-Authorization": authorization})
 ## See also
 
 - [Stepping up](step-up.md): the window, for acts whose arguments do not
-  matter, and transactions authorized for one amount and payee.
+  matter, and `auth.sca`'s transactions authorized for one amount and
+  payee, deprecated in 2.15 for actions.
 - [Sign-in approvals](ciba.md): the user's phone.
 - [Approvals](../contrib/approvals.md): someone else agrees, later; with
   `APPROVE_ACTION`, each approval is authorized as one act.

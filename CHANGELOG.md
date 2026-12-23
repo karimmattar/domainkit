@@ -10,6 +10,16 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ## [Unreleased]
 
+### Changed
+
+- The documentation checked against 2.15.2 before 3.0. The pages that
+  pointed a payment to `auth.sca` (choosing a feature, the threat model,
+  stepping up, `AUTH["SCA"]`) now point to action authorizations, and say
+  that `auth.sca` is deprecated. `docs/versioning.md` lists everything 2.x
+  deprecates in one table, with what to use instead. The README lists
+  every extra, the tutorial's nine parts, CI's free-threaded job and the
+  servers its integration job uses, and the 21 mutation shards.
+
 ### Security
 
 - A new password, address, or number ends the user's password resets under

@@ -9,8 +9,11 @@ Both use the second factor of [Two-factor logins](logging-in.md#two-factor-login
   credentials authenticated again, with a code, within `max_age`. It
   guards any route, action, or WebSocket.
 - **Transactions authorized for one amount and payee** (PSD2's dynamic
-  linking): the user confirms one transaction, and the authorization
-  holds for that amount and that payee, once.
+  linking, `auth.sca`): the user confirms one transaction, and the
+  authorization holds for that amount and that payee, once. Deprecated
+  in 2.15: declare a payment as an [`Action`](actions.md), which binds
+  its amount and payee the same way
+  ([upgrading.md](../upgrading.md#move-from-authsca-to-action-authorizations)).
 
 A step-up opens every guarded act for a while, with any arguments. For an
 act whose arguments matter, ask for an authorization of that act instead:
@@ -24,7 +27,8 @@ On this page you learn how to:
 
 - guard a route with `StepUp`, and step up from a client;
 - choose what a step-up proves: a code, or the password and a code;
-- request, confirm, and spend an authorization for one transaction;
+- request, confirm, and spend an authorization for one transaction
+  (deprecated in 2.15);
 - build a domain of your own on auth's step-ups and re-authentication.
 
 ## When to use it, and when not to
@@ -32,11 +36,13 @@ On this page you learn how to:
 - **Use a step-up when** a user must prove again, for a while, that it is
   them, before acts whose arguments do not matter: adding a payee,
   changing the address mail goes to.
-- **Use a transaction authorization when** the user confirms one
-  payment, of one amount to one payee, once.
-- **Do not use either** when other arguments of the act matter: an
-  [action authorization](actions.md) binds any act. When other people
-  must agree, use [approvals](../contrib/approvals.md). When the user
+- **Use an [action authorization](actions.md) when** the user confirms
+  one payment, of one amount to one payee, once, or any act whose
+  arguments matter: declare it as an `Action`, with the amount and the
+  payee in its command. The transaction authorization below did this
+  before 2.15, and is deprecated.
+- **Do not use a step-up when** the act's arguments matter: it opens
+  every guarded act, with any arguments. When other people must agree, use [approvals](../contrib/approvals.md). When the user
   confirms from a bound phone, see [sign-in approvals](ciba.md).
   [Choosing a feature](../choosing.md#confirming-an-act) compares them.
 
