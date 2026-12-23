@@ -228,7 +228,7 @@ class SealedStorage(Storage):
 class _SealedFile(StoredFile):
     """A sealed file, opened a segment at a time as it is read."""
 
-    def __init__(  # noqa: PLR0913 - the file and what opens it.
+    def __init__(
         self,
         name: str,
         size: int,
