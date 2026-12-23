@@ -52,7 +52,9 @@ you deploy:
   it to `ERASED_BY_HOOK`, or the default overwrites what it set.
   `manage.py check` warns (`privacy.W001`) of a field no default erases
   that `ERASED_BY_HOOK` leaves out: the hook keeps it, as before. A
-  deployed application still starts; `check --deploy` fails on it.
+  deployed application still starts; `check --deploy` fails on it until
+  the hook erases the field and `ERASED_BY_HOOK` names it, or
+  `SILENCED_CHECKS` lists `privacy.W001`.
 - **`PdfCheck` refuses a page whose `/Contents` is no stream or array of
   streams, or whose `/Resources` is no dictionary** (`422
   unreadable_file`), and `overlay_pdf` refuses to lay over it, as it did
