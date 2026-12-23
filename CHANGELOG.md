@@ -10,15 +10,26 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ## [Unreleased]
 
+## [2.15.2] - 2026-12-23
+
+2.15.2 is the first published 2.15 release. Neither 2.15.0 nor 2.15.1
+reached a package index (below), so 2.15.2 brings both: 2.15.0's
+deprecations of `auth.sca` and of the outgoing client's 2.8 paths, and
+2.15.1's pypdf 7.2 for the `documents` extra (CVE-2026-150312). Nothing
+else changed for projects; one of domainkit's own tests changed. The
+top-level domains are IANA's list of 2026-12-23, unchanged. Upgrade from
+2.14 to 2.15.2 as the 2.15.0 and 2.15.1 entries and
+[upgrading.md](docs/upgrading.md#214-to-215) describe.
+
 ## [2.15.1] - 2026-12-22
 
 The release of 2.15.0 stopped before publishing: on the day it was cut,
 pypdf published a fix for a high-severity advisory, and the release's
-dependency audit refused the pypdf that 2.15.0 allowed. So 2.15.0 reached
-no package index, and 2.15.1 is the first published 2.15 release, with
-2.15.0's changes (below) and a newer pypdf. Upgrade from 2.14 to 2.15.1
-as the 2.15.0 entries and [upgrading.md](docs/upgrading.md#214-to-215)
-describe.
+dependency audit refused the pypdf that 2.15.0 allowed. 2.15.1 has
+2.15.0's changes (below) and a newer pypdf. Its release stopped too: its
+tag was put on a later commit, not on the release commit, and the
+release's check refused it. So neither reached a package index; 2.15.2
+is the first published 2.15 release.
 
 ### Security
 
@@ -10467,8 +10478,9 @@ First version, extracted from a production service template.
 - `domainkit.testing`: a pytest plugin with migrated `database` and `client`
   fixtures, used by the tests `startdomain` generates.
 
-[Unreleased]: https://github.com/karimmattar/domainkit/compare/v2.15.1...HEAD
-[2.15.1]: https://github.com/karimmattar/domainkit/compare/v2.14.0...v2.15.1
+[Unreleased]: https://github.com/karimmattar/domainkit/compare/v2.15.2...HEAD
+[2.15.2]: https://github.com/karimmattar/domainkit/compare/v2.14.0...v2.15.2
+[2.15.1]: https://github.com/karimmattar/domainkit/commit/6f5e933d87655a0ab25d3dfcf92f1e124fc13d6a
 [2.15.0]: https://github.com/karimmattar/domainkit/commit/9a8ee0e3b793c5d941639d361da8ee39b468a045
 [2.14.0]: https://github.com/karimmattar/domainkit/compare/v2.13.0...v2.14.0
 [2.13.0]: https://github.com/karimmattar/domainkit/compare/v2.12.0...v2.13.0
