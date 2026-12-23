@@ -177,6 +177,12 @@ def overlay_pdf(
             writer = pypdf.PdfWriter(clone_from=reader)
             for index, layer in sorted(layers.items()):
                 page = writer.pages[index]
+                for each in (page, layer):
+                    if _malformed(pypdf, each):
+                        raise DocumentError(
+                            "The pages could not be laid over: a page's content "
+                            "is not a stream, or its resources not a dictionary."
+                        )
                 budget.spend_contents(page)
                 budget.spend_contents(layer)
                 page.merge_transformed_page(
@@ -198,6 +204,40 @@ def overlay_pdf(
             ) from None
         budget.refuse_tallied()  # What pypdf went on past.
         return out.getvalue()
+
+
+def _malformed(pypdf: Any, page: Any) -> bool:  # noqa: ANN401 - pypdf's types.
+    """Whether ``page``'s content or resources are not what ISO 32000-1 says.
+
+    ``/Contents`` a stream, an array of streams (a null among them is
+    none), or absent; ``/Resources`` a dictionary or absent (7.7.3.3).
+    pypdf 6 refused to lay over another; pypdf 7 lays it over without what
+    it cannot read, so the page lost its own text, or drew it in the
+    overlay's font (since 2.16, user report U12). ``PdfCheck`` refuses such
+    a page at upload.
+    """
+    generic = pypdf.generic
+
+    def absent(value: Any) -> bool:  # noqa: ANN401 - pypdf's types.
+        return value is None or isinstance(value, generic.NullObject)
+
+    contents = _object(dict.get(page, "/Contents"))
+    if not absent(contents):
+        streams = (
+            list(list.__iter__(contents))
+            if isinstance(contents, generic.ArrayObject)
+            else [contents]
+        )
+        for each in map(_object, streams):
+            if not absent(each) and not hasattr(each, "get_data"):
+                return True
+    resources = _object(dict.get(page, "/Resources"))
+    return resources is not None and not isinstance(resources, generic.DictionaryObject)
+
+
+def _object(value: Any) -> Any:  # noqa: ANN401 - pypdf's types.
+    """``value``, or the object it refers to."""
+    return value.get_object() if hasattr(value, "get_object") else value
 
 
 def join_pdfs(

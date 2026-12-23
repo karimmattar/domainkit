@@ -736,7 +736,12 @@ A Word document with macros, sent as `contract.docx`:
   storing more than `max_content / 32` in all, LZW `/ 512`); then decoded
   no further than what is left of `max_content`, and the deadline read.
   A stream named again is counted again, not decoded again; each name
-  is a value the check reads.
+  is a value the check reads. *Since 2.16* it refuses a page whose
+  `/Contents` is neither a stream nor an array of streams, or whose
+  `/Resources` is not a dictionary (`unreadable_file`): each reader draws
+  such a page its own way, and pypdf 7 lays it over without what it
+  cannot read, so a contract made from the template lost the page's own
+  text, or drew it in the overlay's font. `overlay_pdf` refuses it too.
 - **`DOCX`, `XLSX`, `PPTX`** (`OfficeCheck`) refuse a document whose main
   part is macro-enabled (a `.docm` named `.docx`), macros (`vbaProject.bin`,
   Excel 4.0 macro sheets), OLE objects, ActiveX controls, chunks imported

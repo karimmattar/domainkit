@@ -489,7 +489,10 @@ Escape `name` with `html.escape` before you place it, or clean it with
 `clean_html` if it is rich text. `page_sizes` and `overlay_pdf` work on
 the CPU, so they run in a thread. If a section's text runs onto a second
 page, the overlay has more pages than the contract, and `overlay_pdf`
-refuses it.
+refuses it. Since 2.16 it also refuses a page, of either PDF, whose
+`/Contents` is no stream nor array of streams, or whose `/Resources` is
+no dictionary, as it did on pypdf 6: pypdf 7 would lay it over without
+what it cannot read. `PdfCheck` refuses such a page at upload.
 
 A page's shown size is its crop box (where it lies within the media box),
 turned by its rotation: a portrait page rotated 90 degrees is shown, and
