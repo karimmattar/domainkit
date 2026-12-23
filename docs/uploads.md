@@ -1112,6 +1112,13 @@ return await serve(
   A segment changed, dropped or moved, a file cut short, or one renamed
   or copied under another name, does not open: `DecryptionFailed`. A
   file grows by 52 bytes, and 16 a segment.
+- `purpose=` (bytes, since 2.16) binds each file to what it was sealed
+  for, as the key ring's `associated_data` does a value: a contract's
+  draft saved with `purpose=b"contract:7:draft"` opens only with that
+  purpose, never as the document to sign, whatever name a row gives
+  (`DecryptionFailed`). Name what the file is, never data about the
+  person. A file sealed without a purpose opens only without one, as
+  2.11 to 2.15's files do.
 - A file whose subject was erased raises `FileShredded`, a `FileMissing`:
   `serve` answers 404, as for a file deleted, and tells nothing of the
   erasure. The sealed bytes stay until they are deleted.

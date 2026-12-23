@@ -21,6 +21,11 @@ The salt makes the file's own key from the subject's (HKDF-SHA256). A
 segment's nonce is its number and whether it is the last, and its tag
 covers the header and the file's name: a file renamed, or copied under
 another name, does not open. 16 bytes a segment and 52 a file are added.
+
+A storage given a ``purpose`` (since 2.16) binds each file to it too: a
+contract's draft sealed with ``purpose=b"contract:7:draft"`` opens only
+under that purpose, never as the document to sign, whatever name a row
+gives for it. A file sealed without one opens only without one.
 """
 
 import re
@@ -60,6 +65,8 @@ MAX_SEGMENTS: Final = 2**32
 """A segment's number takes 4 bytes of its nonce: 256 TiB a file."""
 _KEY_ID: Final = re.compile(rb"[0-9a-f]{32}")
 _INFO: Final = b"domainkit:storage.sealed\x00"
+MAX_PURPOSE: Final = 1024
+"""Bytes a purpose may have: what a file is sealed for, not data."""
 
 
 class FileShredded(FileMissing):
@@ -92,13 +99,19 @@ class SealedStorage(Storage):
         subject: str | None = None,
         connection: "AsyncConnection | None" = None,
         database: str = "default",
+        purpose: bytes | None = None,
     ) -> None:
         """Seal for ``subject`` into ``storage``; read keys on ``connection``.
+
+        ``purpose`` binds each file to what it was sealed for (since 2.16,
+        user report U11): a file opens only under the purpose it was saved
+        with, as the key ring's ``associated_data`` did.
 
         Raises:
             TypeError: ``storage`` is a ``SealedStorage``: a file is sealed
                 once.
-            ValueError: ``subject`` is empty.
+            ValueError: ``subject`` or ``purpose`` is empty, or ``purpose``
+                is longer than ``MAX_PURPOSE`` bytes.
         """
         if isinstance(storage, SealedStorage):
             raise TypeError(
@@ -106,7 +119,13 @@ class SealedStorage(Storage):
             )
         if subject is not None and not subject:
             raise ValueError("A subject is a non-empty string, or None.")
+        if purpose is not None and not 0 < len(purpose) <= MAX_PURPOSE:
+            raise ValueError(
+                f"A purpose is 1 to {MAX_PURPOSE} bytes, or None: what the "
+                "file is sealed for, such as b'contract:7:draft'."
+            )
         self.storage = storage
+        self.purpose = purpose
         self.subject = subject
         self.connection = connection
         self.database = database
@@ -114,7 +133,8 @@ class SealedStorage(Storage):
     def __repr__(self) -> str:
         """The storage and whether it seals, never the subject (a person's id)."""
         sealing = "a subject" if self.subject is not None else "none"
-        return f"SealedStorage({self.storage!r}, seals for {sealing})"
+        bound = ", bound to a purpose" if self.purpose is not None else ""
+        return f"SealedStorage({self.storage!r}, seals for {sealing}{bound})"
 
     def url(self, name: str) -> str | None:
         """None: what clients would fetch themselves is sealed; ``serve`` opens it."""
@@ -140,7 +160,8 @@ class SealedStorage(Storage):
         if not _KEY_ID.fullmatch(encoded):
             raise StorageError("The subject's key id is not 32 hex digits.")
         header = MAGIC + encoded + secrets.token_bytes(SALT_BYTES)
-        await self._inner().save(_sealed(header, name, key, chunks), name=name)
+        aad = _aad(header, name, self.purpose)
+        await self._inner().save(_sealed(header, aad, key, chunks), name=name)
 
     async def _open(self, name: str) -> StoredFile:
         """Open ``name`` and the key that sealed it.
@@ -168,7 +189,8 @@ class SealedStorage(Storage):
         except BaseException:
             await file.close()
             raise
-        return _SealedFile(name, _opened_size(file.size), file, header, key)
+        aad = _aad(header, name, self.purpose)
+        return _SealedFile(name, _opened_size(file.size), file, header, key, aad)
 
     async def _delete(self, name: str) -> bool:
         """Delete ``name`` from the storage."""
@@ -206,14 +228,20 @@ class SealedStorage(Storage):
 class _SealedFile(StoredFile):
     """A sealed file, opened a segment at a time as it is read."""
 
-    def __init__(
-        self, name: str, size: int, file: StoredFile, header: bytes, key: bytes
+    def __init__(  # noqa: PLR0913 - the file and what opens it.
+        self,
+        name: str,
+        size: int,
+        file: StoredFile,
+        header: bytes,
+        key: bytes,
+        aad: bytes,
     ) -> None:
-        """Read ``file`` past its ``header``, opened with ``key``."""
+        """Read ``file`` past its ``header``, opened with ``key`` and ``aad``."""
         super().__init__(name, size)
         self._file = file
         self._cipher = _cipher(key, header)
-        self._aad = header + name.encode()
+        self._aad = aad
         self._sealed = bytearray()
         self._opened = bytearray()
         self._number = 0
@@ -255,12 +283,24 @@ class _SealedFile(StoredFile):
         self._ended = last
 
 
+def _aad(header: bytes, name: str, purpose: bytes | None) -> bytes:
+    """What each segment's tag covers: the header, the name, and the purpose.
+
+    A name holds no NUL (``check_name``), so the purpose that follows one,
+    with its length, is never read as part of the name. Without a purpose,
+    2.11's: the header and the name.
+    """
+    aad = header + name.encode()
+    if purpose is None:
+        return aad
+    return aad + b"\x00purpose" + len(purpose).to_bytes(4, "big") + purpose
+
+
 async def _sealed(
-    header: bytes, name: str, key: bytes, chunks: AsyncIterator[bytes]
+    header: bytes, aad: bytes, key: bytes, chunks: AsyncIterator[bytes]
 ) -> AsyncIterator[bytes]:
     """``header``, then ``chunks`` sealed a segment at a time, the last marked so."""
     cipher = _cipher(key, header)
-    aad = header + name.encode()
     yield header
     pending = bytearray()
     number = 0
