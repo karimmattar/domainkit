@@ -7,7 +7,9 @@ the first-party routes answer them as any API error, by their ``code``
 the OIDC token endpoint in OAuth's format, by their ``oauth_error``.
 """
 
-from typing import ClassVar
+import math
+from datetime import datetime
+from typing import ClassVar, Final, Literal
 
 from fastapi import status
 
@@ -69,21 +71,49 @@ class PhoneRequired(APIError):
         )
 
 
+UNAVAILABLE_REASONS: Final = ("unbound", "pending", "unanswered", "reported")
+"""Why a phone cannot be asked, in the order they are looked at."""
+type UnavailableReason = Literal["unbound", "pending", "unanswered", "reported"]
+
+
 class PhoneUnavailable(APIError):
     """No phone of the signed-in user can be asked now (409).
 
-    None is bound, ``MAX_PENDING`` requests wait, the user's sessions asked
-    twice as many within ``REQUEST_TTL`` that were not answered (withdrawn
-    ones too), or the user reported one within ``REPORT_COOLDOWN``.
+    The body's ``reason`` says which of four holds (since 2.16, user report
+    A29): ``unbound`` (no device is bound, or the account is inactive: bind
+    one), ``pending`` (``MAX_PENDING`` requests wait: answer them),
+    ``unanswered`` (the user's sessions asked twice as many within
+    ``REQUEST_TTL`` that were not answered, withdrawn ones too), or
+    ``reported`` (the user reported one within ``REPORT_COOLDOWN``). For the
+    three that pass, ``retry_at`` and ``Retry-After`` say when it clears.
+    Only the signed-in user is ever told: it is about their own phone.
     """
 
-    def __init__(self) -> None:
-        """Use status 409 and the code ``phone_unavailable``."""
+    def __init__(
+        self,
+        reason: UnavailableReason | None = None,
+        retry_at: datetime | None = None,
+        now: datetime | None = None,
+    ) -> None:
+        """Use status 409 and the code ``phone_unavailable``; say why, until when."""
+        extensions: dict[str, object] = {}
+        headers: dict[str, str] = {}
+        if reason is not None:
+            extensions["reason"] = reason
+        if retry_at is not None:
+            extensions["retry_at"] = retry_at.isoformat()
+            if now is not None:
+                seconds = math.ceil((retry_at - now).total_seconds())
+                headers["Retry-After"] = str(max(seconds, 1))
         super().__init__(
             status.HTTP_409_CONFLICT,
             "Your mobile app cannot be asked now: bind it, or answer what waits.",
             code="phone_unavailable",
+            headers=headers or None,
+            extensions=extensions or None,
         )
+        self.reason = reason
+        self.retry_at = retry_at
 
 
 class TransactionClosed(APIError):

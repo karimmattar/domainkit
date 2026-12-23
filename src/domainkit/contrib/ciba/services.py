@@ -45,7 +45,7 @@ from domainkit.contrib.auth.models import UserId
 from domainkit.ddd import event_bus
 from domainkit.i18n import gettext, override
 
-from .events import SignInApproved, SignInDenied, SignInReported
+from .events import ReportLifted, SignInApproved, SignInDenied, SignInReported
 from .exceptions import (
     AccessDenied,
     AuthorizationPending,
@@ -56,6 +56,7 @@ from .exceptions import (
     SignInNotFound,
     SignInUnknown,
     SlowDown,
+    UnavailableReason,
 )
 from .settings import CibaSettings, PushKind
 from .stores import (
@@ -71,6 +72,8 @@ from .stores import (
 
 __all__ = [
     "PUSH_KIND",
+    "Hold",
+    "PhoneStatus",
     "Requester",
     "Started",
     "approve",
@@ -79,6 +82,8 @@ __all__ = [
     "ciba_settings",
     "claim",
     "deny",
+    "lift_report",
+    "phone_status",
     "poll",
     "start_push",
     "start_qr",
@@ -304,13 +309,9 @@ async def ask_signed_in(
     """
     config = ciba_settings()
     now = utc_now()
-    if not await _askable(uow, user, now) or (
-        await uow.requests.unanswered_asks(
-            user.id, SESSION_KINDS, now - config.REQUEST_TTL
-        )
-        >= ASKS_PER_PENDING * config.MAX_PENDING
-    ):
-        raise PhoneUnavailable()
+    held = await _hold(uow, user.id, user.is_active, now, sessions=True)
+    if held is not None:
+        raise PhoneUnavailable(held.reason, held.until, now)
     handle = secrets.token_urlsafe(SECRET_BYTES)
     match_code = _match_code(match)
     request = await uow.requests.add(
@@ -349,15 +350,138 @@ async def bound_phone(user_id: UUID) -> bool:
 
 async def _askable(uow: CibaUnitOfWork, user: AbstractBaseUser, now: datetime) -> bool:
     """Whether a push may reach ``user`` now: active, bound, not flooded, not wary."""
+    return await _hold(uow, user.id, user.is_active, now, sessions=False) is None
+
+
+@dataclass(frozen=True, slots=True)
+class Hold:
+    """Why no push reaches a user's phone now, and when that passes."""
+
+    reason: UnavailableReason
+    until: datetime | None
+    """When it passes by itself; None for ``unbound``, which never does."""
+
+
+async def _hold(
+    uow: CibaUnitOfWork,
+    user_id: UUID,
+    active: bool,
+    now: datetime,
+    *,
+    sessions: bool,
+) -> Hold | None:
+    """The first reason no push may reach the user now, if any.
+
+    ``sessions``: count the asks of the user's own sessions too
+    (``ask_signed_in``), which a sign-in from elsewhere does not.
+    """
     config = ciba_settings()
-    if not user.is_active or not await uow.devices.count(user.id):
-        return False
-    if await uow.requests.live_pushes(user.id, now) >= config.MAX_PENDING:
-        return False
-    return not (
-        config.REPORT_COOLDOWN
-        and await uow.requests.reported_since(user.id, now - config.REPORT_COOLDOWN)
-    )
+    if not active or not await uow.devices.count(user_id):
+        return Hold("unbound", None)
+    if await uow.requests.live_pushes(user_id, now) >= config.MAX_PENDING:
+        return Hold("pending", await uow.requests.first_push_expiry(user_id, now))
+    if sessions:
+        limit = ASKS_PER_PENDING * config.MAX_PENDING
+        times = await uow.requests.unanswered_times(
+            user_id, SESSION_KINDS, now - config.REQUEST_TTL
+        )
+        if len(times) >= limit:
+            # The window lets one more in once all but limit - 1 have left it.
+            return Hold("unanswered", times[len(times) - limit] + config.REQUEST_TTL)
+    if config.REPORT_COOLDOWN:
+        reported = await uow.requests.last_report(user_id, now - config.REPORT_COOLDOWN)
+        if reported is not None:
+            return Hold("reported", reported + config.REPORT_COOLDOWN)
+    return None
+
+
+RECENT_REQUESTS: Final = 20
+"""How many of a user's last requests ``phone_status`` shows."""
+
+
+@dataclass(frozen=True, slots=True)
+class PhoneStatus:
+    """What staff see of a user's phone (since 2.16, user report A29).
+
+    Whether one is bound, why a push cannot reach it (``hold``, the first
+    reason a request would be refused with, and when it passes), the
+    counts behind it, and the user's last requests.
+    """
+
+    user_id: UUID
+    bound_devices: int
+    hold: Hold | None
+    live_pushes: int
+    max_pending: int
+    unanswered: int
+    unanswered_limit: int
+    reported_at: datetime | None
+    """The last report within ``REPORT_COOLDOWN``; None: none holds pushes back."""
+    recent: tuple[SignInRequest, ...]
+    """The last ``RECENT_REQUESTS`` requests, newest first."""
+
+
+async def phone_status(user_id: UUID) -> PhoneStatus:
+    """Why the user's phone can or cannot be asked now, and their last requests.
+
+    For support: what ``409 phone_unavailable`` stood for, without a
+    console (since 2.16, user report A29).
+
+    Raises:
+        NotFound: No user has that id.
+    """
+    config = ciba_settings()
+    now = utc_now()
+    async with CibaUnitOfWork() as uow:
+        user = await uow.users.get(UserId(user_id))
+        requests = uow.requests
+        cooldown = config.REPORT_COOLDOWN
+        return PhoneStatus(
+            user_id=user_id,
+            bound_devices=await uow.devices.count(user_id),
+            hold=await _hold(uow, user_id, user.is_active, now, sessions=True),
+            live_pushes=await requests.live_pushes(user_id, now),
+            max_pending=config.MAX_PENDING,
+            unanswered=await requests.unanswered_asks(
+                user_id, SESSION_KINDS, now - config.REQUEST_TTL
+            ),
+            unanswered_limit=ASKS_PER_PENDING * config.MAX_PENDING,
+            reported_at=await requests.last_report(user_id, now - cooldown)
+            if cooldown
+            else None,
+            recent=tuple(await requests.latest(user_id, RECENT_REQUESTS)),
+        )
+
+
+async def lift_report(user_id: UUID, *, reason: str) -> int:
+    """Lift the user's reports within ``REPORT_COOLDOWN``: pushes reach them again.
+
+    A report made by mistake ("Not me" on one's own request) held back
+    every push for the cooldown, with no way out but editing the table
+    (since 2.16, user report A29). The requests stay denied; the lift is
+    recorded (``ReportLifted``, audited as the actor's, with ``reason``).
+    Returns how many reports were lifted: 0 records nothing.
+
+    Raises:
+        ValueError: ``reason`` is blank.
+        NotFound: No user has that id.
+    """
+    if not reason.strip():
+        raise ValueError("Say why the report is lifted.")
+    config = ciba_settings()
+    now = utc_now()
+    async with CibaUnitOfWork() as uow:
+        user = await uow.users.get(UserId(user_id))
+        cooldown = config.REPORT_COOLDOWN
+        lifted = (
+            await uow.requests.lift_reports(user_id, now - cooldown) if cooldown else 0
+        )
+        if lifted:
+            user.record(
+                ReportLifted(user_id=user_id, lifted=lifted, reason=reason.strip())
+            )
+        await uow.commit()
+    return lifted
 
 
 def _push_text(kind: str, config: CibaSettings) -> tuple[str, str]:

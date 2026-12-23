@@ -451,7 +451,25 @@ is never a login, and a login request never steps a session up. Staff acting as 
 user cannot ask their phone (`401 reauthentication_required`). A user
 whose phone cannot be asked now (none bound, `MAX_PENDING` waiting, twice
 as many unanswered asks within `REQUEST_TTL`, withdrawn ones too, or a
-recent report) gets `409 phone_unavailable`. Each request is counted
+recent report) gets `409 phone_unavailable`. Since 2.16 its body says
+which (`reason`: `unbound`, `pending`, `unanswered`, or `reported`) and,
+for the three that pass by themselves, when (`retry_at`, and a
+`Retry-After` header), so a page tells the user what to do:
+
+```json
+{"detail": "Your mobile app cannot be asked now: bind it, or answer what waits.",
+ "code": "phone_unavailable", "reason": "reported",
+ "retry_at": "2026-12-23T11:42:07+00:00"}
+```
+
+Support sees why a user's phone cannot be asked, and their last
+requests, with `phone_status(user_id)` (or `manage.py ciba phone
+USER_ID`), and lifts a report made by mistake ("Not me" on one's own
+request) with `lift_report(user_id, reason=...)` (or `manage.py ciba
+liftreport USER_ID --reason ... --operator ...`): the requests stay
+denied, and the lift is audited as `ciba.report_lifted`, with the reason.
+Mount them behind your own staff routes and permissions; the admin API
+does not serve them yet. Each request is counted
 against `START_RATE` per user, from any address, so an office's staff
 behind one address each have the rate (since 2.5; per address before,
 with the page's sign-ins). A refusal says `Too many requests were sent

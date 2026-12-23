@@ -25,7 +25,7 @@ with none enroll one first (``DEVICES.ENROLLMENT``). See
 ``docs/auth/ciba.md``.
 """
 
-from .events import SignInApproved, SignInDenied, SignInReported
+from .events import ReportLifted, SignInApproved, SignInDenied, SignInReported
 from .exceptions import (
     AccessDenied,
     AuthorizationPending,
@@ -46,6 +46,8 @@ from .exceptions import (
     WrongMatchCode,
 )
 from .services import (
+    Hold,
+    PhoneStatus,
     Requester,
     Started,
     approve,
@@ -53,6 +55,8 @@ from .services import (
     cancel,
     claim,
     deny,
+    lift_report,
+    phone_status,
     poll,
     start_push,
     start_qr,
@@ -69,12 +73,15 @@ __all__ = [
     "CibaUnitOfWork",
     "DifferentNetwork",
     "DigestRequired",
+    "Hold",
     "PhoneApprovalRequired",
     "PhoneEnrollmentRequired",
     "PhoneRequired",
+    "PhoneStatus",
     "PhoneUnavailable",
     "PollRefused",
     "QrCodeExpired",
+    "ReportLifted",
     "Requester",
     "SignInApproved",
     "SignInDenied",
@@ -93,6 +100,8 @@ __all__ = [
     "cancel",
     "claim",
     "deny",
+    "lift_report",
+    "phone_status",
     "poll",
     "start_push",
     "start_qr",

@@ -255,6 +255,75 @@ class SignInRequestStore:
         )
         return found is not None
 
+    async def first_push_expiry(self, user_id: UUID, now: datetime) -> datetime | None:
+        """When the first of the user's live push requests runs out, if any."""
+        found: datetime | None = await self.session.scalar(
+            select(func.min(sign_in_requests.c.expires_at)).where(
+                sign_in_requests.c.user_id == user_id,
+                sign_in_requests.c.channel == PUSH,
+                sign_in_requests.c.expires_at > now,
+                _answerable(),  # type: ignore[arg-type]
+            )
+        )
+        return found
+
+    async def unanswered_times(
+        self, user_id: UUID, kinds: frozenset[str], since: datetime
+    ) -> list[datetime]:
+        """When each request ``unanswered_asks`` counts was made, oldest first."""
+        columns = sign_in_requests.c
+        found = await self.session.scalars(
+            select(columns.created_at)
+            .where(
+                columns.user_id == user_id,
+                columns.kind.in_(sorted(kinds)),
+                columns.created_at > since,
+                columns.approved_at.is_(None),
+                columns.denied_at.is_(None),
+            )
+            .order_by(columns.created_at)
+        )
+        return list(found)
+
+    async def last_report(self, user_id: UUID, since: datetime) -> datetime | None:
+        """When the user last reported a request after ``since``, if they did."""
+        found: datetime | None = await self.session.scalar(
+            select(func.max(sign_in_requests.c.denied_at)).where(
+                sign_in_requests.c.user_id == user_id,
+                sign_in_requests.c.reported.is_(True),
+                sign_in_requests.c.denied_at > since,
+            )
+        )
+        return found
+
+    async def lift_reports(self, user_id: UUID, since: datetime) -> int:
+        """Take back the user's reports after ``since``; how many.
+
+        Each request stays denied: only its report, which holds pushes
+        back, is lifted.
+        """
+        result = await self.session.execute(
+            update(sign_in_requests)
+            .where(
+                sign_in_requests.c.user_id == user_id,
+                sign_in_requests.c.reported.is_(True),
+                sign_in_requests.c.denied_at > since,
+            )
+            .values(reported=False)
+        )
+        return affected_rows(result)
+
+    async def latest(self, user_id: UUID, limit: int) -> list[SignInRequest]:
+        """The user's last ``limit`` requests, newest first."""
+        columns = sign_in_requests.c
+        rows = await self.session.execute(
+            select(sign_in_requests)
+            .where(columns.user_id == user_id)
+            .order_by(columns.created_at.desc(), columns.id.desc())
+            .limit(limit)
+        )
+        return [_row(row) for row in rows]
+
     async def claim(
         self, request_id: UUID, user_id: UUID, address: str | None, now: datetime
     ) -> bool:

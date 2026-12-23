@@ -161,6 +161,8 @@ def test_a_step_up_needs_a_phone_to_ask(app: App) -> None:
     anonymous = web.post("/auth/app-sign-in/step-up", json={"message": MESSAGE})
 
     assert (unbound.status_code, unbound.json()["code"]) == (409, "phone_unavailable")
+    assert unbound.json()["reason"] == "unbound"  # Since 2.16 (user report A29).
+    assert "retry_at" not in unbound.json()
     for refused in (long, control, blank):
         assert refused.status_code == 422
     assert anonymous.status_code == 401

@@ -1,4 +1,8 @@
-"""``ciba``: register, list, rotate, and remove CIBA clients.
+"""``ciba``: register, list, rotate, and remove CIBA clients; a user's phone.
+
+``phone USER_ID`` shows why a user's phone can or cannot be asked now, and
+their last requests; ``liftreport USER_ID --reason ...`` lifts a report
+made by mistake, which held back every push (since 2.16, user report A29).
 
 A client's secret is read from the standard input, one line, never from
 the command line (where shell history and process lists keep it) and
@@ -11,16 +15,22 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
+from domainkit.ddd import NotFound
 from domainkit.exceptions import ImproperlyConfigured
 from domainkit.management import ActionCommand, CommandError, action, option
 
 from ...clients import METHODS, register, rotate_secret
+from ...services import lift_report, phone_status
 from ...stores import CibaUnitOfWork
 
 
 class Command(ActionCommand):
-    """``list`` (the default), ``add``, ``rotate``, and ``remove`` clients."""
+    """Clients: ``list`` (the default), ``add``, ``rotate``, ``remove``; a phone's.
+
+    ``phone`` and ``liftreport`` (since 2.16).
+    """
 
     help = "Register, list, rotate, and remove the OIDC clients that use CIBA."
     default_action = "list"
@@ -92,6 +102,63 @@ class Command(ActionCommand):
         if not removed:
             raise CommandError(f"No client has id {client_id!r}.")
         self.write(f"Removed {client_id}.")
+
+    @action(
+        help="why a user's phone can or cannot be asked now, and their last requests",
+        options=[option("user_id", type=UUID)],
+    )
+    async def phone(self, *, user_id: UUID) -> None:
+        """The hold, its counts, and one line per recent request."""
+        try:
+            found = await phone_status(user_id)
+        except NotFound:
+            raise CommandError(f"No user has id {user_id}.") from None
+        hold = found.hold
+        self.write(
+            "Can be asked."
+            if hold is None
+            else f"Cannot be asked: {hold.reason}"
+            + ("" if hold.until is None else f", until {hold.until.isoformat()}")
+            + "."
+        )
+        self.write(f"Bound devices: {found.bound_devices}")
+        self.write(f"Live pushes: {found.live_pushes} of {found.max_pending}")
+        self.write(
+            f"Unanswered asks of its sessions: {found.unanswered} "
+            f"of {found.unanswered_limit}"
+        )
+        reported = found.reported_at
+        self.write(f"Reported: {'-' if reported is None else reported.isoformat()}")
+        for each in found.recent:
+            self.write(
+                f"{each.created_at.isoformat()}  {each.id}  {each.kind}  "
+                f"{each.channel}  {each.state}{'  reported' if each.reported else ''}"
+            )
+
+    @action(
+        help="lift a user's reports, so pushes reach their phone again",
+        options=[
+            option("user_id", type=UUID),
+            option("--reason", required=True, help="why, for the audit trail"),
+        ],
+        operator=True,
+    )
+    async def liftreport(self, *, user_id: UUID, reason: str) -> None:
+        """Lift the reports, recorded as the operator's."""
+        async with self.recorded(
+            "ciba.liftreport", user=str(user_id), reason=reason
+        ) as recorded:
+            try:
+                recorded["lifted"] = lifted = await lift_report(user_id, reason=reason)
+            except NotFound:
+                raise CommandError(f"No user has id {user_id}.") from None
+            except ValueError as exc:
+                raise CommandError(str(exc)) from None
+        self.write(
+            f"Lifted {lifted} report(s) of {user_id}."
+            if lifted
+            else f"No report holds back the pushes of {user_id}."
+        )
 
     def _secret(self) -> str:
         """The secret on the standard input's first line, without its newline."""
