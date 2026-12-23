@@ -36,6 +36,29 @@ never published), with each section below.
    for the deployment checks this version adds.
 7. Deploy as usual: [operations.md](operations.md#migrations-in-a-rollout).
 
+## 2.16 to 3.0
+
+3.0 removes what 2.x deprecated
+([versioning.md](versioning.md#deprecated-in-2x)), and makes errors of
+the warnings 2.x said 3.0 refuses. Reach 2.16 first, and clear its
+deprecations (step 2 above) and `check --deploy`'s warnings: each one
+names its fix. Each change below says what to do.
+
+### A route that asks for an act's authorization runs a decorated service
+
+A `ResourceRouter` route with `StepUp(for_=...)` whose service is not
+decorated with `requires_authorization` of that act, which 2.5 let
+through with a warning where the service called a decorated one, is
+refused when it is declared: the application stops at startup with
+`ImproperlyConfigured`, naming the route. Decorate the route's own
+service
+([Decorate the service of a route that asks for an act's authorization](#decorate-the-service-of-a-route-that-asks-for-an-acts-authorization)):
+
+```python
+@requires_authorization(RELABEL_PRODUCT)
+async def relabel(command: Relabel, uow: ShopUnitOfWork) -> None: ...
+```
+
 ## 2.15 to 2.16
 
 2.16 adds what identityApp's notes asked for, and changes no table and no
