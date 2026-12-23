@@ -151,6 +151,21 @@ the replacement:
 filterwarnings = ["error::domainkit.deprecation.DomainkitDeprecationWarning"]
 ```
 
+### Deprecated in 2.x
+
+What 2.x deprecates, each still working through 2.x. As the steps above
+say, the next major release, 3.0, removes it.
+[upgrading.md](upgrading.md) says what to write instead.
+
+| Deprecated | Since | Use instead |
+| --- | --- | --- |
+| uvicorn as a dependency of every install | 2.4 | The `uvicorn` extra, `domainkit[uvicorn]`, where a project serves with uvicorn, runs `runserver` with it, or uses `live_server` ([upgrading.md](upgrading.md#uvicorn-becomes-an-extra-in-30)) |
+| The phone's free-text step-up, `POST /auth/app-sign-in/step-up` and its `token` and `wait` routes | 2.4 | An `Action` the phone confirms at `/auth/app-sign-in/authorizations/{id}` ([upgrading.md](upgrading.md#move-from-the-phones-free-text-step-up-to-action-authorizations)) |
+| A `ResourceRouter` route that asks `StepUp(for_=...)` and runs a service not decorated with `requires_authorization` | 2.5 | Decorate the route's service itself ([upgrading.md](upgrading.md#decorate-the-service-of-a-route-that-asks-for-an-acts-authorization)) |
+| A name the infrastructure layer imports from `domainkit.http.client` or `domainkit.http.uploads` that their `__all__` does not list, and `domainkit.http.uploads.serve` (`architecture.W001`) | 2.9 | The names their `__all__` lists ([Layer rules](reference/settings.md#layer-rules)) |
+| `auth.sca`: `domainkit.contrib.auth.sca`, its routes, the phone's `/auth/app-sign-in/transactions/...`, `AUTH["SCA"]`, and `domainkit.testing.confirm_sca` | 2.15 | Action authorizations ([upgrading.md](upgrading.md#move-from-authsca-to-action-authorizations)) |
+| The outgoing client's 2.8 paths, `domainkit.http.client` and `domainkit.http.guard` | 2.15 | `domainkit.outbound.client` and `domainkit.outbound.guard` ([upgrading.md](upgrading.md#import-the-outgoing-client-from-domainkitoutbound)) |
+
 ### Deprecations planned for 0.11
 
 All done: 0.11 removed the names and the setting that 0.10 deprecated,

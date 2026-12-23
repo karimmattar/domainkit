@@ -45,14 +45,19 @@ pip install "domainkit[postgres]"     # the extras are listed below
 
 The extras: `postgres`, `sqlite` (database drivers); `argon2`, `jwt`, `mfa`
 (passwords, JSON Web Tokens, and second factors for `contrib.auth`);
-`keys` (encrypted fields, under AWS KMS or Vault); `audit` (the audit
-trail's signed checkpoints); `immudb` (ledgers); `redis` (shared caches
-and rate limits); `rabbitmq`
-(the worker's broker); `metrics`, `tracing` (Prometheus and
-OpenTelemetry); `uploads` (multipart forms); `httpclient` (outgoing HTTP
-calls); `webhooks`; `testing` (the pytest plugin); `tzdata` (time zones
-where the system has none); `uvloop` and `granian` (a faster event loop,
-and a server).
+`devices` (passkeys, bound devices, and phone approvals); `identity`,
+`saml`, `ldap` (logins through OpenID Connect and OAuth 2, SAML, and
+LDAP); `keys` (encrypted fields, under AWS KMS or Vault); `pkcs11` (keys
+in an HSM); `cloud` (S3, GCS, and Azure storage, and SQS); `audit` (the
+audit trail's signed checkpoints); `immudb` (ledgers); `redis` (shared
+caches and rate limits, and Redis Streams); `rabbitmq`, `nats`, `kafka`
+(the worker's brokers); `metrics`, `tracing` (Prometheus and
+OpenTelemetry); `uploads` (multipart forms); `images` (thumbnails);
+`documents` (PDF and Word documents, and their upload checks);
+`httpclient` (outgoing HTTP calls); `webhooks`; `push` (push
+notifications); `testing` (the pytest plugin); `tzdata` (time zones
+where the system has none); `uvloop` (a faster event loop); `granian`
+and `uvicorn` (servers: every 2.x install has uvicorn already).
 
 ## Documentation
 
@@ -61,9 +66,10 @@ the pages of that release's tag; on GitHub, `main` describes the next
 release, and a release's pages are under its tag
 (`https://github.com/karimmattar/domainkit/tree/vX.Y.Z/docs`).
 
-- [docs/tutorial.md](https://github.com/karimmattar/domainkit/blob/main/docs/tutorial.md): getting started, in six
+- [docs/tutorial.md](https://github.com/karimmattar/domainkit/blob/main/docs/tutorial.md): getting started, in nine
   parts: a first route, a first resource, rules, permissions, events and
-  the worker, and tests and production; every command and code change run
+  the worker, tests and production, then money that moves, approvals by
+  a second person, and signed webhooks; every command and code change run
   in CI
 - [docs/choosing.md](https://github.com/karimmattar/domainkit/blob/main/docs/choosing.md): which feature to use for a
   need, and when not to use it
@@ -261,10 +267,12 @@ CI (`.github/workflows/ci.yml`) runs on every push and pull request, the
 suite on every core of the runner (`pytest -n auto`):
 
 - lint, strict typing, and deptry: every package the code imports is declared
-- the tests on Python 3.13, 3.14, and 3.15
-- the tests again against PostgreSQL 18, immudb with TLS and a signing key,
-  Redis 8 (plain and TLS), Valkey 9, RabbitMQ 4 (plain and TLS), Kafka 4,
-  and ElasticMQ for SQS; no test may be skipped there
+- the tests on Python 3.13, 3.14, and 3.15, and the free-threading tests
+  on 3.14t with the GIL off
+- the tests again against PostgreSQL 18 and PostGIS, immudb with TLS and a
+  signing key, Redis 8 (plain and TLS), Valkey 9, RabbitMQ 4 (plain and
+  TLS), Kafka 4, NATS, ElasticMQ for SQS, and SoftHSM for PKCS#11; no test
+  may be skipped there
 - the PostgreSQL tests on PostgreSQL 16, the oldest supported, and on
   Python 3.15, the newest
 - coverage of both runs combined: 98% of the package, and every line a
@@ -285,7 +293,7 @@ of the repository runs lint, the audits, and the tests that read the docs,
 not the whole suite. A release reuses the run of its commit's push to
 `main` instead of running it again.
 
-Mutation testing runs on request: a full run, in 17 shards that run side
+Mutation testing runs on request: a full run, in 21 shards that run side
 by side, is started by hand, or weekly while the repository variable
 `MUTATION` is `on`; each shard writes its score and the mutants no test
 caught to its job summary. Releases are published to PyPI
