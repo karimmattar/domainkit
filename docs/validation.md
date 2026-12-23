@@ -72,6 +72,8 @@ several markers on one field.
 | `Pattern(regex)` | Text that the regular expression matches from the first character to the last. |
 | `Range(min=..., max=...)` | A number from `min` to `max`. Both ends are allowed. You may leave out either end. |
 | `IPAddressFormat(version=None)` | An IPv4 or IPv6 address. Use `version=4` or `version=6` to allow only one of them. |
+| `Age(min=..., max=...)` | A date from `min` to `max` whole years ago, read against today as the field is set, never again as a row loads. You may leave out either end, not both. *New in 2.16* |
+| `OneOf(choices)` | One of `choices`. A callable, such as `lambda: [code for code, _ in settings.LANGUAGES]`, is read each time a value is judged. *New in 2.16* |
 
 !!! tip
     In a `Pattern`, write `[0-9]` for a digit, not `\d`. In Python, `\d`
@@ -79,6 +81,11 @@ several markers on one field.
 
 To reuse a set of markers, give it a name, as `Sku` does above. Every
 field of that type then has the same limits.
+
+A marker of your own is any object with a `problem(value)` method that
+returns what is wrong, or `None` (`Marker`, *new in 2.16*). It is checked
+whenever its field is set, as the ones above are. Request schemas and
+columns read only the built-in markers they know.
 
 ## Ready field types
 

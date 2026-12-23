@@ -473,10 +473,13 @@ Settings files other than the base one extend `AUTH`
   is typed and held to its markers at `/signup`, as a required one is,
   and set on the account the code makes. `createsuperuser` and a
   provider's signup never ask for them. Startup refuses a name the model
-  lacks, one outside `editable_fields()` (so never credentials, status,
-  grants, or a read-only field), the username, the email, an identifier,
-  and one `REQUIRED_FIELDS` names
+  lacks, one outside `editable_fields()` and `READ_ONLY_FIELDS` (so never
+  credentials, status, or grants), a verified flag, the username, the
+  email, an identifier, and one `REQUIRED_FIELDS` names
   ([ADR 0203](../adr/0203-let-a-signup-give-optional-fields-a-model-names.md)).
+  Since 2.16 it may name a `READ_ONLY_FIELDS` field, such as the version
+  of the terms a person accepted (`signup_only_fields()`): `/signup` takes
+  it, staff see it, and the admin API never changes it.
   Empty by default: nothing changes until you list one.
 - **`EDITABLE_FIELDS`** lists what the admin API may change: `email`,
   `first_name`, and `last_name` on `AbstractUser`, nothing on
@@ -490,6 +493,12 @@ Settings files other than the base one extend `AUTH`
   through their own methods, which the admin API guards and which record
   their own events. Startup refuses a protected field in
   `EDITABLE_FIELDS`.
+- **`FIELD_LABELS`** (*new in 2.16*) names the model's own fields on a
+  screen, such as an act's approval screen, in the request's language, as
+  the built-in ones are ("Email"). Mark each label with `gettext_noop`, so
+  `makemessages` finds it:
+  `FIELD_LABELS = {"birth_date": gettext_noop("Date of birth")}`. A field
+  left out is named after itself ("Birth date").
 - **`clean_field(name, value)`** tidies a value before it is stored, when
   a user is made and when one is changed. Override it to trim or
   normalize a field.
