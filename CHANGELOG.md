@@ -16,7 +16,10 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 user's password, address, or number changes (below). Projects change
 nothing to take it: no table, no setting, no route changed. A reset code
 sent before such a change is now refused as an expired code would be.
-The top-level domains are IANA's list of 2026-12-23, unchanged.
+Beyond that, only domainkit's own tests and CI changed, to stop their
+random failures, and the release check now names the release commit
+when a tag sits on a later one. The top-level domains are IANA's list of
+2026-12-23, unchanged.
 
 ### Changed
 
