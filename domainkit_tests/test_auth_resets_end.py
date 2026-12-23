@@ -16,6 +16,7 @@ from domainkit.contrib import mail
 from domainkit.contrib.auth import AuthUnitOfWork
 from domainkit.contrib.auth.codes import PASSWORD_RESET, target_of
 from domainkit.contrib.auth.flows import RESET_FLOW, SET_PASSWORD, new_flow
+from domainkit.contrib.auth.models import UserId
 from domainkit.contrib.auth.tables import auth_codes
 from domainkit.contrib.auth.tokens import utc_now
 from domainkit.management.base import run_async
@@ -185,3 +186,59 @@ def test_an_address_staff_replace_ends_the_resets(api: Api) -> None:
     assert changed.status_code == 200, changed.json()
     assert rows(auth_codes) == []
     assert flows() == []
+
+
+def test_a_password_staff_make_unusable_ends_the_resets(api: Api) -> None:
+    """Staff turning password logins off leave no reset that turns them on."""
+    client = api()
+    clerk = staff("clerk", "auth.change_user", "auth.view_user")
+    alice = create_user("alice", email=ANN, proved=True)
+
+    async def under_way() -> None:
+        async with AuthUnitOfWork() as uow:
+            await uow.verification_codes.issue(
+                PASSWORD_RESET, target_of("alice"), user_id=alice
+            )
+            _, flow = new_flow(
+                RESET_FLOW,
+                SET_PASSWORD,
+                target_of("alice"),
+                expires_at=utc_now() + timedelta(minutes=10),
+                now=utc_now(),
+                identifier="alice",
+            )
+            await uow.step_flows.add(dataclasses.replace(flow, user_id=alice))
+            await uow.commit()
+
+    run_async(under_way())
+    assert len(flows()) == 1
+
+    unusable = client.post(
+        f"{ADMIN}/users/{alice}/password", json={"password": None}, headers=clerk
+    )
+
+    assert unusable.status_code == 204, unusable.json()
+    assert rows(auth_codes) == []
+    assert flows() == []
+
+
+def test_a_code_sent_before_staff_make_the_password_unusable_stops(
+    identity: Api,
+) -> None:
+    """The one-step reset with it is refused; no password logs in."""
+    client = identity(IDENTIFIERS=("email",))
+    ann = create_user(None, email=ANN, proved=True)
+    client.post("/auth/password-reset", json={"identifier": ANN})
+    code = mailed_code()
+
+    async def turn_off() -> None:
+        async with AuthUnitOfWork() as uow:
+            user = await uow.users.find(UserId(ann))
+            assert user is not None
+            await uow.users.set_password(user, None)
+            await uow.commit()
+
+    run_async(turn_off())
+
+    assert reset_with(client, ANN, code) == 400
+    assert not logs_in(client, ANN, NEW_PASSWORD)

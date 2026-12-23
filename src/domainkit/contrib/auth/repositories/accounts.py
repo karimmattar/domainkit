@@ -431,13 +431,16 @@ class UserRepository(SqlAlchemyRepository[AbstractBaseUser, UserId]):
 
         A new password ends the user's password resets under way: their
         codes, and their flows (``end_password_resets``), as Django's reset
-        links stop working once the password changes (since 2.15.3).
+        links stop working once the password changes (since 2.15.3). An
+        unusable one ends them too (since 2.15.4): staff turning password
+        logins off must not leave a reset that turns them back on.
 
         Raises:
             InvalidPassword: The password is one of the user's last ones.
         """
         if password is None:
             user.set_unusable_password()
+            await self.end_password_resets(user.id)
             return
         history = PasswordHistoryStore(self.session)
         if not reuse_checked:
