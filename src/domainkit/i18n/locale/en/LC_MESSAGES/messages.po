@@ -1635,3 +1635,12 @@ msgstr ""
 
 msgid "The second factor of your account was removed: a password alone now logs in. If it was not you, reset your password now, and tell us."
 msgstr ""
+
+msgid "Give a username, an email address, or a mobile number."
+msgstr ""
+
+msgid "Keep a username, an email address, or a mobile number."
+msgstr ""
+
+msgid "Keep one of these, which the user logs in with: {fields}."
+msgstr ""

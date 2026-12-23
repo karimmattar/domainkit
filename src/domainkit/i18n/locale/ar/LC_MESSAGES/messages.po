@@ -1698,3 +1698,12 @@ msgstr "أصبح عامل ثانٍ يحمي عمليات تسجيل الدخول
 
 msgid "The second factor of your account was removed: a password alone now logs in. If it was not you, reset your password now, and tell us."
 msgstr "أُزيل العامل الثاني من حسابك: أصبحت كلمة المرور وحدها كافية لتسجيل الدخول. إن لم تكن أنت، فأعد تعيين كلمة مرورك الآن، وأخبرنا."
+
+msgid "Give a username, an email address, or a mobile number."
+msgstr "أدخل اسم مستخدم أو عنوان بريد إلكتروني أو رقم جوال."
+
+msgid "Keep a username, an email address, or a mobile number."
+msgstr "احتفظ باسم مستخدم أو عنوان بريد إلكتروني أو رقم جوال."
+
+msgid "Keep one of these, which the user logs in with: {fields}."
+msgstr "احتفظ بواحد مما يلي، فبه يسجّل المستخدم دخوله: {fields}."

@@ -1233,7 +1233,8 @@ def _check_signup_optional(
     """Refuse a ``SIGNUP_OPTIONAL_FIELDS`` a stranger must not set at ``/signup``.
 
     A field the model lacks; one outside ``editable_fields()`` (credentials,
-    status, grants, ``READ_ONLY_FIELDS``); the username, the email, or an
+    status, grants), unless ``READ_ONLY_FIELDS`` names it (since 2.16, but
+    never a verified flag: ``signup_only_fields()``); the username, the email, or an
     identifier, which come under keys of their own and are proved by codes
     (ADR 0171); and one ``REQUIRED_FIELDS`` names already (ADR 0203).
     """
@@ -1248,8 +1249,11 @@ def _check_signup_optional(
         (optional - fields, "names fields {path!r} lacks"),
         (optional & named, "names the username, the email, or identifiers of {path!r}"),
         (
-            (optional & fields) - model.editable_fields(),
-            "names fields that are not in editable_fields() of {path!r}",
+            (optional & fields) - model.editable_fields() - model.signup_only_fields(),
+            (
+                "names fields that are neither in editable_fields() nor "
+                "READ_ONLY_FIELDS of {path!r}, or are verified flags"
+            ),
         ),
         (optional & set(model.REQUIRED_FIELDS), "names REQUIRED_FIELDS of {path!r}"),
     )

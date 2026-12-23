@@ -387,3 +387,87 @@ def test_without_a_key_no_name_is_held(private: Api) -> None:
     private()
     with override_settings(SECRET_KEY=UNSET):
         assert create_user("carol")
+
+
+# A user model's own personal fields (user report A28) --------------------------------
+
+MEMBERS: Final = "domainkit_tests.sample_domains.members"
+
+
+@pytest.fixture
+def members(database_url: str, tmp_path: Path) -> Iterator[None]:
+    """Privacy over a custom user with personal fields of its own."""
+    registry.clear()
+    with override_settings(
+        INSTALLED_DOMAINS=[*IDENTITY_DOMAINS, MEMBERS, PRIVACY],
+        DATABASES={"default": {"URL": database_url}},
+        MIGRATIONS_DIR=tmp_path / "migrations",
+        MAIL=MEMORY_MAIL,
+        AUTH={
+            "PASSWORD_HASHERS": [FAST_HASHER],
+            "USER_MODEL": f"{MEMBERS}.models.Member",
+            "USER_TABLE": f"{MEMBERS}.tables.members",
+        },
+    ):
+        setup()
+        call_command("makemigrations", "-m", "members", stdout=io.StringIO())
+        call_command("migrate", stdout=io.StringIO())
+        yield
+    registry.clear()
+
+
+def test_a_user_models_own_personal_fields_outlive_no_erasure(members: None) -> None:
+    """Fields ``AbstractUser`` does not know are erased by default too.
+
+    Before 2.16 the hook took every field, and erased only its own: a
+    display name outlived ``privacy erase``.
+    """
+    from datetime import date
+
+    from domainkit_tests.sample_domains.members.tables import members as table
+
+    mona = create_user(
+        "mona",
+        email="mona@example.com",
+        display_name="Mona S.",
+        birth_date=date(1990, 5, 1),
+        shoe_size=38,
+    )
+    (member,) = [model for model in personal_models() if model.key == "members.member"]
+    assert member.erased_by_hook() == {
+        "username",
+        "email",
+        "mobile_number",
+        "first_name",
+        "last_name",
+        "shoe_size",
+    }
+    assert set(member.erasures) == {"display_name", "birth_date"}
+    assert problems() == []
+
+    run_async(erase_subject(str(mona)))
+
+    (row,) = rows(table)
+    assert (row["display_name"], row["birth_date"], row["shoe_size"]) == ("", None, 0)
+    assert (row["email"], row["is_active"]) == ("", False)
+    (erased,) = audited("privacy.personal_data_erased")
+    assert set(erased["details"]["fields"]) >= {"display_name", "birth_date"}
+
+
+def test_a_field_no_default_erases_is_left_to_the_hook_with_a_warning(
+    members: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Left out of ``ERASED_BY_HOOK``, the shoe size is the hook's, as before."""
+    from domainkit.checks import CheckMessage, Level
+    from domainkit.contrib.auth import AbstractUser
+    from domainkit_tests.sample_domains.members.models import Member
+
+    monkeypatch.setattr(Member, "ERASED_BY_HOOK", AbstractUser.ERASED_BY_HOOK)
+
+    (found,) = problems()
+    assert isinstance(found, CheckMessage)
+    assert (found.id, found.level) == ("privacy.W001", Level.WARNING)
+    assert "Member.shoe_size" in found
+    assert "ERASED_BY_HOOK" in found.hint
+    (member,) = [model for model in personal_models() if model.key == "members.member"]
+    assert set(member.erasures) == {"display_name", "birth_date"}

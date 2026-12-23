@@ -492,17 +492,22 @@ async def _erase(
 def _erase_fields(
     model: PersonalModel, aggregate: object, fields: Sequence[str]
 ) -> tuple[str, ...]:
-    """Erase ``fields`` of ``aggregate``; the names it changed (all, for a hook)."""
-    if model.erases_itself():
+    """Erase ``fields`` of ``aggregate``; the names it changed (all, for a hook).
+
+    The hook, if any, is given every field, then each field it does not
+    erase itself (``ERASED_BY_HOOK``) is erased by default, unless it
+    already was: so a subclass's own fields outlive no erasure (since 2.16).
+    """
+    hooked = model.erases_itself()
+    if hooked:
         getattr(aggregate, HOOK)(frozenset(fields))
-        return tuple(fields)
     changed = []
     for name in fields:
-        erasure = model.erasures[name]
-        if not erasure.erased(getattr(aggregate, name)):
+        erasure = model.erasures.get(name)
+        if erasure is not None and not erasure.erased(getattr(aggregate, name)):
             setattr(aggregate, name, erasure.value())
             changed.append(name)
-    return tuple(changed)
+    return tuple(fields) if hooked else tuple(changed)
 
 
 def _subject_value(model: PersonalModel, of: str, subject: str) -> object:

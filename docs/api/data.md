@@ -164,6 +164,7 @@ Domain-driven design building blocks ("seedwork").
 - `UNSET`: A field left out of a partial change (`PatchModel`, `UpdateX` commands).
 - `URL`: An `http` or `https` address (Django's `URLField`): at most 2,048 characters.
 - `Actor`: Who caused an event: a user, staff acting as one, an operator, or the system.
+- `Age`: `Annotated` metadata: a date from `min` to `max` whole years ago, read as the field is set (*new in 2.16*).
 - `AggregateRoot`: Entry point to a consistency boundary; records events as it changes.
 - `Avg`: The mean of a number field: exact for a `Decimal` field.
 - `BusinessRuleViolation`: The request is well-formed but breaks an invariant of the model.
@@ -198,6 +199,7 @@ Domain-driven design building blocks ("seedwork").
 - `InvalidField`: A field was given a value its markers rule out (`MaxLength`, `Range`, ...).
 - `InvalidQuery`: A query names a field, lookup, or value its aggregate cannot take.
 - `LockNotAvailable`: Another transaction holds the row's lock, and the caller would not wait.
+- `Marker`: What makes `Annotated` metadata a marker: a `problem` method; a project's own is checked too (*new in 2.16*).
 - `Max`: The largest value of a field whose values sort.
 - `MaxLength`: `Annotated` metadata: text of at most `length` characters.
 - `Measure`: What `repository.aggregate` works out over the aggregates selected.
@@ -205,6 +207,7 @@ Domain-driven design building blocks ("seedwork").
 - `MinLength`: `Annotated` metadata: text of at least `length` characters.
 - `MultipleFound`: A lookup that expects one aggregate met several (`get_or_create`).
 - `NotFound`: The requested aggregate does not exist.
+- `OneOf`: `Annotated` metadata: one of `choices`, or of what `choices()` gives when judged (*new in 2.16*).
 - `Ordering`: Sort by one field of the aggregate itself.
 - `Page`: Up to `limit` items and whether more follow the last one.
 - `Pattern`: `Annotated` metadata: text that matches `regex` from end to end.

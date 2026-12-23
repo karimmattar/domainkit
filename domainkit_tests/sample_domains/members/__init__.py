@@ -1,1 +1,1 @@
-"""Sample domain whose users log in with their email (``AbstractBaseUser``)."""
+"""Sample domain: a custom user with personal fields of its own (user report A28)."""

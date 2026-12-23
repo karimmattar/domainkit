@@ -180,14 +180,17 @@ def test_only_editable_fields_that_name_no_one_can_be_optional(
     ("optional", "says"),
     [
         ({"nickname"}, "names fields .* lacks: nickname"),
-        ({"risk_flag"}, "names fields that are not in editable_fields.*: risk_flag"),
+        (
+            {"risk_flag"},
+            "names fields that are neither in editable_fields.*: risk_flag",
+        ),
         (
             {"date_joined"},
-            "names fields that are not in editable_fields.*: date_joined",
+            "names fields that are neither in editable_fields.*: date_joined",
         ),
         (
             {"is_superuser"},
-            "names fields that are not in editable_fields.*: is_superuser",
+            "names fields that are neither in editable_fields.*: is_superuser",
         ),
         ({"username"}, "names the username, the email, or identifiers.*: username"),
         ({"email"}, "names the username, the email, or identifiers.*: email"),
@@ -196,6 +199,10 @@ def test_only_editable_fields_that_name_no_one_can_be_optional(
             "names the username, the email, or identifiers.*: mobile_number",
         ),
         ({"phone"}, "names REQUIRED_FIELDS of .*: phone"),
+        (
+            {"mobile_number_verified"},
+            "names fields that are neither in editable_fields.*: mobile_number_verif",
+        ),
     ],
 )
 def test_startup_refuses_a_field_a_stranger_must_not_set(
@@ -220,3 +227,47 @@ def test_createsuperuser_asks_for_required_fields_alone(identity: Api) -> None:
     """Optional signup fields are not asked for."""
     identity()
     assert not NAMES & set(createsuperuser._fields())
+
+
+def test_a_read_only_field_may_be_given_at_signup_and_never_changed(
+    identity: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A field a signup gives and nobody changes after (since 2.16, user report A28).
+
+    Before, it had to be editable, so staff could set the terms a person
+    accepted for them. Read-only, staff see it, and ``update`` refuses it.
+    """
+    from domainkit.contrib.auth import UnknownUserField
+
+    monkeypatch.setattr(User, "EDITABLE_FIELDS", User.EDITABLE_FIELDS - {"last_name"})
+    monkeypatch.setattr(User, "READ_ONLY_FIELDS", User.READ_ONLY_FIELDS | {"last_name"})
+    monkeypatch.setattr(User, "SIGNUP_OPTIONAL_FIELDS", frozenset({"last_name"}))
+    client = identity(SIGNUP_ENABLED=True)
+
+    assert User.signup_only_fields() == {"last_name"}
+    assert User.signup_optional_fields() == {"last_name"}
+    assert "last_name" in User.admin_fields()
+    given = signup(
+        client, username="ann", email="ann@example.com", fields={"last_name": "v3"}
+    )
+    assert given.status_code == 202
+    run_worker()
+    assert confirm(client, code_to("ann@example.com")).status_code == 204
+    ann = made("ann")
+    assert ann.last_name == "v3"
+    with pytest.raises(UnknownUserField):
+        ann.update(last_name="v4")
+    assert ann.last_name == "v3"
+
+
+def test_a_verified_flag_is_never_given_at_signup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Read-only or not, only a proof sets one."""
+    monkeypatch.setattr(
+        User,
+        "SIGNUP_OPTIONAL_FIELDS",
+        frozenset({"email_verified", "mobile_number_verified", "date_joined"}),
+    )
+    assert User.signup_only_fields() == frozenset()
+    assert User.signup_optional_fields() == frozenset()

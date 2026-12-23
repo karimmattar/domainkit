@@ -14,6 +14,7 @@ from pydantic_core._pydantic_core import list_all_errors
 from domainkit import inspection, setup
 from domainkit.apps import registry
 from domainkit.conf import override_settings
+from domainkit.contrib.auth.models import KEEP_ONE_OF
 from domainkit.contrib.auth.recovery import INVALID_EMAIL
 from domainkit.contrib.auth.signup import SIGNUP_TAKEN
 from domainkit.i18n.catalogs import (
@@ -359,6 +360,7 @@ EXTRA_MESSAGES: Final = {
     "Give the amount as text, such as 10.50, with at most 38 digits before the point.",
     "The amount has more digits than this field holds.",  # resources.schemas
     INVALID_EMAIL,  # auth.recovery: an address's shape (user report I8)
+    KEEP_ONE_OF,  # auth.models: an identifier to keep, lazily (user report A27)
     *SIGNUP_TAKEN.values(),  # auth.signup.SignupTaken, by what the signup gave
     *(  # inspection: the refusals of an upload's check, constants.
         value
@@ -383,7 +385,7 @@ SCANNED: Final = (
     "resources",
 )
 _RAISERS: Final = re.compile(
-    r"error_response|APIError|.*(NotFound|Denied|Failed|Conflict|Violation|Missing|Refused)"
+    r"error_response|APIError|.*(NotFound|Denied|Failed|Conflict|Violation|Missing|Refused|Required)"
 )
 
 
