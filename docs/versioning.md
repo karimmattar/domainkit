@@ -456,9 +456,15 @@ Before the first release:
      repository's page, the branch menu (it shows `main`), type `2.x`,
      and choose "Create branch 2.x from main". With the GitHub CLI:
      `gh api repos/OWNER/REPO/git/refs -f ref=refs/heads/2.x -f sha=SHA`.
-  2. Settings, Rules, Rulesets, `main`, Target branches, Add target,
-     Include by pattern, `2.x`, Add inclusion, Save changes. Or replace
-     the ruleset with the file, as above (`--method PUT`).
+  2. Right after, since `2.x` has no protection until then: Settings,
+     Rules, Rulesets, `main`, Target branches, Add target, Include by
+     pattern, `2.x`, Add inclusion, Save changes. Or replace the ruleset
+     with the file, as above (`--method PUT`). Then
+     `gh api repos/OWNER/REPO/rules/branches/2.x` lists the rules that
+     hold the branch: those of `main`.
+
+  Renovate opens pull requests on `2.x` for vulnerabilities only
+  (`renovate.json`, `baseBranchPatterns`).
 
   The `pypi` environment's rule, `v*` tags, already covers a tag on
   `2.x`, and still waits for its reviewer.

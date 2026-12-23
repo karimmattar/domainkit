@@ -1382,7 +1382,8 @@ def test_a_tag_releases_only_from_main_or_a_2x_version_on_2x(tmp_path: Path) -> 
 def test_the_release_branches_are_main_and_2x(monkeypatch: pytest.MonkeyPatch) -> None:
     """The branches: main first, for any version; 2.x for 2.x versions.
 
-    CI and CodeQL run on pushes to both, as a release reuses that run.
+    CI and CodeQL run on pushes to both, as a release reuses that run;
+    Renovate proposes only vulnerability fixes on 2.x.
     """
     script = load_script("release_branch", monkeypatch)
     assert dict(script.BRANCHES) == {"main": None, "2.x": 2}
@@ -1405,6 +1406,15 @@ def test_the_release_branches_are_main_and_2x(monkeypatch: pytest.MonkeyPatch) -
     for workflow in ("ci.yml", "codeql.yml"):
         on: dict[str, Any] = yaml.safe_load((WORKFLOWS / workflow).read_text())[True]
         assert on["push"] == {"branches": ["main", "2.x"]}, workflow
+    # Renovate: vulnerability fixes only on 2.x, as the support table says.
+    renovate = json.loads((ROOT / "renovate.json").read_text())
+    assert renovate["baseBranchPatterns"] == ["main", "2.x"]
+    assert renovate["vulnerabilityAlerts"]["enabled"] is True
+    assert renovate["packageRules"][-1] == {
+        "description": renovate["packageRules"][-1]["description"],
+        "matchBaseBranches": ["2.x"],
+        "enabled": False,
+    }
     coverage = jobs()["coverage"]["steps"]
     [changed] = [
         step for step in coverage if "changed_coverage.py" in step.get("run", "")

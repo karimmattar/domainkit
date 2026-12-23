@@ -19,7 +19,8 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   attestations, the `pypi` approval). `release.yml` and `docs.yml` refuse
   a tag on any other branch, and a 3.x tag on `2.x`
   (`.github/scripts/release_branch.py`); CI and CodeQL run on pushes to
-  `2.x`, and `.github/rulesets/main.json` guards it. Nothing a project
+  `2.x`, `.github/rulesets/main.json` guards it, and Renovate opens its
+  vulnerability fixes there. Nothing a project
   uses changed. `docs/versioning.md` says how the branch is made.
 
 ## [2.16.0] - 2026-12-23
