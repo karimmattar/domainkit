@@ -10,7 +10,60 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ## [Unreleased]
 
+### Added
+
+- `privacy erase` erases a user model's own `Personal` fields. Before, a
+  hook (`erase_personal_data`) took every field, and `AbstractUser`'s
+  erased only its own: a subclass's `display_name` outlived an erasure.
+  An aggregate names the fields its hook erases in `ERASED_BY_HOOK`
+  (`AbstractUser` does); the privacy app erases each other one by
+  default, right after the hook. One no default erases is left to the
+  hook, with `privacy.W001` (user report A28).
+- `FIELD_LABELS` on a user model: labels of its own fields, marked with
+  `gettext_noop`, which an act's screen shows translated as it shows
+  "Email" (user report A28).
+- `SIGNUP_OPTIONAL_FIELDS` may name a `READ_ONLY_FIELDS` field
+  (`signup_only_fields()`): given at `/signup`, shown to staff, never
+  changed by `update` (the terms a person accepted). Never a verified
+  flag (user report A28).
+- A project's own field marker: any object with `problem()` (`Marker`)
+  is checked as the built-in ones are. `Age(min=, max=)` holds a date to
+  whole years ago, read against today as it is set; `OneOf(choices)`
+  holds a value to choices, a callable read when it judges (a setting's
+  languages) (user report A28).
+- `409 phone_unavailable` says why (`reason`: `unbound`, `pending`,
+  `unanswered`, `reported`) and, for the three that pass, until when
+  (`retry_at`, `Retry-After`). `ciba.phone_status(user_id)` shows support
+  why a phone cannot be asked and the user's last requests;
+  `ciba.lift_report(user_id, reason=)` lifts a report made by mistake,
+  audited as `ciba.report_lifted`; `manage.py ciba phone` and `ciba
+  liftreport` run them (user report A29).
+- `SealedStorage(purpose=b"...")` binds each file to what it was sealed
+  for: it opens only under that purpose (user report U11).
+- `Filter(when={True: ..., False: ...})`: a `true`/`false` parameter that
+  stands for a condition of its own, of the set's model or, with
+  `referenced`, of the referenced aggregate (`?ended=false`) (user report
+  D2).
+
 ### Changed
+
+- The refusal of a change that clears every one of `AUTH.IDENTIFIERS`
+  is translated, names the fields by their labels ("Mobile number"), and
+  carries `identifier_fields`; it named `mobile_number`, in English alone
+  (user report A27).
+- `AUTH.AUTHORIZATIONS.SPACED_CUT` reads with the spaced readings only
+  the cut a line makes, as `shows_link(..., spaced_cut=True)` does; 2.12
+  read each cut from the 20th character so, and refused notes that fit a
+  line whole (`Approved by the board . thanks`) (user report A17).
+- `Placeholders.unseen` reads text a table's style hides (its conditional
+  parts too), every styles part a reader may take (`stylesWithEffects`,
+  a second relationship, `word/styles.xml`), and names a placeholder
+  split over runs only where its value is written, its first run (user
+  report U10).
+- `PdfCheck` refuses (`unreadable_file`), and `overlay_pdf` refuses as on
+  pypdf 6, a page whose `/Contents` is no stream nor array of streams, or
+  whose `/Resources` is no dictionary: pypdf 7 laid it over without them
+  (user report U12).
 
 - The documentation checked against 2.15.2 before 3.0. The pages that
   pointed a payment to `auth.sca` (choosing a feature, the threat model,

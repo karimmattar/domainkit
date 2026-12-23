@@ -1,16 +1,14 @@
-"""The custom user's table."""
+"""The member table."""
 
-from sqlalchemy import Column, Date, Integer, String, Table
+from sqlalchemy import Column, String, Table
 
-from domainkit.contrib.auth.tables import abstract_user_columns
+from domainkit.contrib.auth.tables import abstract_base_user_columns
 from domainkit.db import metadata
 
 members = Table(
-    "members_users",
+    "members",
     metadata,
-    *abstract_user_columns(),
-    Column("display_name", String(64), nullable=False),
-    Column("birth_date", Date, nullable=True),
-    Column("shoe_size", Integer, nullable=False),
+    *abstract_base_user_columns(),
+    Column("email", String(254), nullable=False, unique=True),
     info={"domain": "members"},
 )

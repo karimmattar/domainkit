@@ -391,32 +391,32 @@ def test_without_a_key_no_name_is_held(private: Api) -> None:
 
 # A user model's own personal fields (user report A28) --------------------------------
 
-MEMBERS: Final = "domainkit_tests.sample_domains.members"
+PERSONAS: Final = "domainkit_tests.sample_domains.personas"
 
 
 @pytest.fixture
-def members(database_url: str, tmp_path: Path) -> Iterator[None]:
+def personas(database_url: str, tmp_path: Path) -> Iterator[None]:
     """Privacy over a custom user with personal fields of its own."""
     registry.clear()
     with override_settings(
-        INSTALLED_DOMAINS=[*IDENTITY_DOMAINS, MEMBERS, PRIVACY],
+        INSTALLED_DOMAINS=[*IDENTITY_DOMAINS, PERSONAS, PRIVACY],
         DATABASES={"default": {"URL": database_url}},
         MIGRATIONS_DIR=tmp_path / "migrations",
         MAIL=MEMORY_MAIL,
         AUTH={
             "PASSWORD_HASHERS": [FAST_HASHER],
-            "USER_MODEL": f"{MEMBERS}.models.Member",
-            "USER_TABLE": f"{MEMBERS}.tables.members",
+            "USER_MODEL": f"{PERSONAS}.models.Persona",
+            "USER_TABLE": f"{PERSONAS}.tables.personas",
         },
     ):
         setup()
-        call_command("makemigrations", "-m", "members", stdout=io.StringIO())
+        call_command("makemigrations", "-m", "personas", stdout=io.StringIO())
         call_command("migrate", stdout=io.StringIO())
         yield
     registry.clear()
 
 
-def test_a_user_models_own_personal_fields_outlive_no_erasure(members: None) -> None:
+def test_a_user_models_own_personal_fields_outlive_no_erasure(personas: None) -> None:
     """Fields ``AbstractUser`` does not know are erased by default too.
 
     Before 2.16 the hook took every field, and erased only its own: a
@@ -424,7 +424,7 @@ def test_a_user_models_own_personal_fields_outlive_no_erasure(members: None) -> 
     """
     from datetime import date
 
-    from domainkit_tests.sample_domains.members.tables import members as table
+    from domainkit_tests.sample_domains.personas.tables import personas as table
 
     mona = create_user(
         "mona",
@@ -433,8 +433,10 @@ def test_a_user_models_own_personal_fields_outlive_no_erasure(members: None) -> 
         birth_date=date(1990, 5, 1),
         shoe_size=38,
     )
-    (member,) = [model for model in personal_models() if model.key == "members.member"]
-    assert member.erased_by_hook() == {
+    (persona,) = [
+        model for model in personal_models() if model.key == "personas.persona"
+    ]
+    assert persona.erased_by_hook() == {
         "username",
         "email",
         "mobile_number",
@@ -442,7 +444,7 @@ def test_a_user_models_own_personal_fields_outlive_no_erasure(members: None) -> 
         "last_name",
         "shoe_size",
     }
-    assert set(member.erasures) == {"display_name", "birth_date"}
+    assert set(persona.erasures) == {"display_name", "birth_date"}
     assert problems() == []
 
     run_async(erase_subject(str(mona)))
@@ -455,19 +457,21 @@ def test_a_user_models_own_personal_fields_outlive_no_erasure(members: None) -> 
 
 
 def test_a_field_no_default_erases_is_left_to_the_hook_with_a_warning(
-    members: None, monkeypatch: pytest.MonkeyPatch
+    personas: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Left out of ``ERASED_BY_HOOK``, the shoe size is the hook's, as before."""
     from domainkit.checks import CheckMessage, Level
     from domainkit.contrib.auth import AbstractUser
-    from domainkit_tests.sample_domains.members.models import Member
+    from domainkit_tests.sample_domains.personas.models import Persona
 
-    monkeypatch.setattr(Member, "ERASED_BY_HOOK", AbstractUser.ERASED_BY_HOOK)
+    monkeypatch.setattr(Persona, "ERASED_BY_HOOK", AbstractUser.ERASED_BY_HOOK)
 
     (found,) = problems()
     assert isinstance(found, CheckMessage)
     assert (found.id, found.level) == ("privacy.W001", Level.WARNING)
-    assert "Member.shoe_size" in found
+    assert "Persona.shoe_size" in found
     assert "ERASED_BY_HOOK" in found.hint
-    (member,) = [model for model in personal_models() if model.key == "members.member"]
-    assert set(member.erasures) == {"display_name", "birth_date"}
+    (persona,) = [
+        model for model in personal_models() if model.key == "personas.persona"
+    ]
+    assert set(persona.erasures) == {"display_name", "birth_date"}
