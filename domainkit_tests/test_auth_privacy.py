@@ -33,6 +33,7 @@ from domainkit.contrib.privacy import (
     personal_models,
     problems,
 )
+from domainkit.contrib.privacy.models import warnings as privacy_warnings
 from domainkit.db import connections
 from domainkit.management import call_command
 from domainkit.management.base import CommandError, run_async
@@ -466,7 +467,8 @@ def test_a_field_no_default_erases_is_left_to_the_hook_with_a_warning(
 
     monkeypatch.setattr(Persona, "ERASED_BY_HOOK", AbstractUser.ERASED_BY_HOOK)
 
-    (found,) = problems()
+    assert problems() == []  # A warning keeps nothing from working.
+    (found,) = privacy_warnings()
     assert isinstance(found, CheckMessage)
     assert (found.id, found.level) == ("privacy.W001", Level.WARNING)
     assert "Persona.shoe_size" in found
@@ -475,3 +477,26 @@ def test_a_field_no_default_erases_is_left_to_the_hook_with_a_warning(
         model for model in personal_models() if model.key == "personas.persona"
     ]
     assert set(persona.erasures) == {"display_name", "birth_date"}
+
+
+def test_a_deployed_application_starts_with_the_warning(
+    personas: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``privacy.W001`` is no application problem: ``check`` lists it, startup passes.
+
+    Staging and production refuse every application problem, whatever its
+    level, so a warning there would stop the deployment it only warns.
+    """
+    from domainkit.contrib.auth import AbstractUser
+    from domainkit.http.application import application_problems, build_application
+    from domainkit_tests.sample_domains.personas.models import Persona
+
+    monkeypatch.setattr(Persona, "ERASED_BY_HOOK", AbstractUser.ERASED_BY_HOOK)
+
+    found = application_problems(build_application())
+    shown = io.StringIO()
+    call_command("check", stdout=shown)
+
+    assert not [each for each in found if "shoe_size" in each]
+    assert "privacy.W001" in shown.getvalue()
+    assert "Persona.shoe_size" in shown.getvalue()

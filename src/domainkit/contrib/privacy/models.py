@@ -179,19 +179,30 @@ def retention_policies() -> list[Policy]:
 
 
 def problems() -> list[str]:
-    """What keeps privacy requests or retention from working, as sentences."""
+    """What keeps privacy requests or retention from working, as sentences.
+
+    Never a warning (``privacy.W001``): ``warnings`` lists those, which
+    ``check`` reports and a deployed application starts with.
+    """
     models, found = _inspect_models()
     _, refused = _inspect_policies({model.cls: model for model in models})
-    return [*found, *refused]
+    return [each for each in [*found, *refused] if not _is_warning(each)]
+
+
+def warnings() -> list[str]:
+    """What privacy applies, but maybe not as meant: ``privacy.W001``."""
+    _, found = _inspect_models()
+    return [each for each in found if _is_warning(each)]
+
+
+def _is_warning(found: str) -> bool:
+    """Whether ``found`` is a check message below an error."""
+    return isinstance(found, CheckMessage) and found.level < Level.ERROR
 
 
 def _refuse(found: list[str]) -> None:
-    """Raise with every problem found, if any."""
-    errors = [
-        each
-        for each in found
-        if not (isinstance(each, CheckMessage) and each.level < Level.ERROR)
-    ]
+    """Raise with every problem found, if any; a warning is no problem."""
+    errors = [each for each in found if not _is_warning(each)]
     if errors:
         raise ImproperlyConfigured(
             "Privacy cannot be applied:\n  " + "\n  ".join(errors)

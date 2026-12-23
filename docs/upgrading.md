@@ -51,7 +51,8 @@ you deploy:
   fields another way (a date kept to its year, a placeholder name) adds
   it to `ERASED_BY_HOOK`, or the default overwrites what it set.
   `manage.py check` warns (`privacy.W001`) of a field no default erases
-  that `ERASED_BY_HOOK` leaves out: the hook keeps it, as before.
+  that `ERASED_BY_HOOK` leaves out: the hook keeps it, as before. A
+  deployed application still starts; `check --deploy` fails on it.
 - **`PdfCheck` refuses a page whose `/Contents` is no stream or array of
   streams, or whose `/Resources` is no dictionary** (`422
   unreadable_file`), and `overlay_pdf` refuses to lay over it, as it did
@@ -62,7 +63,7 @@ you deploy:
   another. It names fewer split placeholders: one whose first run shows.
   A template it passed may now be named.
 - **`SPACED_CUT` refuses less**: only the cut a line makes is read with
-  the spaced readings.
+  the spaced readings, and a group's name as its item already cuts it.
 
 `409 phone_unavailable` adds `reason` and, where it passes, `retry_at` and
 `Retry-After`; the refusal of a change that clears every identifier adds

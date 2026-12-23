@@ -52,7 +52,8 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   carries `identifier_fields`; it named `mobile_number`, in English alone
   (user report A27).
 - `AUTH.AUTHORIZATIONS.SPACED_CUT` reads with the spaced readings only
-  the cut a line makes, as `shows_link(..., spaced_cut=True)` does; 2.12
+  the cut a line makes, as `shows_link(..., spaced_cut=True)` does, and a
+  group item's name as the item cuts it; 2.12
   read each cut from the 20th character so, and refused notes that fit a
   line whole (`Approved by the board . thanks`) (user report A17).
 - `Placeholders.unseen` reads text a table's style hides (its conditional

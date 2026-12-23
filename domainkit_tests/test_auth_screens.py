@@ -1233,3 +1233,31 @@ def test_spaced_cut_reads_spaced_only_the_cut_a_line_makes(use_auth: UseAuth) ->
     assert refused(SPACED_NOTE, spaced=True)  # Its line ends ``evil. com…``.
     assert not refused(SPACED_NOTE, spaced=False)
     assert refused("x" * 30 + " evil.corporate", spaced=False)  # Plain cuts stay.
+
+
+def test_spaced_cut_reads_a_group_items_cut_name_spaced(use_auth: UseAuth) -> None:
+    """A name its item cuts shorter than a line is read spaced too (user report A17).
+
+    The id and the counts beside a group's name leave it less than a line:
+    ``… renew at evil. com…`` is the item's own cut, never longer than
+    ``LINE_LENGTH``, so 2.16's first reading of only the line's cut left
+    it unread.
+    """
+    item = next(
+        each
+        for width in range(40)
+        if (
+            each := group_item(
+                "x" * width + " renew at evil. commercial-registry", GROUP_ID, 3
+            )
+        )
+        .rpartition(" (")[0]
+        .endswith(" evil. com…")
+    )
+    use_auth(AUTHORIZATIONS={"TYPED_LINKS": "refused"})
+    assert laid_out({"Adds": [item]})
+
+    use_auth(AUTHORIZATIONS={"TYPED_LINKS": "refused", "SPACED_CUT": True})
+
+    with pytest.raises(LinkNotShown):
+        laid_out({"Adds": [item]})
