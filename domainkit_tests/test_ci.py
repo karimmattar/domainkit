@@ -443,8 +443,8 @@ def git(cwd: Path, *args: str) -> str:
 @pytest.mark.parametrize(
     ("moved", "edit"),
     [
-        ("src/domainkit/http/guard.py", False),
-        ("src/domainkit/http/guard.py", True),
+        ("src/domainkit/outbound/guard.py", False),
+        ("src/domainkit/outbound/guard.py", True),
         ("domainkit_tests/test_http.py", False),
     ],
 )

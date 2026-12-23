@@ -36,6 +36,32 @@ never published), with each section below.
    for the deployment checks this version adds.
 7. Deploy as usual: [operations.md](operations.md#migrations-in-a-rollout).
 
+## 2.16 to 3.0
+
+3.0 removes what 2.x deprecated
+([versioning.md](versioning.md#deprecated-in-2x)), and makes errors of
+the warnings 2.x said 3.0 refuses. Reach 2.16 first, and clear its
+deprecations (step 2 above) and `check --deploy`'s warnings: each one
+names its fix. Each change below says what to do.
+
+### The outgoing client's 2.8 paths are gone
+
+`domainkit.http.client` and `domainkit.http.guard`, deprecated in 2.15,
+are removed: importing them fails with `ModuleNotFoundError`, and
+`check` refuses a layer that names them (`architecture.E001`). Import
+from `domainkit.outbound`, and patch there
+([Import the outgoing client from `domainkit.outbound`](#import-the-outgoing-client-from-domainkitoutbound)):
+
+| 2.x | 3.0 |
+| --- | --- |
+| `from domainkit.http.client import HttpClient` | `from domainkit.outbound.client import HttpClient` |
+| `from domainkit.http.guard import checked_url` | `from domainkit.outbound.guard import checked_url` |
+| `monkeypatch.setattr("domainkit.http.client.HttpClient", ...)` | `monkeypatch.setattr("domainkit.outbound.client.HttpClient", ...)` |
+
+A rule of `ARCHITECTURE` that names an old path still covers the new
+one, and the client's logger keeps its name, `domainkit.http.client`:
+neither setting needs a change.
+
 ## 2.15 to 2.16
 
 2.16 adds what identityApp's notes asked for, and changes no table and no
