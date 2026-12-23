@@ -50,6 +50,10 @@ reaching PyPI. Upgrade to 2.15.2, the first published 2.15 release, which
 has the same changes and needs pypdf 7.2 or newer for the `documents`
 extra.
 
+2.15.3 is a security patch with nothing to change: a password reset
+under way ends when the user's password, address, or number changes
+([CHANGELOG](../CHANGELOG.md)). Take it as soon as it is out.
+
 - `auth.sca`, its routes, `AUTH["SCA"]`, and the phone's transactions
   routes: declare a payment as an `Action`
   ([below](#move-from-authsca-to-action-authorizations)).
