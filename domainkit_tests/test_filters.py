@@ -765,7 +765,7 @@ def test_a_parameter_may_stand_for_a_condition_of_its_own() -> None:
     ("make", "message"),
     [
         (lambda: Filter(when={}), "when maps True, False, or both"),
-        (lambda: Filter(when={"yes": F("stars") > 1}), "when maps True, False"),
+        (lambda: Filter(when={"yes": F("stars") > 1}), "when maps True, False"),  # type: ignore[dict-item]  # Refused.
         (lambda: Filter("gte", when={True: F("stars") > 1}), "exact lookup alone"),
     ],
 )
