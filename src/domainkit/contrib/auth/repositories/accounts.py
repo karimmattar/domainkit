@@ -21,6 +21,7 @@ from domainkit.ddd.query import Criteria, Selection
 from domainkit.log import SECURITY_LOGGER
 from domainkit.signing import derive_keys
 
+from ..codes import PASSWORD_RESET
 from ..events import UserLoggedIn
 from ..exceptions import (
     EmailTaken,
@@ -428,6 +429,10 @@ class UserRepository(SqlAlchemyRepository[AbstractBaseUser, UserId]):
         history, ``temporary`` (set by staff, to change at the next login)
         or not.
 
+        A new password ends the user's password resets under way: their
+        codes, and their flows (``end_password_resets``), as Django's reset
+        links stop working once the password changes (since 2.15.3).
+
         Raises:
             InvalidPassword: The password is one of the user's last ones.
         """
@@ -440,6 +445,28 @@ class UserRepository(SqlAlchemyRepository[AbstractBaseUser, UserId]):
         hashed = PasswordHash(await amake_password(password, priority=priority))
         user.set_password(hashed)
         await history.record(user.id, hashed, temporary=temporary)
+        await self.end_password_resets(user.id)
+
+    async def end_password_resets(self, user_id: UUID) -> None:
+        """Stop ``user_id``'s password resets under way; the caller commits.
+
+        Their codes, wherever they went, and their flows (ADR 0204), at any
+        step: a code proved before the password, the address, or the number
+        changed no longer sets a password after it (since 2.15.3).
+        """
+        await self.session.execute(
+            delete(auth_codes).where(
+                auth_codes.c.user_id == user_id,
+                auth_codes.c.purpose == PASSWORD_RESET,
+            )
+        )
+        # A flow's kind is the purpose of its codes: "password_reset".
+        await self.session.execute(
+            delete(auth_flows).where(
+                auth_flows.c.user_id == user_id,
+                auth_flows.c.kind == PASSWORD_RESET,
+            )
+        )
 
     def listing(self, search: str | None = None) -> Selection:
         """Users by username; ``search`` keeps those it finds (``user_search``)."""

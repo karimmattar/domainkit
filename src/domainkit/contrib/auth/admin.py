@@ -2056,7 +2056,8 @@ async def _replaced(
 
     Staff set an address or a number at once, unproved (ADR 0153). A new
     one the user held for that field, waiting for its code, is dropped,
-    and the codes sent to the replaced one no longer open the account.
+    and the codes sent to the replaced one no longer open the account:
+    nor do the user's password resets under way (since 2.15.3).
     """
     from .codes import targets_of  # Loaded once codes are used (AuthUnitOfWork).
 
@@ -2073,6 +2074,7 @@ async def _replaced(
         for target in targets_of(str(old), user.id)
     ]:
         await uow.verification_codes.forget(user.id, targets)
+    await uow.users.end_password_resets(user.id)
 
 
 async def _not_the_last_superuser(uow: AuthUnitOfWork) -> None:
