@@ -252,6 +252,14 @@ returns how many aggregates it changed. Erasure runs in this order:
                  self.born_on = date(self.born_on.year, 1, 1)  # keep the year
      ```
 
+     The method takes every marked field, unless the class names the ones
+     it erases itself in `ERASED_BY_HOOK` (*new in 2.16*). Then each other
+     field is erased by default, right after the method. `AbstractUser`
+     names its own, so a custom user's own marked `display_name` is
+     erased, though the method it inherits knows nothing of it. A field no
+     default can erase, left out of `ERASED_BY_HOOK`, stays the method's,
+     with the warning `privacy.W001`.
+
 4. **The event.** The unit of work commits with a `PersonalDataErased`
    event: the model, the aggregate's id, the fields' names (never their
    values), and the reason. So the version is raised (a concurrent change

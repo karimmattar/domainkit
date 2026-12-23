@@ -72,6 +72,12 @@ you deploy:
 `identifier_fields` and is translated: a client that compared its detail
 to the English text reads the code instead.
 
+2.16 also closes a gap 2.15.3 left: staff making a user's password
+unusable (the admin API's `{"password": null}`, `set_password(user,
+None)`) now end the user's password resets under way, so a reset code
+sent before cannot turn password logins back on. There is nothing to
+change for it.
+
 ## 2.14 to 2.15
 
 2.15 deprecates two things 3.0 removes, and changes nothing else: no

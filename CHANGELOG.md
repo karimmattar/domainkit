@@ -10,6 +10,21 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ## [Unreleased]
 
+## [2.16.0] - 2026-12-23
+
+2.16.0 adds what identityApp's notes on 2.15.2 asked for, and closes one
+more way around 2.15.3's fix: staff making a password unusable now end
+the user's password resets under way too (below). No table and no
+setting's default changed, and nothing is deprecated.
+Four behaviours change, each to refuse or erase what slipped through
+before: `privacy erase` erases a custom user model's own personal
+fields, `PdfCheck` and `overlay_pdf` refuse a malformed page,
+`Placeholders.unseen` reads more of a template's styles, and
+`SPACED_CUT` refuses fewer notes that fit a line;
+[upgrading.md](docs/upgrading.md#215-to-216) says what to check before
+deploying. The top-level domains are IANA's list of 2026-12-23,
+unchanged.
+
 ### Added
 
 - `privacy erase` erases a user model's own `Personal` fields. Before, a
@@ -65,6 +80,11 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   pypdf 6, a page whose `/Contents` is no stream nor array of streams, or
   whose `/Resources` is no dictionary: pypdf 7 laid it over without them
   (user report U12).
+- The documentation of 2.16's additions: the `Age` and `OneOf` markers
+  and a marker of a project's own in `docs/validation.md`,
+  `ERASED_BY_HOOK` in `docs/privacy.md`, `privacy.W001` in the checks
+  reference, and `FIELD_LABELS` and a read-only `SIGNUP_OPTIONAL_FIELDS`
+  field in `docs/auth/users.md`, which said such a field was refused.
 
 ### Security
 
@@ -10576,7 +10596,8 @@ First version, extracted from a production service template.
 - `domainkit.testing`: a pytest plugin with migrated `database` and `client`
   fixtures, used by the tests `startdomain` generates.
 
-[Unreleased]: https://github.com/karimmattar/domainkit/compare/v2.15.3...HEAD
+[Unreleased]: https://github.com/karimmattar/domainkit/compare/v2.16.0...HEAD
+[2.16.0]: https://github.com/karimmattar/domainkit/compare/v2.15.3...v2.16.0
 [2.15.3]: https://github.com/karimmattar/domainkit/compare/v2.15.2...v2.15.3
 [2.15.2]: https://github.com/karimmattar/domainkit/compare/v2.14.0...v2.15.2
 [2.15.1]: https://github.com/karimmattar/domainkit/commit/6f5e933d87655a0ab25d3dfcf92f1e124fc13d6a

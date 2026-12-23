@@ -537,10 +537,11 @@ class AbstractBaseUser(AggregateRoot[UserId]):
         """``SIGNUP_OPTIONAL_FIELDS`` that a stranger may set (*new in 2.13*).
 
         ``/signup`` takes any of them under ``fields``, beside
-        ``signup_fields()``. Never one outside ``editable_fields()`` (so
-        never credentials, status, grants, or a read-only field), the
-        username, the email, an ``IDENTIFIER_FIELDS``, or a required
-        field: startup refuses those, and this leaves them out all the same.
+        ``signup_fields()``. Never one outside ``editable_fields()`` and
+        ``signup_only_fields()`` (so never credentials, status, grants, or
+        a verified flag), the username, the email, an
+        ``IDENTIFIER_FIELDS``, or a required field: startup refuses those,
+        and this leaves them out all the same.
         """
         named = {
             cls.USERNAME_FIELD,
