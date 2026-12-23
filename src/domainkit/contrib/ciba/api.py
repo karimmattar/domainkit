@@ -24,9 +24,8 @@ per address):
 - ``POST /app-sign-in/wait`` ``{"request"}``: holds until the phone
   answers, at most ``WAIT_SECONDS``; ``{"status": "approved"}`` (redeem it
   now) or ``"pending"`` (wait again). It never redeems, nor counts as a
-  poll. ``/app-sign-in/authorizations/wait``,
-  ``/app-sign-in/transactions/wait`` and ``/app-sign-in/step-up/wait`` do
-  the same for a session's asks.
+  poll. ``/app-sign-in/authorizations/wait`` and
+  ``/app-sign-in/transactions/wait`` do the same for a session's asks.
 - ``POST /app-sign-in/cancel`` ``{"request"}``: withdraw a QR sign-in;
   the phone no longer lists it, and nothing is reported. A push sign-in
   stays until it expires, for the user to deny or report.
@@ -56,10 +55,10 @@ that session redeems the answer, or withdraws the request:
   with ``Deprecation`` and ``Link`` headers, and asking warns. A payment
   declared as an ``Action`` is confirmed through
   ``/app-sign-in/authorizations/...``.
-- ``POST /app-sign-in/step-up`` ``{"message"}``, deprecated in 2.4 and
-  removed in 3.0: approve what the page's message says.
-  ``POST /app-sign-in/step-up/token`` ``{"request"}`` steps the session
-  up, ``amr`` ``["hwk"]``, once approved: a window for every guarded act.
+
+3.0 removed ``POST /app-sign-in/step-up``, its ``token`` and its
+``wait``, deprecated in 2.4: the phone approved the page's words, and the
+approval opened a window for every guarded act.
 
 The phone (a user's credentials without scopes, and a request signed by
 one of their bound devices, ``DeviceSigned``):
@@ -84,7 +83,6 @@ A new phone is bound from one the user bound before, which scans it
 """
 
 import base64
-import functools
 import hashlib
 import hmac
 import warnings
@@ -94,13 +92,13 @@ from typing import Annotated, Final, Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Request, Response, status
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException
 
 from domainkit import deadlines
 from domainkit.contrib.auth import AbstractBaseUser
 from domainkit.contrib.auth.actions import ActionAuthorizationOut, AuthorizationNotFound
-from domainkit.contrib.auth.authentication import Credentials, Proof
+from domainkit.contrib.auth.authentication import Credentials
 from domainkit.contrib.auth.captcha import captcha
 from domainkit.contrib.auth.integration import (
     ActionAuthorization,
@@ -109,7 +107,6 @@ from domainkit.contrib.auth.integration import (
     CsrfOut,
     LoginMethod,
     ReauthenticationRequired,
-    StepUpOut,
     TokenOut,
     action_authorization,
     action_for,
@@ -126,10 +123,8 @@ from domainkit.contrib.auth.integration import (
     linked_action_authorization,
     note_login_sign_in,
     pass_login_gates,
-    record_step_up,
     sca_transaction,
     start_browser_session,
-    step_up_answer,
     stepping_credentials,
 )
 from domainkit.contrib.auth.models import UserId
@@ -137,7 +132,6 @@ from domainkit.contrib.devices import (
     BoundDevice,
     DeviceSignatureRefused,
     DeviceSigned,
-    DevicesUnitOfWork,
 )
 from domainkit.contrib.devices.binding import (
     bind_key,
@@ -187,7 +181,6 @@ from .stores import (
     AUTHORIZATION,
     DEVICE,
     QR,
-    STEP_UP,
     TRANSACTION,
     CibaUnitOfWork,
     SignInRequest,
@@ -199,7 +192,7 @@ router = APIRouter(tags=["sign-in approvals"])
 DEVICE_SIGNED = Depends(Require(IsUnscoped(), DeviceSigned()))
 SIGNED_IN = Depends(Require(IsUnscoped()))
 MESSAGE_LENGTH: Final = 64
-"""Characters a step-up's message may have: the phone shows it whole."""
+"""Characters a binding message or a device name may have: the phone shows it."""
 HWK: Final = frozenset({"hwk"})
 """What the phone's approval proves: a key in its hardware (RFC 8176)."""
 HANDLE_LENGTH: Final = 100
@@ -216,12 +209,6 @@ an authenticator's code (``otp``), never for the password (``pwd``)."""
 DEVICE_TIME: Final = "x-device-time"
 DEVICE_SIGNATURE: Final = "x-device-signature"
 """The headers of a device's signature (``devices.binding``)."""
-FREE_TEXT_STEP_UP: Final = Deprecation(
-    since=date(2026, 11, 15),
-    link="https://github.com/karimmattar/domainkit/blob/main/docs/auth/ciba.md"
-    "#the-pages-words-and-a-window-deprecated",
-)
-"""``POST /app-sign-in/step-up``, its token and wait: deprecated in 2.4, gone in 3.0."""
 PHONE_TRANSACTIONS: Final = Deprecation(
     since=date(2026, 12, 22),
     link="https://github.com/karimmattar/domainkit/blob/main/docs/upgrading.md"
@@ -233,13 +220,6 @@ PHONE_TRANSACTIONS_WARNING: Final = (
     "payment as an Action, ask for its authorization, and have the phone confirm "
     "it (POST /app-sign-in/authorizations/{id}); see docs/upgrading.md. The "
     "transactions routes are removed in domainkit 3.0."
-)
-FREE_TEXT_STEP_UP_WARNING: Final = (
-    "POST /app-sign-in/step-up is deprecated: the phone shows the page's words, "
-    "and its approval opens a window for every guarded act. Ask for an action "
-    "authorization of the act, and have the phone confirm it "
-    "(POST /app-sign-in/authorizations/{id}); see docs/auth/actions.md. The "
-    "route is removed in domainkit 3.0."
 )
 
 
@@ -351,24 +331,6 @@ class DenyIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     report: bool = False
-
-
-class StepUpIn(BaseModel):
-    """What the phone is asked to approve, in words the user recognizes."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    message: str = Field(min_length=1, max_length=MESSAGE_LENGTH)
-    """Such as "Transfer 250.00 EUR to DE89…": printable characters only."""
-
-    @field_validator("message")
-    @classmethod
-    def _printable(cls, message: str) -> str:
-        """Refuse control characters: the phone shows the message as is."""
-        if not message.isprintable() or not message.strip():
-            msg = "A message is printable characters, not only spaces."
-            raise ValueError(msg)
-        return message
 
 
 class TransactionOut(BaseModel):
@@ -1107,7 +1069,6 @@ async def _ask(
     digest: str,
     *,
     kind: str,
-    message: str | None = None,
     sca_challenge_id: UUID | None = None,
 ) -> StartedOut:
     """Ask the user's phone, counted against ``START_RATE`` per user."""
@@ -1119,7 +1080,6 @@ async def _ask(
             kind=kind,
             credential_digest=digest,
             requester=_requester(request),
-            message=message,
             sca_challenge_id=sca_challenge_id,
             match=ciba_settings().NUMBER_MATCHING,
         )
@@ -1137,67 +1097,6 @@ async def _redeemed(body: PollIn, digest: str, kind: str) -> SignInRequest:
         PollRefused: Not approved (yet), or not this session's to redeem.
     """
     return await poll(body.request, client_id=None, kind=kind, credential_digest=digest)
-
-
-@functools.cache
-def _warn_free_text_step_up() -> None:
-    """Warn that the free-text step-up goes in 3.0: once a process.
-
-    Warned again while the warning is an error (a project's tests), so
-    each use fails there.
-    """
-    warnings.warn(FREE_TEXT_STEP_UP_WARNING, DomainkitDeprecationWarning, stacklevel=2)
-
-
-@router.post(
-    "/app-sign-in/step-up",
-    response_model_exclude_none=True,
-    dependencies=[Depends(FREE_TEXT_STEP_UP)],
-    responses=error_responses(
-        status.HTTP_400_BAD_REQUEST,
-        status.HTTP_401_UNAUTHORIZED,
-        status.HTTP_409_CONFLICT,
-        status.HTTP_429_TOO_MANY_REQUESTS,
-    ),
-)
-async def ask_phone_step_up(
-    body: StepUpIn,
-    request: Request,
-    response: Response,
-    user: Annotated[AbstractBaseUser, SIGNED_IN],
-) -> StartedOut:
-    """Ask the user's phone to approve what ``message`` says, for this session.
-
-    Deprecated in 2.4, removed in 3.0: the phone shows the page's words,
-    and the approval opens a window for every guarded act. Ask for an
-    action authorization, and ``/app-sign-in/authorizations/{id}``.
-    """
-    _warn_free_text_step_up()
-    _no_store(response)
-    _, digest = _session_of(request)
-    return await _ask(request, user, digest, kind=STEP_UP, message=body.message)
-
-
-@router.post(
-    "/app-sign-in/step-up/wait",
-    dependencies=[Depends(FREE_TEXT_STEP_UP)],
-    responses=error_responses(
-        status.HTTP_400_BAD_REQUEST, status.HTTP_401_UNAUTHORIZED
-    ),
-)
-async def wait_for_phone_step_up(
-    body: PollIn,
-    request: Request,
-    response: Response,
-    user: Annotated[AbstractBaseUser, SIGNED_IN],
-) -> WaitOut:
-    """Hold until the phone answers this session's step-up (``/wait``'s rules)."""
-    _no_store(response)
-    _, digest = _session_of(request)
-    approved = await wait(
-        body.request, seconds=_wait_seconds(), kind=STEP_UP, credential_digest=digest
-    )
-    return _waited(approved)
 
 
 @router.post(
@@ -1223,31 +1122,6 @@ async def wait_for_phone_transaction(  # Before /{challenge_id}, which "wait" ma
         credential_digest=digest,
     )
     return _waited(approved)
-
-
-@router.post(
-    "/app-sign-in/step-up/token",
-    response_model_exclude_none=True,
-    dependencies=[Depends(FREE_TEXT_STEP_UP)],
-    responses=error_responses(
-        status.HTTP_400_BAD_REQUEST, status.HTTP_401_UNAUTHORIZED
-    ),
-)
-async def redeem_phone_step_up(
-    body: PollIn,
-    request: Request,
-    response: Response,
-    user: Annotated[AbstractBaseUser, SIGNED_IN],
-) -> StepUpOut:
-    """Step this session up, ``hwk``, once the phone approved; until then, why not."""
-    _no_store(response)
-    credentials, digest = _session_of(request)
-    approved = await _redeemed(body, digest, STEP_UP)
-    proof = Proof(approved.approved_at or approved.created_at, HWK)
-    async with DevicesUnitOfWork() as uow:
-        await record_step_up(uow, credentials, user, proof)
-        await uow.commit()
-    return step_up_answer(credentials, proof)
 
 
 @router.post(

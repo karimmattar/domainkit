@@ -36,6 +36,31 @@ never published), with each section below.
    for the deployment checks this version adds.
 7. Deploy as usual: [operations.md](operations.md#migrations-in-a-rollout).
 
+## 2.16 to 3.0
+
+3.0 removes what 2.x deprecated
+([versioning.md](versioning.md#deprecated-in-2x)), and makes errors of
+the warnings 2.x said 3.0 refuses. Reach 2.16 first, and clear its
+deprecations (step 2 above) and `check --deploy`'s warnings: each one
+names its fix. Each change below says what to do.
+
+### The phone's free-text step-up is gone
+
+`POST /auth/app-sign-in/step-up`, its `token` and its `wait`, deprecated
+in 2.4, answer 404: the phone approved the page's words, and the
+approval opened a window for every guarded act. Declare each act the
+page asked it for as an `Action`, put `StepUp(for_=...)` on its route,
+and have the phone confirm it at `/auth/app-sign-in/authorizations/{id}`
+([Move from the phone's free-text step-up](#move-from-the-phones-free-text-step-up-to-action-authorizations)).
+For the framework's own back-office acts, turn on their built-in
+actions (`AUTH["ADMIN_ACTION"]`, `APPROVALS["SUBMIT_ACTION"]` and the
+others, [actions.md](auth/actions.md#the-frameworks-own-acts-the-admin-api-and-approvals)).
+
+A step-up the phone was asked just before the deploy is listed on it
+until `CIBA.REQUEST_TTL` ends, and approving it does nothing. The kind
+`step_up` itself stays, with its push texts, for a project's own code
+that asks through `ask_signed_in`.
+
 ## 2.15 to 2.16
 
 2.16 adds what identityApp's notes asked for, and changes no table and no
