@@ -703,7 +703,7 @@ About the codes:
   as it was sets no password after, as Django's reset links stop working
   once the password changes.
   Staff making the password unusable (the admin API's `null`) end them
-  too (since 2.15.4): password logins stay off.
+  too (since 2.16): password logins stay off.
 - **They are kept only as HMACs.** The table `domainkit_auth_codes` keeps
   an HMAC of the code and of the address or number, keyed from
   `SECRET_KEY`. The worker makes the code, so it is never in the outbox.

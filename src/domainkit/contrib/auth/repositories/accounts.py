@@ -432,7 +432,7 @@ class UserRepository(SqlAlchemyRepository[AbstractBaseUser, UserId]):
         A new password ends the user's password resets under way: their
         codes, and their flows (``end_password_resets``), as Django's reset
         links stop working once the password changes (since 2.15.3). An
-        unusable one ends them too (since 2.15.4): staff turning password
+        unusable one ends them too (since 2.16): staff turning password
         logins off must not leave a reset that turns them back on.
 
         Raises:
