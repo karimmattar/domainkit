@@ -2087,10 +2087,12 @@ def test_a_tag_on_a_commit_after_the_release_is_refused(tmp_path: Path) -> None:
     git(tmp_path, "add", ".")
     git(tmp_path, "commit", "-q", "-m", "A later change")
     later = release("v1.0.0")
+    made = git(tmp_path, "rev-parse", "HEAD^").strip()
     assert later.returncode == 1
     assert later.stdout == (
         "the commit before this one already had version 1.0.0 and its changelog"
         " section: tag the release commit\n"
+        f"the release commit of 1.0.0: {made} Release 1.0.0\n"
     )
 
 

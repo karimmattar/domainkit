@@ -16,7 +16,7 @@ from sqlalchemy import text, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncTransaction
 
-from domainkit import deadlines
+from domainkit import clock, deadlines
 from domainkit.broker import MemoryBroker
 from domainkit.conf import override_settings
 from domainkit.context import RequestContext, bind_request, current_request
@@ -104,7 +104,7 @@ async def quick(seconds: float) -> None:
     await asyncio.sleep(seconds)
 
 
-@task(name="tests.bounded", timeout=0.5, max_attempts=1)
+@task(name="tests.bounded", timeout=3, max_attempts=1)
 async def bounded() -> None:
     """Record the deadline the task runs under, and its statements' timeout."""
     shown = None
@@ -450,7 +450,7 @@ async def test_a_task_that_committed_is_not_failed_by_its_slow_handlers() -> Non
     bus.subscribe(NoteWritten, slow)
     bus.subscribe(NoteWritten, after)
 
-    @task(name="tests.commits", timeout=0.5, max_attempts=2)
+    @task(name="tests.commits", timeout=5, max_attempts=2)
     async def commits() -> None:
         deadline = deadlines.current_deadline()
         assert deadline is not None
@@ -459,6 +459,9 @@ async def test_a_task_that_committed_is_not_failed_by_its_slow_handlers() -> Non
         note.record(NoteWritten(note_id=note.id))
         async with NotesUnitOfWork(events=bus) as uow:
             await uow.notes.add(note)
+            # Half a second from here: from the start, the work before
+            # the commit ran it out now and then on a loaded runner.
+            deadline.reset(clock.monotonic() - deadline.started + 0.5)
             await uow.commit()
         ran.append("committed")
 
@@ -470,14 +473,16 @@ async def test_a_task_that_committed_is_not_failed_by_its_slow_handlers() -> Non
 
 
 @pytest.mark.usefixtures("tables")
-async def test_what_follows_enqueue_runs_free_of_the_deadline() -> None:
+async def test_what_follows_enqueue_runs_free_of_the_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """``enqueue`` commits on its own; its after-commit hooks are not cut off.
 
     A hook runs until past the deadline, which the commit lifts: it runs
     to the end, sees no deadline, and the block ends without raising.
     """
     seen: list[float | None] = []
-    bound = deadlines.timeout(0.5, until_commit=True)
+    bound = deadlines.timeout(60, until_commit=True)
 
     async def slow(database: str) -> None:
         assert bound.deadline is not None
@@ -485,6 +490,7 @@ async def test_what_follows_enqueue_runs_free_of_the_deadline() -> None:
         seen.append(deadlines.remaining())
 
     on_transaction_committed(slow, domain="messaging")
+    counted_from_commit(monkeypatch, 0.5)
     async with bound:
         await enqueue(low, label="queued")
         left = deadlines.remaining()
@@ -564,6 +570,30 @@ TRANSACTION_EXIT: Final = AsyncTransaction.__aexit__
 """How SQLAlchemy ends a transaction's block: it commits, or rolls back."""
 
 
+def counted_from_commit(monkeypatch: pytest.MonkeyPatch, seconds: float) -> None:
+    """Move the running deadline to ``seconds`` after its work's ``COMMIT`` is sent.
+
+    For a test of what follows a commit, past the deadline. The work is
+    given a minute, then this short deadline as it commits: a short one
+    from the start was run out before the ``COMMIT`` now and then, by the
+    work before it (claims, inserts) on a loaded runner, so the commit
+    never lifted it.
+    """
+
+    async def commit(
+        transaction: AsyncTransaction,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        deadline = deadlines.current_deadline()
+        if kind is None and deadline is not None and deadline.at is not None:
+            deadline.reset(clock.monotonic() - deadline.started + seconds)
+        await TRANSACTION_EXIT(transaction, kind, error, traceback)
+
+    monkeypatch.setattr(AsyncTransaction, "__aexit__", commit)
+
+
 @pytest.mark.usefixtures("tables")
 async def test_enqueue_cut_off_as_it_commits_is_in_doubt(
     monkeypatch: pytest.MonkeyPatch,
@@ -630,7 +660,7 @@ async def test_a_task_runs_under_a_deadline_of_its_timeout() -> None:
     statuses = {row["target"]: row["status"] for row in await rows()}
     assert statuses == {"tests.bounded": DONE, "tests.unbounded": DONE}
     seen = {name: rest for name, *rest in ran}
-    for name, timeout in (("bounded", 0.5), ("unbounded", FAST["TASK_TIMEOUT"])):
+    for name, timeout in (("bounded", 3), ("unbounded", FAST["TASK_TIMEOUT"])):
         left, enforced, _ = seen[name]
         assert isinstance(left, float)
         assert 0 < left <= timeout
@@ -638,23 +668,23 @@ async def test_a_task_runs_under_a_deadline_of_its_timeout() -> None:
     shown = seen["bounded"][2]
     if shown is not None:  # PostgreSQL: SET LOCAL from the deadline.
         assert re.fullmatch(r"\d+ms", shown)
-        assert 0 < int(shown.removesuffix("ms")) <= 500
+        assert 0 < int(shown.removesuffix("ms")) <= 3000
 
 
 @pytest.mark.usefixtures("messaging")
 async def test_task_timeouts_must_stay_under_the_visibility_timeout() -> None:
     """A task that may run as long as a claim lasts would run twice."""
 
-    @task(name="tests.too_long", timeout=1)
+    @task(name="tests.too_long", timeout=60)
     async def too_long() -> None: ...
 
     try:
         with pytest.raises(
             ImproperlyConfigured,
-            match=r"'tests.too_long' may run 1s; .*VISIBILITY_TIMEOUT \(1s\)",
+            match=r"'tests.too_long' may run 60s; .*VISIBILITY_TIMEOUT \(60s\)",
         ):
             Worker()
-        Worker(MessagingSettings(**{**FAST, "VISIBILITY_TIMEOUT": 1.5}))
+        Worker(MessagingSettings(**{**FAST, "VISIBILITY_TIMEOUT": 60.5}))
     finally:
         tasks.unregister_task("tests.too_long")
 

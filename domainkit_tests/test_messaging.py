@@ -109,9 +109,17 @@ MESSAGING = "domainkit.contrib.messaging"
 FAST = {
     "RETRY_BASE_SECONDS": 0.001,
     "RETRY_MAX_SECONDS": 0.001,
-    "TASK_TIMEOUT": 0.2,
-    "VISIBILITY_TIMEOUT": 1,
+    "TASK_TIMEOUT": 30,
+    "VISIBILITY_TIMEOUT": 60,
 }
+"""Retries due at once. The time limits stay far beyond what any task here
+takes on a loaded runner: at 0.2 s, an ``enqueue`` or a commit inside a
+task outlived its limit now and then, so the task ran twice, or a test
+waiting at a gate saw it time out. A test of the limits sets its own."""
+
+SLOW: Final = {"TASK_TIMEOUT": 30, "VISIBILITY_TIMEOUT": 60}
+"""Long enough that only a shutdown stops a task waiting at its gate: for a
+test that relies on it, whatever ``FAST`` holds."""
 
 NO_GRACE: Final = MessagingSettings(**FAST, UNKNOWN_TARGET_GRACE=0)
 """``FAST``, dead-lettering a message for an unknown target at once."""
@@ -1565,9 +1573,13 @@ async def test_shutdown_waits_for_the_publisher_then_stops_it(
     task = publisher._task
     assert task is not None
 
-    async with asyncio.timeout(1):
+    # The broker is never released: that close returns at all shows it did
+    # not wait for the publish. A one-second bound on it, the give-back's
+    # writes included, ran out on a loaded runner; this one ends a hang.
+    async with asyncio.timeout(30):
         await close_publishers(within=0.1)
         await asyncio.wait({task})  # Its give-back may outlast close's time.
+    assert not stalled.release.is_set()
 
     assert "Left 1 committed messages to the relay at shutdown" in (caplog.messages)
     assert commit_publisher(config) is not publisher
@@ -2151,16 +2163,12 @@ async def wait_at_gate(name: str) -> None:
 async def test_stopping_waits_for_every_running_delivery(
     broker_tables: MemoryBroker,
 ) -> None:
-    """Deliveries running when the worker stops all finish before it returns.
-
-    The tasks get ``SLOW``'s timeout: under ``FAST``'s 0.2 seconds, a loaded
-    machine let "b" time out while the test waited, and the worker returned.
-    """
+    """Deliveries running when the worker stops all finish before it returns."""
     gates.update(a=asyncio.Event(), b=asyncio.Event())
     await enqueue(wait_at_gate, name="a")
     await enqueue(wait_at_gate, name="b")
     stop = asyncio.Event()
-    config = MessagingSettings(**{**BROKERED, **SLOW})
+    config = MessagingSettings(**BROKERED)
     running = asyncio.create_task(
         BrokerWorkers([Worker(config)], ["default"], config).run(stop)
     )
@@ -2176,10 +2184,6 @@ async def test_stopping_waits_for_every_running_delivery(
 
     assert {"a:done", "b:done"} <= set(ran)
     assert [row["status"] for row in await outbox()] == [DONE, DONE]
-
-
-SLOW: Final = {"TASK_TIMEOUT": 30, "VISIBILITY_TIMEOUT": 60}
-"""Long enough that only a shutdown stops a task waiting at its gate."""
 
 
 async def stopped(
@@ -2265,7 +2269,7 @@ async def test_stopping_gives_back_what_does_not_finish_in_time(
     monkeypatch.setattr(worker_module, "finish", drain)
     gates["late"] = asyncio.Event()
     await enqueue(wait_at_gate, name="late")
-    config = MessagingSettings(**{**FAST, **SLOW, "DRAIN_TIMEOUT": 0.05})
+    config = MessagingSettings(**{**FAST, "DRAIN_TIMEOUT": 0.05})
     worker, stop, before = Worker(config), asyncio.Event(), interrupted()
     running = asyncio.create_task(worker.run(stop))
     await until(lambda: "late:started" in ran)
@@ -2295,7 +2299,7 @@ async def test_a_cancelled_worker_gives_its_messages_back_at_once(
     gates["cut"] = asyncio.Event()
     await enqueue(wait_at_gate, name="cut")
     running = asyncio.create_task(
-        Worker(MessagingSettings(**{**FAST, **SLOW})).run(asyncio.Event())
+        Worker(MessagingSettings(**FAST)).run(asyncio.Event())
     )
     await until(lambda: "cut:started" in ran)
 
@@ -2313,7 +2317,7 @@ async def test_a_message_the_outbox_cannot_take_back_waits_for_its_lock(
     gates["stuck"] = asyncio.Event()
     await enqueue(wait_at_gate, name="stuck")
     monkeypatch.setattr(worker_module, "RELEASE_TIMEOUT", 0.05)
-    worker = Worker(MessagingSettings(**{**FAST, **SLOW, "DRAIN_TIMEOUT": 0}))
+    worker = Worker(MessagingSettings(**{**FAST, "DRAIN_TIMEOUT": 0}))
     release = worker._release
 
     async def hangs_when_given_back(message: Claimed, **values: object) -> None:
@@ -2355,7 +2359,7 @@ async def test_stopping_gives_back_deliveries_that_do_not_finish_in_time(
     gates.update(quick=asyncio.Event(), slow=asyncio.Event())
     await enqueue(wait_at_gate, name="quick")
     await enqueue(wait_at_gate, name="slow")
-    config = MessagingSettings(**{**BROKERED, **SLOW, "DRAIN_TIMEOUT": 2})
+    config = MessagingSettings(**{**BROKERED, "DRAIN_TIMEOUT": 2})
     stop = asyncio.Event()
     running = asyncio.create_task(
         BrokerWorkers([Worker(config)], ["default"], config).run(stop)
@@ -2404,7 +2408,7 @@ async def test_a_cancelled_brokered_worker_gives_its_deliveries_back(
     """Cancelling BrokerWorkers.run() stops its deliveries at once."""
     gates["cut"] = asyncio.Event()
     await enqueue(wait_at_gate, name="cut")
-    config = MessagingSettings(**{**BROKERED, **SLOW})
+    config = MessagingSettings(**BROKERED)
     running = asyncio.create_task(
         BrokerWorkers([Worker(config)], ["default"], config).run(asyncio.Event())
     )
@@ -2805,8 +2809,6 @@ async def test_workers_claim_only_what_they_can_run(
     gates.update(c0=asyncio.Event(), c1=asyncio.Event(), c2=asyncio.Event())
     for name in ("c0", "c1", "c2"):
         await enqueue(wait_at_gate, name=name)
-    # Not a test of timeouts: the gates hold their tasks past FAST's 0.2 s.
-    slow = {"TASK_TIMEOUT": 30, "VISIBILITY_TIMEOUT": 60}
     worker = Worker(
         MessagingSettings(
             **{
@@ -2814,7 +2816,6 @@ async def test_workers_claim_only_what_they_can_run(
                 "POLL_INTERVAL": 0.01,
                 "CONCURRENCY": 2,
                 "BATCH_SIZE": 10,
-                **slow,
             }
         )
     )

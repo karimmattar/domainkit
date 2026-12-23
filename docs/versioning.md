@@ -333,9 +333,11 @@ the changelog if it changes what is refused.
      INFRA-16): the version is `X.Y.Z` or a pre-release (`aN`, `bN`,
      `rcN`); the changelog's newest section is the version's, dated, and
      **Unreleased** is empty; the version changed in that commit, or its
-     changelog section was added in it; and the version is newer than
-     every tag of its line (`X.Y`), and a new line's first release newer
-     than every tag;
+     changelog section was added in it (a tag on a later commit is
+     refused, and the refusal prints the release commit's hash: delete
+     the tag and put it there); and the version is newer than every tag
+     of its line (`X.Y`), and a new line's first release newer than every
+     tag;
    - finds the CI run of that commit's push to `main`, waits for it if it
      is still running, and stops unless each check that the `main`
      ruleset requires, and `attest`, succeeded in it
