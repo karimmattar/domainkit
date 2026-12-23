@@ -187,6 +187,11 @@ below is one pushed commit with tests, as the core's were.
 | C4 | Identity | An identity service's report, in 2.4 | From a project that runs an identity service on domainkit, and an audit of what it left open: codes go only where an account proved them, and a new address or number waits for its code; a step-up approves one act, which the phone signs; gates see how a login was made; a route takes its tenant from its path; object grants expire and come in roles; admin changes can wait for approval; the worker runs the outbox while the broker is away; live events reach every process; replicas are read within their lag; `manage.py serve` runs production from the settings ([upgrading.md](upgrading.md#23-to-24), ADRs 0137 to 0160). | Done for 2.4 |
 | C5 | Identity | The identity service's third report, in 2.5 | From the project 2.4 answered: a use case can be an act, and so can the admin API's changes and an approval request's steps; a signed-in session can withdraw what it asked the phone, and each kind of request has its own push; a number given at signup is proved by its own code; uploads are checked whole before they are stored; `domainkit.documents` renders, fills, and lays out documents; a resource's items can be tenants ([upgrading.md](upgrading.md#24-to-25), ADRs 0161 to 0171). | Done for 2.5 |
 
+The table stops at 2.5. Each release since, 2.6 to 2.15, is in the
+[changelog](../CHANGELOG.md),
+and [upgrading.md](upgrading.md) says what each asks of a project. 3.0
+removes what 2.x deprecated ([versioning.md](versioning.md#deprecated-in-2x)).
+
 What code alone cannot give, and needs others:
 
 - **An audit from outside**: a firm's review of the threat model, auth,
