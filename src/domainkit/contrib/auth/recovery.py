@@ -775,7 +775,7 @@ async def _take(
     number always, an address where addresses identify users. One that
     holds it unproved gives it up, as to a signup (ADR 0133). Either way,
     nothing stays held. Codes sent to the one replaced stop working: it
-    opens the account no more.
+    opens the account no more, and the password resets under way end.
     """
     await uow.pending_identifiers.drop(user.id, held.field)
     holders = await _holders(uow, user, held)
@@ -791,6 +791,9 @@ async def _take(
         user.change_mobile_number(held.value)
     if replaced:
         await uow.verification_codes.forget(user.id, targets_of(replaced, user.id))
+    # A reset code went to the one replaced, or by username to the old
+    # address: it no longer sets a password (since 2.15.3).
+    await uow.users.end_password_resets(user.id)
     return True
 
 

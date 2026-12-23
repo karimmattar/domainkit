@@ -694,6 +694,13 @@ About the codes:
 - **They work for `AUTH.CODE_TTL`** (10 minutes), only for the
   identifier they were sent for, and once. A new code replaces the one
   before, and `AUTH.CODE_ATTEMPTS` (5) wrong tries spend it.
+- **A new password, address, or number ends the resets under way**
+  (since 2.15.3). Once the user's password changes, by any route, staff,
+  or `changepassword`, or their address or number is replaced, their
+  reset codes stop working, wherever they went, and so do their reset
+  flows at any step ([Signup and reset in steps](#signup-and-reset-in-steps)):
+  a code that reached the account as it was sets no password after,
+  as Django's reset links stop working once the password changes.
 - **They are kept only as HMACs.** The table `domainkit_auth_codes` keeps
   an HMAC of the code and of the address or number, keyed from
   `SECRET_KEY`. The worker makes the code, so it is never in the outbox.
