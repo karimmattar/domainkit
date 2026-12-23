@@ -1156,14 +1156,23 @@ def test_text_hidden_by_its_formatting_is_unseen() -> None:
     }  # fmt: skip
 
 
-def test_a_placeholder_partly_hidden_is_unseen() -> None:
-    """One of the runs it is split over hidden: the value may be written there."""
+def test_a_placeholder_is_unseen_where_its_value_is_written() -> None:
+    """Its first run, where ``fill_docx`` writes the value (since 2.16, U10).
+
+    2.12 named one with any run hidden: ``{{sp`` shown and ``lit}}``
+    hidden shows its value, and was named all the same.
+    """
     split = (
         "<w:p><w:r><w:t>{{sp</w:t></w:r><w:r><w:rPr><w:vanish/></w:rPr>"
         "<w:t>lit}} and {{after}}</w:t></w:r><w:r><w:t> {{before}}</w:t></w:r></w:p>"
     )
+    started = (
+        "<w:p><w:r><w:rPr><w:vanish/></w:rPr><w:t>{{na</w:t></w:r>"
+        "<w:r><w:t>me}}</w:t></w:r></w:p>"
+    )
 
-    assert placeholders(docx(split)).unseen == ("split", "after")
+    assert placeholders(docx(split)).unseen == ("after",)
+    assert placeholders(docx(started)).unseen == ("name",)
 
 
 def test_the_defaults_and_the_default_paragraph_style_hide_text() -> None:
@@ -1217,10 +1226,91 @@ def test_the_styles_are_the_part_the_body_relates() -> None:
     )
 
     assert placeholders(elsewhere).unseen == ("a",)
-    assert placeholders(unrelated).unseen == ()
+    # Since 2.16 Word's own place is read too: a reader may find them there.
+    assert placeholders(unrelated).unseen == ("a",)
     assert placeholders(
         docx(runs("{{a}}"), extra={"word/styles.xml": hidden})
     ).unseen == ("a",)
+
+
+HIDDEN_DEFAULTS: Final = (
+    "<w:docDefaults><w:rPrDefault><w:rPr><w:vanish/></w:rPr>"
+    "</w:rPrDefault></w:docDefaults>"
+)
+
+
+def test_styles_any_reader_may_take_are_each_read() -> None:
+    """Styles with effects, two relationships, two parts (since 2.16, U10).
+
+    Word 2010 reads ``stylesWithEffects`` instead of the styles; 2.12 read
+    the first relationship whose type ends ``/styles`` alone. Text any of
+    them hides is unseen.
+    """
+    package = relationships(("officeDocument", "word/document.xml"))
+    effects = docx(
+        runs("{{a}}"),
+        extra={
+            "_rels/.rels": package,
+            "word/_rels/document.xml.rels": relationships(
+                ("styles", "styles.xml"), ("stylesWithEffects", "effects.xml")
+            ),
+            "word/effects.xml": part("styles", HIDDEN_DEFAULTS).encode(),
+        },
+    )
+    twice = docx(
+        runs("{{a}}"),
+        extra={
+            "_rels/.rels": package,
+            "word/_rels/document.xml.rels": relationships(
+                ("styles", "styles.xml"), ("styles", "other.xml")
+            ),
+            "word/other.xml": part("styles", HIDDEN_DEFAULTS).encode(),
+        },
+    )
+
+    assert placeholders(effects).unseen == ("a",)
+    assert placeholders(twice).unseen == ("a",)
+    assert placeholders(docx(runs("{{a}}"))).unseen == ()
+
+
+def test_text_a_table_style_hides_is_unseen() -> None:
+    """Its own run properties, or a conditional part's (``w:tblStylePr``).
+
+    Since 2.16 (user report U10); a part's condition (the first row) is
+    read as holding anywhere in the table.
+    """
+    styles = (
+        '<w:style w:type="table" w:styleId="Quiet"><w:rPr><w:vanish/></w:rPr>'
+        "</w:style>"
+        '<w:style w:type="table" w:styleId="Banded"><w:tblStylePr w:type="firstRow">'
+        "<w:rPr><w:vanish/></w:rPr></w:tblStylePr></w:style>"
+        '<w:style w:type="table" w:styleId="Child"><w:basedOn w:val="Banded"/>'
+        "</w:style>"
+        '<w:style w:type="table" w:styleId="Plain"/>'
+    )
+
+    def table(style: str, text: str) -> str:
+        return (
+            f'<w:tbl><w:tblPr><w:tblStyle w:val="{style}"/></w:tblPr>'
+            f"<w:tr><w:tc>{styled(text)}</w:tc></w:tr></w:tbl>"
+        )
+
+    body = (
+        table("Quiet", "{{quiet}}")
+        + table("Banded", "{{banded}}")
+        + table("Child", "{{child}}")
+        + table("Plain", "{{plain}}")
+        + styled("{{outside}}")
+        + table("Quiet", "{{shown}}").replace(
+            "<w:r><w:t>", '<w:r><w:rPr><w:vanish w:val="0"/></w:rPr><w:t>'
+        )
+    )
+
+    assert placeholders(docx(body, styles=styles)).unseen == (
+        "quiet",
+        "banded",
+        "child",
+    )
 
 
 def test_the_styles_are_read_within_limits_of_their_own() -> None:
