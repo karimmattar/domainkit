@@ -16,7 +16,9 @@ is refused unless:
   1.x minor gets after 2.0, may follow a newer line's tags;
 - the tagged commit is the release commit: the version changed in it, or
   it added the version's changelog section. A later commit of ``main``
-  still carrying that version is not the release.
+  still carrying that version is not the release. The refusal names the
+  release commit's hash, the one to tag instead: 2.15.1 was tagged on the
+  commit after its release, refused, and had to be tagged again.
 
 Prints each reason, and exits 1 if there is any.
 
@@ -33,6 +35,7 @@ import subprocess
 import sys
 import tomllib
 from pathlib import Path
+from typing import Final
 
 VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)(?:(a|b|rc)(\d+))?", re.ASCII)
 """The versions a release may have: final, or a numbered pre-release."""
@@ -127,6 +130,26 @@ def git_show(path: str) -> str | None:
     return done.stdout if done.returncode == 0 else None
 
 
+PYPROJECT: Final = "pyproject.toml"
+
+
+def release_commit(version: str) -> str | None:
+    """The commit of HEAD's history that set ``pyproject.toml``'s ``version``.
+
+    The newest commit whose diff adds or removes the line: HEAD still has
+    it, so that commit added it. None if no commit did (a version written
+    another way).
+    """
+    line = re.escape(f'version = "{version}"')
+    done = subprocess.run(  # noqa: S603 - git, fixed arguments and a version.
+        ["git", "log", "-n1", "--format=%H %s", "-G", f"^{line}$", "--", PYPROJECT],  # noqa: S607 - git from PATH.
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return done.stdout.strip() or None
+
+
 def main(argv: list[str]) -> int:
     """Print why the tag ``argv[0]`` is refused; exit 1 if it is.
 
@@ -147,9 +170,12 @@ def main(argv: list[str]) -> int:
         tags = [other for other in tags if not _newer(other, this)]
     found += tag_problems(version, tags)
     found += changelog_problems(Path("CHANGELOG.md").read_text(), version)
-    found += commit_problems(
+    misplaced = commit_problems(
         version, git_show("pyproject.toml"), git_show("CHANGELOG.md")
     )
+    if misplaced and (commit := release_commit(version)) is not None:
+        misplaced.append(f"the release commit of {version}: {commit}")
+    found += misplaced
     for line in found:
         print(line)  # noqa: T201 - the release's log.
     return 1 if found else 0

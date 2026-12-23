@@ -154,8 +154,14 @@ jobs:
       # servers the tests start.
       - if: needs.changes.outputs.code != 'false'
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends softhsm2 redis-server nats-server
+          # From Ubuntu's archive alone: the runner image's other lists
+          # (packages.microsoft.com) answered 403 now and then, and failed
+          # the update, so the job, with exit code 100.
+          mkdir -p "$RUNNER_TEMP/apt"
+          cp /etc/apt/sources.list.d/ubuntu.sources "$RUNNER_TEMP/apt/"
+          ubuntu_only=(-o Dir::Etc::SourceList=/dev/null -o Dir::Etc::SourceParts="$RUNNER_TEMP/apt")
+          sudo apt-get "${ubuntu_only[@]}" update -q
+          sudo apt-get "${ubuntu_only[@]}" install -y -q --no-install-recommends softhsm2 redis-server nats-server
       - if: needs.changes.outputs.code != 'false'
         run: >-
           poetry run pytest -n auto --dist worksteal --cov --cov-report=term
@@ -425,8 +431,14 @@ jobs:
           exit 1
       # The servers the broker and key tests start themselves.
       - run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends softhsm2 redis-server nats-server
+          # From Ubuntu's archive alone: the runner image's other lists
+          # (packages.microsoft.com) answered 403 now and then, and failed
+          # the update, so the job, with exit code 100.
+          mkdir -p "$RUNNER_TEMP/apt"
+          cp /etc/apt/sources.list.d/ubuntu.sources "$RUNNER_TEMP/apt/"
+          ubuntu_only=(-o Dir::Etc::SourceList=/dev/null -o Dir::Etc::SourceParts="$RUNNER_TEMP/apt")
+          sudo apt-get "${ubuntu_only[@]}" update -q
+          sudo apt-get "${ubuntu_only[@]}" install -y -q --no-install-recommends softhsm2 redis-server nats-server
       - run: pipx install "poetry==${POETRY_VERSION}"
       - run: poetry sync --all-extras --with dev
       - shell: bash
