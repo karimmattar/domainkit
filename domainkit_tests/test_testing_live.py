@@ -153,6 +153,19 @@ def test_a_failed_startup_is_raised_and_frees_the_port(
     assert "no database" in caplog.text
 
 
+def test_without_uvicorn_the_server_names_its_extra(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A live server without the uvicorn extra (3.0) says what to install."""
+    monkeypatch.setitem(sys.modules, "uvicorn", None)
+    server = LiveServer(FastAPI())
+
+    missing = r"pip install 'domainkit\[uvicorn\]'"
+    with pytest.raises(RuntimeError, match=missing), server:
+        pass  # pragma: no cover - never entered.
+    assert server.port == 0
+
+
 def test_the_server_stops_when_the_block_ends() -> None:
     """Entered, it answers on its port; after the block, nothing listens there."""
     app = FastAPI()

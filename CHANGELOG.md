@@ -10,6 +10,15 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** uvicorn is no longer installed with every install, as 2.4
+  announced: only the `uvicorn` extra, `domainkit[uvicorn]`, brings it.
+  `runserver`, `serve`, and `live_server` stop with a message naming the
+  extra where they would start uvicorn and it is missing. Projects that
+  `domainkit init` wrote for uvicorn since 2.10 name the extra already
+  ([upgrading.md](docs/upgrading.md#uvicorn-is-an-extra)).
+
 ## [2.16.0] - 2026-12-23
 
 2.16.0 adds what identityApp's notes on 2.15.2 asked for, and closes one

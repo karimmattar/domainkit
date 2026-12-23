@@ -703,8 +703,8 @@ safe with several threads.
 `runserver`, and every management command with an `async` handle
 (`runworker`, `migrate`, `seed`, ...), run on
 [uvloop](https://github.com/MagicStack/uvloop) when it is installed:
-`pip install 'domainkit[uvloop]'`. uvicorn's `standard` extra brings it
-too, on Linux and macOS. `EVENT_LOOP` chooses:
+`pip install 'domainkit[uvloop]'`. The `uvicorn` extra brings it too
+(uvicorn's `standard`), on Linux and macOS. `EVENT_LOOP` chooses:
 
 | `EVENT_LOOP` | Loop |
 | --- | --- |
