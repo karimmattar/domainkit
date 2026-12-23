@@ -6,7 +6,7 @@ report's hold but a console and SQL.
 """
 
 import io
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -183,6 +183,31 @@ def test_an_unknown_user_has_no_phone_status(app: App) -> None:
         run_async(phone_status(nobody))
     with pytest.raises(CommandError, match="No user has id"):
         call_command("ciba", "phone", str(nobody), stdout=io.StringIO())
+    with pytest.raises(CommandError, match="No user has id"):
+        call_command(
+            "ciba",
+            "liftreport",
+            str(nobody),
+            "--reason",
+            "support case 2",
+            "--operator",
+            "ops@example.com",
+            stdout=io.StringIO(),
+        )
+
+
+def test_no_cooldown_holds_nothing_back_after_a_report(acting: App) -> None:
+    """``REPORT_COOLDOWN`` of zero: a report never holds the pushes back."""
+    phone = Phone(acting(PHONE))
+    web = acting(REPORT_COOLDOWN=timedelta(0))
+    session = Session(web)
+    session.ask_phone(session.asked()["id"])
+    phone.deny(sign_in_pushes()[-1]["data"]["request_id"], report=True)
+
+    status = run_async(phone_status(phone.user_id))
+
+    assert status.bound_devices == 1
+    assert status.hold is None
 
 
 def test_the_refusal_carries_nothing_without_a_reason() -> None:
@@ -193,3 +218,10 @@ def test_the_refusal_carries_nothing_without_a_reason() -> None:
     told = PhoneUnavailable("pending")
     assert dict(told.extensions()) == {"reason": "pending"}
     assert not told.headers
+    until = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+    dated = PhoneUnavailable("reported", retry_at=until)
+    assert dict(dated.extensions()) == {
+        "reason": "reported",
+        "retry_at": until.isoformat(),
+    }
+    assert not dated.headers  # No ``now``: no ``Retry-After`` to count.

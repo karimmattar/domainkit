@@ -1,6 +1,6 @@
 """One validation path: objects check their own fields' markers, and ``clean()``."""
 
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, Annotated
 from uuid import UUID, uuid4
@@ -327,6 +327,15 @@ def test_a_choice_a_callable_gives_is_read_each_time() -> None:
         LANGUAGES.remove("fr")
     with pytest.raises(InvalidField, match="kind"):
         person.kind = "c"
+
+
+def test_age_leaves_what_is_not_a_date_to_its_type() -> None:
+    """A string, or a datetime, is not judged as an age: its type refuses it."""
+    adult = Age(min=18)
+
+    assert adult.problem("2000-01-01") is None
+    assert adult.problem(datetime(2020, 1, 1, tzinfo=UTC)) is None
+    assert adult.problem(date(2020, 1, 1)) is not None
 
 
 @pytest.mark.parametrize(
