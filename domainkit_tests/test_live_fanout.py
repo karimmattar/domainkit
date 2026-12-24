@@ -133,9 +133,12 @@ async def test_an_event_committed_in_one_process_reaches_the_others_by_postgres(
     """Notified on the database's channel, heard by every listening process."""
     if not database_url.startswith("postgresql"):
         pytest.skip("set DOMAINKIT_TEST_POSTGRES_URL")
+    # A channel of the test's own: another test listening on the same server
+    # (another xdist worker) must not count as this one's listeners.
+    channel = f"live_{uuid4().hex}"
     with override_settings(
         DATABASES={"default": {"URL": database_url}},
-        LIVE_FANOUT={"BACKEND": "postgres"},
+        LIVE_FANOUT={"BACKEND": "postgres", "CHANNEL": channel},
     ):
         here_bus, here, _, there = processes()
 
@@ -143,9 +146,9 @@ async def test_an_event_committed_in_one_process_reaches_the_others_by_postgres(
             async with connections.engine().connect() as checking:
                 count = await checking.scalar(
                     text(
-                        "SELECT count(*) FROM pg_stat_activity "
-                        "WHERE query LIKE 'LISTEN %domainkit_live%'"
-                    )
+                        "SELECT count(*) FROM pg_stat_activity WHERE query LIKE :listen"
+                    ),
+                    {"listen": f"LISTEN %{channel}%"},
                 )
             return bool(count and count >= 2)
 
