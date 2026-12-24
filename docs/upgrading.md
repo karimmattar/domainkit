@@ -79,6 +79,21 @@ until `CIBA.REQUEST_TTL` ends, and approving it does nothing. The kind
 `step_up` itself stays, with its push texts, for a project's own code
 that asks through `ask_signed_in`.
 
+### A route that asks for an act's authorization runs a decorated service
+
+A `ResourceRouter` route with `StepUp(for_=...)` whose service is not
+decorated with `requires_authorization` of that act, which 2.5 let
+through with a warning where the service called a decorated one, is
+refused when it is declared: the application stops at startup with
+`ImproperlyConfigured`, naming the route. Decorate the route's own
+service
+([Decorate the service of a route that asks for an act's authorization](#decorate-the-service-of-a-route-that-asks-for-an-acts-authorization)):
+
+```python
+@requires_authorization(RELABEL_PRODUCT)
+async def relabel(command: Relabel, uow: ShopUnitOfWork) -> None: ...
+```
+
 ## 2.16 to 2.17
 
 2.17 is the last 2.x minor. It changes no table, no setting's default,
