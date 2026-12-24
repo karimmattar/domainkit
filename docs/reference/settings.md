@@ -281,7 +281,7 @@ to 2.x warned of it, `architecture.W001`; ADR 0188).
 | `EXTRA_LAYERS` | `()` | Layer packages of the project's own, such as `ports`, so the two tables here can name them. Up to 8, none a built-in layer. |
 | `FORBIDDEN_LAYERS` | `{}` | More layers of the same domain a layer must not import: `{"ports": ("infrastructure", "api")}`. Every layer named must be built in or in `EXTRA_LAYERS`, and none may forbid itself. Up to 12 layers, each forbidding up to 12. |
 | `PUBLIC_SURFACE` | `()` | More parts of a domain that other domains may import, each starting with a layer, or a module of `LAYER_MODULES`: `("domain.values",)`. |
-| `LAYER_MODULES` | `{}` | Modules of the project's own that are a built-in layer, by name: `{"gateways": "infrastructure"}`. Each is held to that layer's rules, its exceptions, and the warning of what 3.0 refuses, as the layer's own module is. Each names `domain`, `application`, `infrastructure`, or `api`, and is neither a built-in layer or module (`models`) nor in `EXTRA_LAYERS`: a module is one layer. Other domains import one only where `PUBLIC_SURFACE` names it. Up to 64 (*new in 2.10*). |
+| `LAYER_MODULES` | `{}` | Modules of the project's own that are a built-in layer, by name: `{"gateways": "infrastructure"}`. Each is held to that layer's rules and its exceptions, as the layer's own module is. Each names `domain`, `application`, `infrastructure`, or `api`, and is neither a built-in layer or module (`models`) nor in `EXTRA_LAYERS`: a module is one layer. Other domains import one only where `PUBLIC_SURFACE` names it. Up to 64 (*new in 2.10*). |
 
 ```python
 ARCHITECTURE = {
