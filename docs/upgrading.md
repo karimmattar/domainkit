@@ -36,6 +36,35 @@ never published), with each section below.
    for the deployment checks this version adds.
 7. Deploy as usual: [operations.md](operations.md#migrations-in-a-rollout).
 
+## 2.16 to 3.0
+
+3.0 removes what 2.x deprecated
+([versioning.md](versioning.md#deprecated-in-2x)), and makes errors of
+the warnings 2.x said 3.0 refuses. Reach 2.16 first, and clear its
+deprecations (step 2 above) and `check --deploy`'s warnings: each one
+names its fix. Each change below says what to do.
+
+### Security notices are on
+
+`AUTH.SECURITY_NOTICES` is on by default
+([Security notices](auth/logging-in.md#security-notices)): after a
+password reset, a second factor turned on or removed, or an address or
+number replaced, the worker tells the user. It needs
+`domainkit.contrib.messaging` and `domainkit.contrib.mail`, so a project
+without them fails `check` with `auth.E113` until it does one of two
+things:
+
+- installs both, with a worker, and sends the notices; or
+- keeps them off, as 2.x did:
+
+```python
+AUTH = {**AUTH, "SECURITY_NOTICES": False}
+```
+
+A project that set `SECURITY_NOTICES` either way needs no change.
+Projects that `init` writes since 3.0 set it to `False`, with a comment,
+since they install no mail.
+
 ## 2.15 to 2.16
 
 2.16 adds what identityApp's notes asked for, and changes no table and no

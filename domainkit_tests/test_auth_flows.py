@@ -145,7 +145,7 @@ def test_the_settings_are_bounded() -> None:
         PROVED_TTL=timedelta(hours=24),
         RESEND_AFTER=timedelta(seconds=60),
     )
-    assert AuthSettings().SECURITY_NOTICES is False
+    assert AuthSettings().SECURITY_NOTICES is True  # Since 3.0.
     for wrong in (
         {"SIGNUP_TTL": timedelta(minutes=59)},
         {"SIGNUP_TTL": timedelta(days=31)},

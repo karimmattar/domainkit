@@ -108,8 +108,9 @@ def _notice_problems() -> list[str]:
         return [
             CheckMessage(
                 "auth.E113",
-                "AUTH.SECURITY_NOTICES sends mail from the worker: add "
-                f"{', '.join(missing)} to INSTALLED_DOMAINS.",
+                "AUTH.SECURITY_NOTICES, on by default since 3.0, sends mail "
+                f"from the worker: add {', '.join(missing)} to INSTALLED_DOMAINS, "
+                'or turn the notices off: AUTH = {..., "SECURITY_NOTICES": False}.',
             )
         ]
     return []

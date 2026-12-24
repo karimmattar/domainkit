@@ -208,7 +208,7 @@ statuses, and the amendments they name.
 | [0201](0201-hold-the-word-documents-read-at-once-to-one-bound-per-process.md) | Hold the Word documents read at once to one bound per process | Accepted |
 | [0202](0202-seal-a-persons-files-in-authenticated-segments-under-a-key-made-from-theirs.md) | Seal a person's files in authenticated segments under a key made from theirs | Accepted |
 | [0203](0203-let-a-signup-give-optional-fields-a-model-names.md) | Let a signup give optional fields a model names | Accepted |
-| [0204](0204-let-signup-and-password-reset-go-in-steps-a-client-resumes.md) | Let signup and password reset go in steps a client resumes | Accepted |
+| [0204](0204-let-signup-and-password-reset-go-in-steps-a-client-resumes.md) | Let signup and password reset go in steps a client resumes | Accepted; amended 2026-12-24 (at the end) |
 
 ### Decisions still without a record
 

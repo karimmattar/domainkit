@@ -32,6 +32,10 @@ INSTALLED_DOMAINS = [
 # before the first migrate. Other settings files extend this: AUTH = {**AUTH, ...}.
 AUTH: dict[str, object] = {
     "IDENTIFIERS": ("email", "mobile_number"),
+    # Mail after a password reset or a second factor's change needs
+    # domainkit.contrib.mail installed and a worker: then delete this line
+    # (docs/auth/logging-in.md#security-notices).
+    "SECURITY_NOTICES": False,
 }
 ROOT_ROUTER = "config.urls.router"
 # The bank's API, where transfers are sent: a sandbox until deployed
