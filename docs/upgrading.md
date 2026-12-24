@@ -175,6 +175,41 @@ A project that set `SECURITY_NOTICES` either way needs no change.
 Projects that `init` writes since 3.0 set it to `False`, with a comment,
 since they install no mail.
 
+### PDF checks the whole file
+
+`domainkit.http.uploads.PDF` is the checked type, which 2.5 to 2.x named
+`CHECKED_PDF` ([Checking documents](uploads.md#checking-documents), ADR
+0167). `CHECKED_PDF` stays, the same object. This changes a default and
+removes nothing, so 2.x gave no warning of it. A route that lists `PDF`
+now holds each PDF in a temporary file, checks it in a process of its
+own (`UPLOAD_CHECKS`), and refuses, before anything is stored:
+
+- 422 `unsafe_file`: an encrypted PDF (an owner password alone
+  included); JavaScript anywhere; an action run on opening or on an
+  event; an action that launches a program, opens another file or sends
+  data; a link to anything but `http`, `https` or `mailto`; media from a
+  URL; an embedded file; rich media; an XFA form; more than 1,000 pages;
+  pages whose contents decode to more than 64 MiB, or that the decoding
+  policy refuses ("The file is too large or too complex to check.").
+- 422 `unreadable_file`: a PDF a strict reader cannot read from its
+  cross-reference tables, and, as since 2.16, a page whose `/Contents`
+  is neither a stream nor an array of streams, or whose `/Resources` is
+  not a dictionary.
+
+`PDF` needs pypdf, which the `uploads` extra installs since 3.0 (and the
+`documents` extra, as before). To keep 2.x's behaviour for a route,
+reading the first bytes only, list `UNCHECKED_PDF`, which 2.17 adds, so
+the change can be made before the upgrade:
+
+```python
+from domainkit.http.uploads import UNCHECKED_PDF, save_upload
+
+stored = await save_upload(file, types=(UNCHECKED_PDF,), max_size=2_000_000)
+```
+
+Before you deploy, upload a sample of the PDFs your users send to a
+route that lists `PDF`, and look at what it refuses.
+
 ## 2.16 to 2.17
 
 2.17 is the last 2.x minor. It changes no table, no setting's default,

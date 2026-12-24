@@ -17,12 +17,14 @@ A type with an ``inspect`` hook is checked whole before it is stored: the
 upload is held in a temporary file (in memory up to 1 MiB), the hook reads
 it in a process of its own, under the system's limits of memory and time
 (``UPLOAD_CHECKS``), and a file it refuses is never stored (422).
-``CHECKED_PDF``, ``DOCX``, ``XLSX`` and ``PPTX`` ship such hooks
-(``domainkit.inspection``, the ``documents`` extra); ``PDF`` and
-``ZIP`` read the first bytes only. ``receive_upload`` does the same work
-without storing, for a route that stores later (ADR 0167), and may
-remember a file it checked, so that the same content is not checked
-twice, as a twin and its act would (ADR 0175).
+``PDF``, ``DOCX``, ``XLSX`` and ``PPTX`` ship such hooks
+(``domainkit.inspection``: pypdf for ``PDF``, in the ``uploads`` extra
+since 3.0; lxml for the others, in the ``documents`` extra);
+``UNCHECKED_PDF`` and ``ZIP`` read the first bytes only.
+``receive_upload`` does the same work without storing, for a route that
+stores later (ADR 0167), and may remember a file it checked, so that
+the same content is not checked twice, as a twin and its act would
+(ADR 0175).
 
 ``serve`` answers with a stored file from a route, which must say who may
 call it (``Require(...)``, or ``Public`` on purpose), as every route must
@@ -75,6 +77,7 @@ __all__ = [
     "PNG",
     "PPTX",
     "TEXT",
+    "UNCHECKED_PDF",
     "WEBP",
     "XLSX",
     "ZIP",
@@ -210,15 +213,21 @@ PNG: Final = FileType("image/png", ".png", _png)
 JPEG: Final = FileType("image/jpeg", ".jpg", _jpeg)
 GIF: Final = FileType("image/gif", ".gif", _gif)
 WEBP: Final = FileType("image/webp", ".webp", _webp)
-PDF: Final = FileType("application/pdf", ".pdf", _pdf)
+UNCHECKED_PDF: Final = FileType("application/pdf", ".pdf", _pdf)
+"""Any PDF, by its first bytes only: what ``PDF`` was through 2.x (New in 2.17)."""
 ZIP: Final = FileType("application/zip", ".zip", _zip)
 """Any zip file, Office documents included, by its first bytes only."""
 TEXT: Final = FileType("text/plain", ".txt", _text)
 """UTF-8 text, CSV included; it cannot be told apart by its bytes."""
 IMAGES: Final = (PNG, JPEG, GIF, WEBP)
 """Images browsers show; SVG is not one of them, as it can carry scripts."""
-CHECKED_PDF: Final = FileType("application/pdf", ".pdf", _pdf, PdfCheck())
-"""A PDF without scripts, actions, embedded files, XFA or a password (New in 2.5)."""
+PDF: Final = FileType("application/pdf", ".pdf", _pdf, PdfCheck())
+"""A PDF without scripts, actions, embedded files, XFA or a password.
+
+Checked whole since 3.0; ``UNCHECKED_PDF`` reads the first bytes only.
+"""
+CHECKED_PDF: Final = PDF
+"""``PDF``, under the name it had from 2.5, when ``PDF`` was not checked."""
 DOCX: Final = FileType(
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     ".docx",
@@ -244,7 +253,7 @@ OFFICE: Final = (DOCX, XLSX, PPTX)
 """Word, Excel and PowerPoint documents, each checked (New in 2.5)."""
 INLINE_TYPES: Final = frozenset(
     {PNG.content_type, JPEG.content_type, GIF.content_type, WEBP.content_type}
-    | {PDF.content_type}
+    | {UNCHECKED_PDF.content_type}
 )
 """Types ``serve`` may show in the browser rather than download."""
 

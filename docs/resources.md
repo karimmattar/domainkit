@@ -516,7 +516,7 @@ phones.upload_route(
     AttachScan,
     service=attach_scan,
     field="scan",
-    types=(CHECKED_PDF,),
+    types=(PDF,),
     max_size=10_000_000,
     rule=DeviceSigned(),
     before_rules=[Depends(Throttle("30/hour"))],
@@ -677,7 +677,7 @@ max_size=...)` takes a file. The command's `field` receives the
 `StoredUpload` (`domainkit.storage`), stored before the service runs:
 
 ```python
-from domainkit.http.uploads import CHECKED_PDF, OFFICE
+from domainkit.http.uploads import OFFICE, PDF
 from domainkit.storage import StoredUpload
 
 
@@ -692,7 +692,7 @@ products.upload_route(
     AttachContract,
     service=attach_contract,
     field="contract",
-    types=(CHECKED_PDF, *OFFICE),
+    types=(PDF, *OFFICE),
     max_size=10_000_000,
     storage="documents",
     directory="contracts",
@@ -775,11 +775,11 @@ the caller's reach and the rules on the aggregate hold, before a byte of
 the body is read, on the act and on its twin alike:
 
 ```python
-from domainkit.http.uploads import CHECKED_PDF, DOCX
+from domainkit.http.uploads import DOCX, PDF
 
 
 def template_types(request: Request, template: Template) -> tuple[FileType, ...]:
-    return (CHECKED_PDF,) if template.kind == "pdf" else (DOCX,)
+    return (PDF,) if template.kind == "pdf" else (DOCX,)
 
 
 async def template_size(request: Request, template: Template) -> int:
@@ -880,7 +880,7 @@ phones.upload_route(
     AttachScan,
     service=attach_scan,
     field="scan",
-    types=(CHECKED_PDF,),
+    types=(PDF,),
     max_size=lambda request, phone: settings.SCANS_MAX_SIZE,
     body_limit=BeforeRules(scan_body),
     rule=DeviceSigned(),

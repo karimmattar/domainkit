@@ -32,6 +32,7 @@ from domainkit.http.uploads import (
     OFFICE,
     PDF,
     PPTX,
+    UNCHECKED_PDF,
     XLSX,
     ZIP,
     FileType,
@@ -404,22 +405,18 @@ def test_a_pdf_check_reads_a_bounded_number_of_objects(
 
 
 async def test_a_checked_pdf_is_stored_and_a_refused_one_never() -> None:
-    """``CHECKED_PDF`` stores a plain PDF; one with a script is 422, nothing kept.
+    """``PDF`` stores a plain PDF; one with a script is 422, nothing kept.
 
-    ``PDF`` still reads the first bytes only, as it did.
+    ``UNCHECKED_PDF`` reads the first bytes only, as ``PDF`` did in 2.x.
     """
     storage = MemoryStorage()
     scripted = one_page("", "/Annots [4 0 R]", "<< /A << /S /JavaScript /JS (x) >> >>")
 
-    stored = await save_upload(
-        one_page(), types=[CHECKED_PDF], max_size=10**6, storage=storage
-    )
+    stored = await save_upload(one_page(), types=[PDF], max_size=10**6, storage=storage)
     with pytest.raises(UploadRefused) as refused:
-        await save_upload(
-            scripted, types=[CHECKED_PDF], max_size=10**6, storage=storage
-        )
+        await save_upload(scripted, types=[PDF], max_size=10**6, storage=storage)
     head_only = await save_upload(
-        scripted, types=[PDF], max_size=10**6, storage=storage
+        scripted, types=[UNCHECKED_PDF], max_size=10**6, storage=storage
     )
 
     assert stored.content_type == "application/pdf"
@@ -1042,13 +1039,25 @@ async def test_office_types_are_told_apart_by_their_main_part() -> None:
 def test_a_check_without_its_library_names_the_extra(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """``documents``: pypdf for PDFs, lxml for Office documents."""
+    """PDFs need pypdf (``uploads``, since 3.0), Office needs lxml (``documents``)."""
     monkeypatch.setitem(sys.modules, "pypdf", None)
     monkeypatch.setitem(sys.modules, "lxml.etree", None)
 
-    for check, data in ((PdfCheck(), one_page()), (OfficeCheck("docx"), office())):
-        with pytest.raises(ImproperlyConfigured, match=r"domainkit\[documents\]"):
-            check(io.BytesIO(data))
+    with pytest.raises(ImproperlyConfigured, match=r"domainkit\[uploads\]") as pdf:
+        PdfCheck()(io.BytesIO(one_page()))
+    with pytest.raises(ImproperlyConfigured, match=r"domainkit\[documents\]"):
+        OfficeCheck("docx")(io.BytesIO(office()))
+    assert "UNCHECKED_PDF" in str(pdf.value)
+
+
+def test_pdf_is_checked_whole_and_unchecked_pdf_reads_its_first_bytes() -> None:
+    """Since 3.0 ``PDF`` is the checked type; ``CHECKED_PDF`` is the same object."""
+    assert CHECKED_PDF is PDF
+    assert isinstance(PDF.inspect, PdfCheck)
+    assert UNCHECKED_PDF.inspect is None
+    assert UNCHECKED_PDF.content_type == PDF.content_type == "application/pdf"
+    assert UNCHECKED_PDF.matches(b"%PDF-1.7")
+    assert PDF.matches(b"%PDF-1.7")
 
 
 # save_upload's sources, and receive_upload --------------------------------------
@@ -1093,7 +1102,7 @@ async def test_uploads_come_as_bytes_or_a_stream_with_a_name() -> None:
 async def test_sizes_are_held_in_every_form(monkeypatch: pytest.MonkeyPatch) -> None:
     """Bytes over the limit before a byte is read; a stream as it comes; empty."""
     storage = MemoryStorage()
-    checked = (CHECKED_PDF,)
+    checked = (PDF,)
 
     for data, types in (
         (PNG_BYTES, IMAGES),
@@ -1117,13 +1126,11 @@ async def test_a_received_upload_is_checked_and_stored_only_when_asked(
     storage = MemoryStorage()
     data = one_page() + b"%" * 500
 
-    received = await receive_upload(
-        chunks(data, 100), types=[CHECKED_PDF], max_size=10**6
-    )
+    received = await receive_upload(chunks(data, 100), types=[PDF], max_size=10**6)
     unstored = received.unstored()
     stored = await received.store(storage, directory="contracts")
     received.close()
-    head_only = await receive_upload(data, types=[PDF], max_size=10**6)
+    head_only = await receive_upload(data, types=[UNCHECKED_PDF], max_size=10**6)
     head_only.close()
 
     assert unstored.name == ""
@@ -1131,7 +1138,7 @@ async def test_a_received_upload_is_checked_and_stored_only_when_asked(
     assert stored.name.startswith("contracts/")
     assert stored.sha256 == unstored.sha256 == received.sha256
     assert storage.files[stored.name] == data
-    assert head_only.kind is PDF
+    assert head_only.kind is UNCHECKED_PDF
     with pytest.raises(ValueError, match="needs the types"):
         await receive_upload(data, types=[], max_size=10)
 

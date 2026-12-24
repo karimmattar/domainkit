@@ -22,7 +22,7 @@ from domainkit.contrib.keys import shred_subject
 from domainkit.db import connections
 from domainkit.encryption import DecryptionFailed
 from domainkit.exceptions import ImproperlyConfigured
-from domainkit.http.uploads import PDF, save_upload, serve
+from domainkit.http.uploads import UNCHECKED_PDF, save_upload, serve
 from domainkit.keys.ring import keyring
 from domainkit.management import call_command
 from domainkit.management.base import run_async
@@ -232,7 +232,7 @@ async def test_a_sealed_file_is_served_opened_and_an_upload_stored_sealed(
     with project(database_url, tmp_path):
         storage = SealedStorage(kept, subject=ANN)
         stored = await save_upload(
-            content, types=[PDF], max_size=len(content), storage=storage
+            content, types=[UNCHECKED_PDF], max_size=len(content), storage=storage
         )
         assert stored.size == len(content)
         assert content[:64] not in kept.files[stored.name]
@@ -320,7 +320,7 @@ def test_an_upload_route_stores_the_file_sealed_for_the_aggregate_reached(
         AttachManual,
         service=Run().attach,
         field="manual",
-        types=[PDF],
+        types=[UNCHECKED_PDF],
         max_size=10_000,
         storage=sealed,
         path="/manual",

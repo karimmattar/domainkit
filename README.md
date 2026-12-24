@@ -52,8 +52,8 @@ in an HSM); `cloud` (S3, GCS, and Azure storage, and SQS); `audit` (the
 audit trail's signed checkpoints); `immudb` (ledgers); `redis` (shared
 caches and rate limits, and Redis Streams); `rabbitmq`, `nats`, `kafka`
 (the worker's brokers); `metrics`, `tracing` (Prometheus and
-OpenTelemetry); `uploads` (multipart forms); `images` (thumbnails);
-`documents` (PDF and Word documents, and their upload checks);
+OpenTelemetry); `uploads` (multipart forms, and the PDF check since 3.0); `images` (thumbnails);
+`documents` (PDF and Word documents, and the Office upload checks);
 `httpclient` (outgoing HTTP calls); `webhooks`; `push` (push
 notifications); `testing` (the pytest plugin); `tzdata` (time zones
 where the system has none); `uvloop` (a faster event loop); `granian`

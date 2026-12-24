@@ -17,9 +17,9 @@ from domainkit.http.uploads import (
     GIF,
     IMAGES,
     JPEG,
-    PDF,
     PNG,
     TEXT,
+    UNCHECKED_PDF,
     WEBP,
     ZIP,
     StoredUpload,
@@ -228,7 +228,7 @@ async def test_large_uploads_stream_in_chunks(fresh_storages: None) -> None:
         (b"GIF89a....", GIF),
         (b"GIF87a....", GIF),
         (b"RIFF\x10\0\0\0WEBPVP8 ", WEBP),
-        (PDF_BYTES, PDF),
+        (PDF_BYTES, UNCHECKED_PDF),
         (b"PK\x03\x04rest", ZIP),
         (b"PK\x05\x06", ZIP),
         (b"RIFF\x10\0\0\0WAVE", None),
@@ -242,7 +242,7 @@ async def test_large_uploads_stream_in_chunks(fresh_storages: None) -> None:
 )
 def test_types_are_known_by_their_first_bytes(head: bytes, expected: object) -> None:
     """Each signature, and near misses."""
-    assert sniff(head, [PNG, JPEG, GIF, WEBP, PDF, ZIP]) is expected
+    assert sniff(head, [PNG, JPEG, GIF, WEBP, UNCHECKED_PDF, ZIP]) is expected
 
 
 @pytest.mark.parametrize(

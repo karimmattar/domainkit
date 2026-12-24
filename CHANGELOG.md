@@ -43,6 +43,13 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   `account_router`'s signup or password reset routes, they answer in
   steps. `init` mounts neither, and installs no mail. The library's
   default stays off, so existing projects answer as before.
+- **Breaking:** `domainkit.http.uploads.PDF` checks the whole file, as
+  `CHECKED_PDF` did (ADR 0167): a route that lists it refuses encrypted
+  PDFs, scripts, actions, embedded files, XFA forms, and PDFs a strict
+  reader cannot read, before anything is stored. `CHECKED_PDF` stays, the
+  same object. `UNCHECKED_PDF` reads the first bytes only, as `PDF` did.
+  pypdf joins the `uploads` extra, which `PDF` needs
+  ([upgrading.md](docs/upgrading.md#pdf-checks-the-whole-file)).
 
 ### Deprecated
 
