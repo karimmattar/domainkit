@@ -1,5 +1,6 @@
 """The unit of work over users, groups, and permissions."""
 
+import warnings
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
@@ -7,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from domainkit.db import SqlAlchemyUnitOfWork
 from domainkit.ddd import DeferredTask, DomainEvent
+from domainkit.deprecation import DomainkitDeprecationWarning
 
 from .repositories import (
     AuthorizationStore,
@@ -48,7 +50,7 @@ class AuthUnitOfWork(SqlAlchemyUnitOfWork):
     signups: SignupStore
     pending_identifiers: PendingIdentifierStore
     step_ups: StepUpStore
-    sca: ScaStore
+    _sca: ScaStore
     authorizations: AuthorizationStore
     passwords: PasswordHistoryStore
     step_flows: StepFlowStore
@@ -64,10 +66,23 @@ class AuthUnitOfWork(SqlAlchemyUnitOfWork):
         self.signups = SignupStore(session)
         self.pending_identifiers = PendingIdentifierStore(session)
         self.step_ups = StepUpStore(session)
-        self.sca = ScaStore(session)
+        self._sca = ScaStore(session)
         self.authorizations = AuthorizationStore(session)
         self.passwords = PasswordHistoryStore(session)
         self.step_flows = StepFlowStore(session)
+
+    @property
+    def sca(self) -> ScaStore:
+        """auth.sca's transactions: deprecated with auth.sca (2.17), gone in 3.0."""
+        warnings.warn(
+            "AuthUnitOfWork.sca is deprecated with auth.sca: declare the payment "
+            "as an Action, whose authorizations are AuthUnitOfWork.authorizations; "
+            'see docs/upgrading.md, "Move from auth.sca to action authorizations". '
+            "It is removed in domainkit 3.0.",
+            DomainkitDeprecationWarning,
+            stacklevel=2,
+        )
+        return self._sca
 
     async def _stage(
         self, events: Sequence[DomainEvent], tasks: Sequence[DeferredTask]

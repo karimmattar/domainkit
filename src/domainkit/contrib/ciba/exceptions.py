@@ -8,13 +8,21 @@ the OIDC token endpoint in OAuth's format, by their ``oauth_error``.
 """
 
 import math
+import warnings
 from datetime import datetime
-from typing import ClassVar, Final, Literal
+from typing import TYPE_CHECKING, ClassVar, Final, Literal
 
 from fastapi import status
 
+from domainkit.deprecation import DomainkitDeprecationWarning
 from domainkit.exceptions import DomainkitError
 from domainkit.http.errors import APIError
+
+if TYPE_CHECKING:
+    from ._sca_errors import TransactionClosed as TransactionClosed
+    from ._sca_errors import (
+        TransactionNeedsOtherFactors as TransactionNeedsOtherFactors,
+    )
 
 __all__ = [
     "AccessDenied",
@@ -114,34 +122,6 @@ class PhoneUnavailable(APIError):
         )
         self.reason = reason
         self.retry_at = retry_at
-
-
-class TransactionClosed(APIError):
-    """The transaction was confirmed or used already, or expired (409)."""
-
-    def __init__(self) -> None:
-        """Use status 409 and the code ``transaction_closed``."""
-        super().__init__(
-            status.HTTP_409_CONFLICT,
-            "This transaction was confirmed already, or expired; start it again.",
-            code="transaction_closed",
-        )
-
-
-class TransactionNeedsOtherFactors(APIError):
-    """``AUTH.SCA.METHODS`` asks for more than the phone's key proves (409).
-
-    A bound device proves ``hwk``, which stands for an authenticator's code
-    (``otp``) and nothing else: confirm with ``/sca/{id}/confirm`` instead.
-    """
-
-    def __init__(self) -> None:
-        """Use status 409 and the code ``transaction_needs_other_factors``."""
-        super().__init__(
-            status.HTTP_409_CONFLICT,
-            "This transaction needs your password too: confirm it on this page.",
-            code="transaction_needs_other_factors",
-        )
 
 
 class PhoneEnrollmentRequired(APIError):
@@ -334,3 +314,34 @@ def invalid_client(description: str, *, basic: bool = False) -> OAuthError:
         status_code=status.HTTP_401_UNAUTHORIZED,
         headers={"WWW-Authenticate": 'Basic realm="ciba"'} if basic else None,
     )
+
+
+SCA_ERRORS: Final = frozenset({"TransactionClosed", "TransactionNeedsOtherFactors"})
+"""The refusals of the phone's transactions routes, deprecated with auth.sca."""
+
+
+def sca_error_warning(path: str) -> str:
+    """What reading ``path``, one of ``SCA_ERRORS``, warns (2.17)."""
+    return (
+        f"{path} is deprecated with auth.sca: only the phone's transactions "
+        "routes raise it. Declare the payment as an Action and have the phone "
+        "confirm it (POST /app-sign-in/authorizations/{id}), whose refusals are "
+        "action authorizations' own; see docs/upgrading.md, \"Move from auth.sca "
+        'to action authorizations". It is removed in domainkit 3.0.'
+    )
+
+
+def __getattr__(name: str) -> type[APIError]:
+    """A refusal of ``SCA_ERRORS``, the same class; warned of (2.17)."""
+    if name not in SCA_ERRORS:
+        msg = f"module {__name__!r} has no attribute {name!r}"
+        raise AttributeError(msg)
+    from . import _sca_errors
+
+    warnings.warn(
+        sca_error_warning(f"{__name__}.{name}"),
+        DomainkitDeprecationWarning,
+        stacklevel=2,
+    )
+    error: type[APIError] = getattr(_sca_errors, name)
+    return error
