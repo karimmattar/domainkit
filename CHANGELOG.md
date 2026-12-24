@@ -10,6 +10,14 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ## [Unreleased]
 
+### Added
+
+- `domainkit.http.uploads.UNCHECKED_PDF`, the same type as `PDF`: 3.0
+  makes `PDF` check the whole file, as `CHECKED_PDF` does, and keeps the
+  first-bytes type under this name. A route that should keep taking any
+  PDF lists it now, and needs no change at 3.0
+  ([upgrading.md](docs/upgrading.md#name-the-pdfs-30-will-not-check)).
+
 ### Deprecated
 
 - The rest of `auth.sca`, which 3.0 removes with it but which did not warn

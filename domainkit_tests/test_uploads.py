@@ -417,3 +417,11 @@ def test_file_routes_must_say_who_may_call_them() -> None:
         """Serve to users who logged in."""
 
     assert open_routes(app) == ["GET /open/{name}"]
+
+
+def test_unchecked_pdf_names_the_type_pdf_is_until_3_0() -> None:
+    """``UNCHECKED_PDF`` is ``PDF``: the name 3.0 keeps for the first bytes."""
+    from domainkit.http.uploads import PDF, UNCHECKED_PDF
+
+    assert UNCHECKED_PDF is PDF
+    assert UNCHECKED_PDF.inspect is None

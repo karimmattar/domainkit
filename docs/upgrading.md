@@ -59,6 +59,15 @@ uses none of them. The table there names what takes each one's place.
 `pytest -W error::domainkit.deprecation.DomainkitDeprecationWarning`
 finds each use.
 
+### Name the PDFs 3.0 will not check
+
+3.0 makes `domainkit.http.uploads.PDF` check the whole file, as
+`CHECKED_PDF` does ([Checking documents](uploads.md#checking-documents)).
+2.17 adds `UNCHECKED_PDF`, the same type as `PDF` today. A route that
+should keep taking any PDF by its first bytes lists `UNCHECKED_PDF`
+instead of `PDF`; one that should be checked lists `CHECKED_PDF`. Either
+way, nothing changes on 2.17, and nothing more at 3.0.
+
 ## 2.15 to 2.16
 
 2.16 adds what identityApp's notes asked for, and changes no table and no

@@ -268,6 +268,7 @@ Receiving uploaded files, and serving stored ones, safely.
 - `PNG`: A type of file a route accepts, and how to recognize its first bytes.
 - `PPTX`: A PowerPoint presentation without macros, objects or outside links (New in 2.5).
 - `TEXT`: UTF-8 text, CSV included; it cannot be told apart by its bytes.
+- `UNCHECKED_PDF`: ``PDF``, under the name it keeps in 3.0, where ``PDF`` checks (New in 2.17).
 - `WEBP`: A type of file a route accepts, and how to recognize its first bytes.
 - `XLSX`: An Excel workbook without macros, objects or outside links (New in 2.5).
 - `ZIP`: Any zip file, Office documents included, by its first bytes only.
