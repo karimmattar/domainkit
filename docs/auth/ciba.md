@@ -125,9 +125,9 @@ expired, and unknown answer as a poll does. A wait never redeems the
 request, nor counts as a poll, so a page that waits is never slowed
 down: it redeems an approved request with `/token` or `/session`. The
 wait reads the request every second, and at once when the approval
-commits in its own process. `/app-sign-in/authorizations/wait`,
-`/app-sign-in/transactions/wait` and `/app-sign-in/step-up/wait` do the
-same for a session's asks, from that session only.
+commits in its own process. `/app-sign-in/authorizations/wait` and
+`/app-sign-in/transactions/wait` do the same for a session's asks, from
+that session only.
 
 ## How a sign-in works
 
@@ -180,7 +180,7 @@ so the user knows what asks before opening the app:
 | `sign_in` | Approve sign-in? | Open the app to approve or deny it. |
 | `authorization` (an act) | Approve an action? | Open the app to see what it is, and approve or deny it. |
 | `transaction` | Approve a transaction? | Open the app to see its amount and payee, and approve or deny it. |
-| `step_up` (deprecated) | Confirm it's you? | Open the app to see what for, and approve or deny it. |
+| `step_up` (`ask_signed_in` alone since 3.0) | Confirm it's you? | Open the app to see what for, and approve or deny it. |
 
 domainkit's catalogs have them in Arabic (`هل توافق على تسجيل الدخول؟`,
 `هل توافق على الإجراء؟`, ...). `PUSH_TEXTS` gives a kind words of your
@@ -218,7 +218,8 @@ device_signature_refused`.
 A request shows:
 
 - `kind`: `sign_in`, `authorization` (one act of a signed-in session),
-  `transaction`, `step_up` ([below](#asking-the-phone-from-a-signed-in-session)),
+  `transaction`, `step_up` (asked through `ask_signed_in`; 3.0 removed
+  its route, [below](#the-pages-words-and-a-window-removed-in-30)),
   or `device` ([A new phone asks to be bound](#a-new-phone-asks-to-be-bound));
 - `client`: the name of the service that asks, or `null` for your own
   pages;
@@ -442,12 +443,9 @@ is bound to its credentials.
 | `POST /auth/app-sign-in/transactions/token` | `{"request"}` | `{"authorization", "expires_at"}`, as `/auth/sca/{id}/confirm` answers; or a poll's answer. |
 | `POST /auth/app-sign-in/transactions/wait` | `{"request"}` | As `/app-sign-in/wait`, for this session's transaction. |
 | `POST /auth/app-sign-in/transactions/cancel` | `{"request"}` | `204`: this session's transaction withdrawn. |
-| `POST /auth/app-sign-in/step-up` | `{"message"}` | Deprecated ([below](#the-pages-words-and-a-window-deprecated)): `request`, `expires_in`, `interval`, `match_code`. |
-| `POST /auth/app-sign-in/step-up/token` | `{"request"}` | Deprecated: the step-up, `amr` `["hwk"]`, as `/auth/step-up` answers it; or a poll's answer. |
-| `POST /auth/app-sign-in/step-up/wait` | `{"request"}` | Deprecated: as `/app-sign-in/wait`, for this session's step-up. |
 
-A handle redeems only as what it was asked for: an act's or a step-up's
-is never a login, and a login request never steps a session up. Staff acting as the
+A handle redeems only as what it was asked for: an act's or a
+transaction's is never a login, and a login request never confirms an act. Staff acting as the
 user cannot ask their phone (`401 reauthentication_required`). A user
 whose phone cannot be asked now (none bound, `MAX_PENDING` waiting, twice
 as many unanswered asks within `REQUEST_TTL`, withdrawn ones too, or a
@@ -562,43 +560,21 @@ that amount and payee, once. A transaction whose `AUTH.SCA.METHODS` asks
 for the password too is refused with `409 transaction_needs_other_factors`:
 a key in the phone proves possession, not what the user knows.
 
-### The page's words, and a window: deprecated
+### The page's words, and a window: removed in 3.0
 
-`POST /app-sign-in/step-up` takes words the page chose (`{"message"}`, at
-most 64 printable characters, such as `"Add payee DE89 3704 0044"`), and
-the phone lists the request with `kind` `step_up` and the message in
-`binding_message`. Once approved, with the page's number under
-`NUMBER_MATCHING`, `POST /app-sign-in/step-up/token` steps the session
-up: it proves `hwk`, which stands for an authenticator's code, so every
-route behind `StepUp(max_age=...)` lets it through, as after
-`/auth/step-up`, with any arguments, until `max_age` passes.
+Until 3.0, `POST /app-sign-in/step-up` took words the page chose
+(`{"message"}`), the phone listed them as a `step_up`, and once approved,
+`POST /app-sign-in/step-up/token` stepped the session up: it proved
+`hwk`, so every route behind `StepUp(max_age=...)` let it through, with
+any arguments, until `max_age` passed. Nothing tied the page's words to
+what the session did next. 2.4 deprecated the three routes (with their
+`wait`), and 3.0 removed them: they answer 404.
 
-```python
-from datetime import timedelta
-
-from fastapi import Depends
-
-from domainkit.contrib.auth import StepUp
-from domainkit.http.access import Require
-
-
-@router.post("/payees", dependencies=[Depends(Require(StepUp(timedelta(minutes=5))))])
-async def add_payee(payee: PayeeIn) -> PayeeOut: ...
-```
-
-Nothing ties the page's words to what the session does next. The phone
-says "Add payee DE89...", and the server allows every guarded change for
-five minutes; a copy of the session that asks in words of its own needs
-only the user's tap and the page's number.
-
-Both routes are deprecated in 2.4, and 3.0 removes them. Through 2.x they
-work as before, answer with `Deprecation: @1794700800` (RFC 9745) and a
-`Link` to this section (`rel="deprecation"`), and the asking route warns
-once a process (`DomainkitDeprecationWarning`). Declare the act as an
-`Action` instead, put `StepUp(for_=...)` on its route, and have the phone
-confirm it ([above](#confirming-one-act)): the phone then shows the
-server's words, and its approval is worth that act, with its arguments,
-once ([Upgrading](../upgrading.md#move-from-the-phones-free-text-step-up-to-action-authorizations)).
+Declare the act as an `Action` instead, put `StepUp(for_=...)` on its
+route, and have the phone confirm it ([above](#confirming-one-act)): the
+phone then shows the server's words, and its approval is worth that act,
+with its arguments, once
+([Upgrading](../upgrading.md#the-phones-free-text-step-up-is-gone)).
 The framework's own back-office acts have built-in actions for this
 (since 2.5): the admin API's changes (`AUTH["ADMIN_ACTION"]`) and a
 request's steps (`APPROVALS["SUBMIT_ACTION"]`, `APPROVE_ACTION`,

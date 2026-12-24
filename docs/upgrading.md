@@ -62,6 +62,23 @@ A rule of `ARCHITECTURE` that names an old path still covers the new
 one, and the client's logger keeps its name, `domainkit.http.client`:
 neither setting needs a change.
 
+### The phone's free-text step-up is gone
+
+`POST /auth/app-sign-in/step-up`, its `token` and its `wait`, deprecated
+in 2.4, answer 404: the phone approved the page's words, and the
+approval opened a window for every guarded act. Declare each act the
+page asked it for as an `Action`, put `StepUp(for_=...)` on its route,
+and have the phone confirm it at `/auth/app-sign-in/authorizations/{id}`
+([Move from the phone's free-text step-up](#move-from-the-phones-free-text-step-up-to-action-authorizations)).
+For the framework's own back-office acts, turn on their built-in
+actions (`AUTH["ADMIN_ACTION"]`, `APPROVALS["SUBMIT_ACTION"]` and the
+others, [actions.md](auth/actions.md#the-frameworks-own-acts-the-admin-api-and-approvals)).
+
+A step-up the phone was asked just before the deploy is listed on it
+until `CIBA.REQUEST_TTL` ends, and approving it does nothing. The kind
+`step_up` itself stays, with its push texts, for a project's own code
+that asks through `ask_signed_in`.
+
 ## 2.16 to 2.17
 
 2.17 is the last 2.x minor. It changes no table, no setting's default,

@@ -19,6 +19,13 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   ([upgrading.md](docs/upgrading.md#the-outgoing-clients-28-paths-are-gone),
   ADR 0195). A project's layer rule that names an old path still covers
   the new one, and the client's logger keeps its name.
+- **Breaking:** the phone's free-text step-up, `POST
+  /auth/app-sign-in/step-up` and its `token` and `wait` routes,
+  deprecated in 2.4: they answer 404. Ask for an action authorization of
+  the act, and have the phone confirm it at
+  `/auth/app-sign-in/authorizations/{id}`
+  ([upgrading.md](docs/upgrading.md#the-phones-free-text-step-up-is-gone),
+  ADR 0144). The kind `step_up` stays for `ask_signed_in`.
 
 ## [2.17.0] - 2026-12-24
 

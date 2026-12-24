@@ -26,7 +26,6 @@ from domainkit_tests.test_ciba_authorizations import (
     approve,
     asked_of_the_phone,
 )
-from domainkit_tests.test_ciba_step_up import FREE_TEXT_STEP_UP
 
 __all__ = ["acting", "app"]  # The fixtures the tests take.
 
@@ -159,28 +158,6 @@ def test_a_denied_or_unknown_request_answers_as_a_poll_does(app: App) -> None:
     denied = wait(web, started["request"])
     assert (denied.status_code, denied.json()["code"]) == (400, "access_denied")
     assert wait(web, "not-a-handle").json()["code"] == "sign_in_unknown"
-
-
-@FREE_TEXT_STEP_UP  # The free-text step-up is deprecated (ADR 0144).
-def test_a_step_up_waits_for_the_session_that_asked_only(app: App) -> None:
-    """Another session cannot wait on its handle; the one that asked can."""
-    web = app(NUMBER_MATCHING=False, WAIT_SECONDS=1)
-    phone = Phone(app(PHONE))
-    asked = web.post(
-        "/auth/app-sign-in/step-up",
-        json={"message": "Change the payee"},
-        headers=phone.headers,
-    )
-    assert asked.status_code == 200, asked.json()
-    handle = asked.json()["request"]
-
-    mine = wait(web, handle, "step-up/wait", **phone.headers)
-    assert mine.json() == {"status": "pending"}
-    other = Phone(app(PHONE), "bob")
-    theirs = wait(web, handle, "step-up/wait", **other.headers)
-    assert theirs.json()["code"] == "sign_in_unknown"
-    anonymous = wait(web, handle, "step-up/wait")
-    assert anonymous.status_code == 401
 
 
 # An act the phone confirms (ADR 0144): each back-office change asks one.

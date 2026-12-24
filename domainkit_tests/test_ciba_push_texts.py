@@ -4,6 +4,8 @@ Every push said "Approve sign-in?": a step-up, a transaction, and an act
 too. Each kind now has its own title and body, translated by domainkit's
 catalogs; ``PUSH_TEXTS`` names a kind's, and a ``PUSH_TITLE`` or
 ``PUSH_BODY`` a project set still stands for every kind it names none for.
+3.0 removed the route that asked a step-up (``/app-sign-in/step-up``); the
+kind keeps its words, for ``ask_signed_in``.
 """
 
 import pytest
@@ -16,7 +18,7 @@ from domainkit.i18n import gettext, override
 from domainkit_tests.test_auth_sca import SCA_DEPRECATED
 from domainkit_tests.test_ciba import PHONE, App, Phone, app, sign_in_pushes, start_push
 from domainkit_tests.test_ciba_authorizations import Session, acting
-from domainkit_tests.test_ciba_step_up import FREE_TEXT_STEP_UP, ask, transaction_of
+from domainkit_tests.test_ciba_step_up import transaction_of
 
 __all__ = ["acting", "app"]  # The fixtures the tests take.
 
@@ -50,11 +52,10 @@ def pushed_texts() -> list[tuple[str, str]]:
 
 
 def ask_each_kind(web: App, phone: Phone, username: str = "alice") -> None:
-    """A sign-in, a step-up, a transaction, and an act of ``username``'s."""
+    """A sign-in, a transaction, and an act of ``username``'s."""
     client = web()
     session = Session(client, username)
     start_push(client, username)
-    assert ask(client, session.headers).status_code == 200
     challenge = transaction_of(phone.user_id)
     asked = client.post(
         f"/auth/app-sign-in/transactions/{challenge}", headers=session.headers
@@ -64,22 +65,20 @@ def ask_each_kind(web: App, phone: Phone, username: str = "alice") -> None:
 
 
 @SCA_DEPRECATED
-@FREE_TEXT_STEP_UP
 def test_each_kind_of_request_is_pushed_with_its_own_words(acting: App) -> None:
-    """Four kinds, four titles; the data still names the request alone."""
+    """Three kinds, three titles; the data still names the request alone."""
     phone = Phone(acting(PHONE))
     acting(MAX_PENDING=5)
 
     ask_each_kind(acting, phone)
 
-    assert pushed_texts() == [SIGN_IN, STEP_UP, TRANSACTION, ACT]
+    assert pushed_texts() == [SIGN_IN, TRANSACTION, ACT]
     assert [set(push["data"]) for push in sign_in_pushes()] == [
         {"type", "request_id"}
-    ] * 4
+    ] * 3
 
 
 @SCA_DEPRECATED
-@FREE_TEXT_STEP_UP
 def test_the_words_are_in_the_users_language(
     acting: App, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -91,8 +90,7 @@ def test_the_words_are_in_the_users_language(
     ask_each_kind(acting, phone, "rana")
 
     assert pushed_texts() == [
-        IN_ARABIC[kind]
-        for kind in ("sign_in", "step_up", "transaction", "authorization")
+        IN_ARABIC[kind] for kind in ("sign_in", "transaction", "authorization")
     ]
     with override("ar"):
         assert {
@@ -102,7 +100,6 @@ def test_the_words_are_in_the_users_language(
 
 
 @SCA_DEPRECATED
-@FREE_TEXT_STEP_UP
 def test_a_projects_push_title_and_body_still_stand_for_every_kind(
     acting: App,
 ) -> None:
@@ -118,7 +115,6 @@ def test_a_projects_push_title_and_body_still_stand_for_every_kind(
 
     assert pushed_texts() == [
         ("Approve?", SIGN_IN[1]),
-        ("Approve?", STEP_UP[1]),
         ("Approve?", TRANSACTION[1]),
         ("Approve this act?", ACT[1]),
     ]

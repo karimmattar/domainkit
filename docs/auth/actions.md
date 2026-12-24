@@ -1135,7 +1135,7 @@ actions too, each off by default. Turned on, each route asks for an
 authorization of its act in place of a step-up window, and has a twin
 that asks for one, so a project needs neither a window on those routes
 nor the phone's free-text step-up
-([deprecated](ciba.md#the-pages-words-and-a-window-deprecated)): the
+([removed in 3.0](ciba.md#the-pages-words-and-a-window-removed-in-30)): the
 phone confirms each act as it confirms any other.
 
 | Setting | Action | The act, and what is shown | Twins |
