@@ -52,7 +52,7 @@ Enforce the dependency rules of a domain-driven package layout.
 - `Violation`: One import that breaks a rule.
 - `check_domain`: Return the rule violations in domain `package`.
 - `check_domains`: Check every domain in `installed`, under `rules` (the project's).
-- `layer_warnings`: Imports the rules let through in 2.x and 3.0 refuses (`architecture.W001`).
+- `layer_warnings`: Nothing since 3.0: what it warned of is `check_domains`'s error now. Deprecated in 3.0, removed in 4.0.
 
 ## `domainkit.checks`
 
@@ -450,7 +450,6 @@ pytest plugin for domainkit projects: test settings, databases, clients.
 - `authorize_act`: Ask for an authorization of the act at `url`, and confirm it; return it.
 - `browser_session_for`: Return the headers of a browser signed in as `user`, a user stored already.
 - `confirm_authorization`: Confirm the action authorization `authorization_id`; return `<id>.<code>`.
-- `confirm_sca`: Confirm SCA `challenge` with a code of `app`; return the authorization.
 - `enrol_totp`: Turn on an authenticator app for `client`'s user; return the app.
 - `freeze_time`: Return a clock frozen at `when` (default: now), for a `with` block.
 - `migrated_database`: Make, migrate, and later drop the test databases; yield the default's URL.

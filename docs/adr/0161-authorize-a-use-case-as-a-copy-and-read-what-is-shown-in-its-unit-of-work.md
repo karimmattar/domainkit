@@ -1,6 +1,6 @@
 # 0161. Authorize a use case as a copy, and read what is shown in its unit of work
 
-- Status: Accepted
+- Status: Accepted; amended 2026-12-23 (at the end)
 - Date: 2026-11-16
 
 ## Context
@@ -187,3 +187,13 @@ For what `show` reads in:
    <https://www.rfc-editor.org/rfc/rfc9470>
 7. Django REST framework, "Forcing authentication":
    <https://www.django-rest-framework.org/api-guide/testing/#forcing-authentication>
+
+## Amendment (2026-12-23): 3.0 refuses an undecorated service
+
+As decided above, 3.0 refuses a route that asks `StepUp(for_=P)` and runs
+a service without the mark of `requires_authorization`, where 2.5 to 2.x
+warned: `service_problem` names it, and the route is refused when it is
+declared (`ImproperlyConfigured`), so the application stops at startup
+and names the route. A service that calls a decorated one spends `P`
+only through it, and `check` cannot see that; the mark on the route's own
+service is what the router reads.

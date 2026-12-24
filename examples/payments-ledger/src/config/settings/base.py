@@ -33,6 +33,11 @@ INSTALLED_DOMAINS = [
 # before the first migrate. Other settings files extend this: AUTH = {**AUTH, ...}.
 AUTH: dict[str, object] = {
     "IDENTIFIERS": ("email", "mobile_number"),
+    # Notices after a password reset, a second factor's change, or to a
+    # replaced address or number need domainkit.contrib.mail installed
+    # and a worker: then delete this line
+    # (docs/auth/logging-in.md#security-notices).
+    "SECURITY_NOTICES": False,
 }
 ROOT_ROUTER = "config.urls.router"
 # /docs, /redoc, and /openapi.json follow DEBUG: on locally, off when

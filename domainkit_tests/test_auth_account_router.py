@@ -34,7 +34,6 @@ def test_it_mounts_what_the_installed_apps_name(app: App) -> None:
         "mfa",
         "tokens",
         "step-up",
-        "sca",
         "authorizations",
         "recovery",
         "signup",
@@ -47,7 +46,6 @@ def test_it_mounts_what_the_installed_apps_name(app: App) -> None:
         "/mfa/totp",
         "/tokens",
         "/step-up",
-        "/sca/{challenge_id}/confirm",
         "/authorizations/{authorization_id}/confirm",
         "/password-reset",
         "/devices",
@@ -66,6 +64,19 @@ def test_a_project_includes_and_excludes_by_name(app: App) -> None:
     assert "/tokens" not in chosen
     assert "/devices" not in chosen
     assert "/login" in chosen
+
+
+def test_sca_left_out_is_nothing_and_asked_for_is_refused(app: App) -> None:
+    """3.0 removed auth.sca's routes: ``exclude`` may still name them."""
+    app()
+
+    left_out = paths(account_router(exclude=["sca"]))
+    with pytest.raises(ImproperlyConfigured, match=r"removed in 3\.0") as asked:
+        account_router(include=["sca"])
+
+    assert left_out == paths(account_router())
+    assert not any(path.startswith("/sca") for path in left_out)
+    assert "'authorizations'" in str(asked.value)
 
 
 def test_sessions_and_recovery_follow_what_serves_them(app: App) -> None:

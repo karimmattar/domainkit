@@ -34,7 +34,7 @@ LIMITS_API: Final = Shape(
         ],
         "ROOT_ROUTER": "domainkit_tests.sample_limits_routes.router",
         "MIDDLEWARE": ["domainkit.http.locale.LocaleMiddleware", *MIDDLEWARE[:-1]],
-        "AUTH": {"PASSWORD_HASHERS": [FAST_HASHER]},
+        "AUTH": {"PASSWORD_HASHERS": [FAST_HASHER], "SECURITY_NOTICES": False},
         "ERROR_FORMAT": "problem+json",
         "ACCOUNTING": {"REQUIRE_PERIOD": False},
     },

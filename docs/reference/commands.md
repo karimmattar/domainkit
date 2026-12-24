@@ -529,7 +529,8 @@ python manage.py runserver 0.0.0.0:8000 --server granian
 ```
 
 `runserver` starts a development server for `ASGI_APPLICATION`, on
-uvicorn or Granian (the `granian` extra). It restarts when your code
+uvicorn (the `uvicorn` extra) or Granian (the `granian` extra). Without
+the server's extra it stops and names it. It restarts when your code
 changes. `RUNSERVER_SERVER = "granian"` in the development settings
 serves with Granian without `--server`. In production, run `serve`.
 
@@ -553,7 +554,8 @@ python manage.py serve --uds /run/api.sock
 ```
 
 `serve` starts the production server for `ASGI_APPLICATION`: Granian
-where the `granian` extra is installed, else uvicorn, with the options
+where the `granian` extra is installed, else uvicorn (the `uvicorn`
+extra; without either it stops and names them), with the options
 of [Server limits](servers.md). `SERVE` sets the server, its worker
 processes, and its limits; `WEB_CONCURRENCY` sets the processes unless
 `SERVE["WORKERS"]` does ([The `serve` command](servers.md#the-serve-command)).
