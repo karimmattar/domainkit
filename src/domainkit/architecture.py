@@ -19,8 +19,7 @@ domain layer), ``controllers.py`` (application), ``models.py``
 - ``infrastructure``: no ``api`` code and no web libraries. It calls other
   services through ``domainkit.outbound`` (the outgoing HTTP client):
   calling another service is what an adapter does. Of ``domainkit.http``
-  it may import the client's 2.8 path (``domainkit.http.client``, ADR
-  0195); the checks and storing of uploads (``domainkit.http.uploads``),
+  it may import the checks and storing of uploads (``domainkit.http.uploads``),
   which a file gateway runs on what its route hands it, typed as
   ``Upload`` rather than Starlette's ``UploadFile`` (ADR 0177); and the
   problems a route raises (``domainkit.http.problems``: ``APIError``,
@@ -93,7 +92,6 @@ FORBIDDEN_LIBRARIES: Final = {
 
 ALLOWED_MODULES: Final = {
     "infrastructure": (
-        "domainkit.http.client",
         "domainkit.outbound.client",
         "domainkit.http.uploads",
         "domainkit.http.problems",
@@ -102,11 +100,11 @@ ALLOWED_MODULES: Final = {
 """Modules a layer may import although a library it must not use holds them.
 
 An entry lifts only a library entry less specific than itself: a project
-that forbids ``domainkit.http.client`` by name forbids it. That module is
-the client's path of 2.8; the client lives in ``domainkit.outbound``,
-which no default rule names for the infrastructure layer, and which the
-exception lifts as it lifts the old path, from a project's rule on all of
-``domainkit`` (ADR 0195).
+that forbids ``domainkit.outbound.client`` by name forbids it. No default
+rule names ``domainkit.outbound`` for the infrastructure layer; the
+exception lifts the client from a project's rule on all of ``domainkit``
+(ADR 0195). 3.0 removed the client's 2.8 path, ``domainkit.http.client``,
+and its exception with it.
 """
 
 MOVED: Final = MappingProxyType(
@@ -118,7 +116,8 @@ MOVED: Final = MappingProxyType(
 """Modules that left ``domainkit.http`` in 2.9, by their 2.8 path (ADR 0195).
 
 A project's rule that names an old path, or a package that held it, names
-the new one too: it keeps applying to the same code.
+the new one too: it keeps applying to the same code. 3.0 removed the old
+paths; a rule that names one still holds the code it held.
 """
 
 _PUBLIC_ONLY: Final = ("domainkit.http.problems",)
@@ -126,15 +125,15 @@ _PUBLIC_ONLY: Final = ("domainkit.http.problems",)
 
 ``from domainkit.http.problems import HTTPException`` would pass otherwise:
 the rules read names, and a module holds every name it imports. The 2.7
-modules (``client``, ``uploads``) are not held to it yet (ADR 0182): they
-are warned of (``_PUBLIC_FROM_3_0``).
+module ``uploads`` is not held to it yet (ADR 0182): it is warned of
+(``_PUBLIC_FROM_3_0``).
 """
 
-_PUBLIC_FROM_3_0: Final = ("domainkit.http.client", "domainkit.http.uploads")
+_PUBLIC_FROM_3_0: Final = ("domainkit.http.uploads",)
 """Allowed modules whose other names ``layer_warnings`` warns of; 3.0 refuses them.
 
 ``from domainkit.http.uploads import UploadFile`` passed in 2.8, and so did
-Starlette's ``StreamingResponse`` and every name either module imports
+Starlette's ``StreamingResponse`` and every name the module imports
 (ADR 0188).
 """
 
@@ -244,7 +243,8 @@ class LayerRules:
         Under the default exceptions: a project's ``domainkit.http`` entry
         for the infrastructure layer left the client to it in 2.8, as the
         exception for ``domainkit.http.client`` lifted it, and leaves
-        ``domainkit.outbound.client`` to it now. An entry these rules hold
+        ``domainkit.outbound.client`` to it now, whose exception stands
+        for the old one since 3.0 removed the old path. An entry these rules hold
         already for the layer adds nothing: a project that repeats a default
         rule asks for no more than the default.
         """
@@ -256,7 +256,7 @@ class LayerRules:
                 if _within(entry, (old,)):
                     yield new + entry.removeprefix(old)
                 elif _within(old, (entry,)):
-                    exception = _closest(old, self.allowed_modules.get(layer, ()))
+                    exception = _closest(new, self.allowed_modules.get(layer, ()))
                     if exception is None or len(exception) <= len(entry):
                         yield new
 

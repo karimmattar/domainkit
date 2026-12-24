@@ -202,7 +202,7 @@ statuses, and the amendments they name.
 | [0190](0190-keep-runnable-examples-as-projects-that-domainkits-tests-run.md) | Keep runnable examples as projects that domainkit's tests run | Accepted; amended 2026-11-18 (at the end) |
 | [0191](0191-gate-the-lines-a-change-adds.md) | Gate the lines a change adds | Accepted; amended 2026-12-15 (at the end) |
 | [0192](0192-start-a-contrib-routers-route-names-with-its-app.md) | Start a contrib router's route names with its app | Accepted |
-| [0195](0195-move-the-outgoing-client-below-the-adapters-and-hold-module-state-to-its-resets.md) | Move the outgoing client below the adapters, and hold module state to its resets | Accepted; amended 2026-12-22 (at the end) |
+| [0195](0195-move-the-outgoing-client-below-the-adapters-and-hold-module-state-to-its-resets.md) | Move the outgoing client below the adapters, and hold module state to its resets | Accepted; amended 2026-12-22 and 2026-12-23 (at the end) |
 | [0196](0196-ask-rules-on-a-call-of-their-own-and-load-backend-settings-one-way.md) | Ask rules on a call of their own, and load backend settings one way | Accepted |
 | [0199](0199-let-a-projects-module-be-a-built-in-layer.md) | Let a project's module be a built-in layer | Accepted |
 | [0201](0201-hold-the-word-documents-read-at-once-to-one-bound-per-process.md) | Hold the Word documents read at once to one bound per process | Accepted |
