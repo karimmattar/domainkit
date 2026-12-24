@@ -51,9 +51,8 @@ SERVERS: Final = ("uvicorn", "granian")
 SERVER_TEMPLATES: Final = {"granian": TEMPLATE_DIR.parent / "servers" / "granian"}
 """Each other server's files, written over the project's and its profile's."""
 SERVER_EXTRAS: Final = {"uvicorn": ("uvicorn",), "granian": ("granian", "uvloop")}
-"""The extras each server adds: uvicorn, which every 2.x install has already
-and 3.0 installs only through its extra; or Granian, and the loop its image
-runs."""
+"""The extras each server adds: uvicorn, which only its extra installs; or
+Granian, and the loop its image runs."""
 DOCS: Final = "https://github.com/karimmattar/domainkit/blob/{ref}/docs"
 """Where a release's documentation is published: under its tag."""
 EXTRAS: Final = {

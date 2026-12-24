@@ -219,7 +219,7 @@ jobs:
       - run: poetry env use python3.14t
       - run: >-
           poetry sync --with dev --extras "postgres sqlite metrics tracing argon2
-          jwt mfa rabbitmq redis uploads testing webhooks tzdata uvloop granian"
+          jwt mfa rabbitmq redis uploads testing webhooks tzdata uvloop granian uvicorn"
       - run: poetry run python -c "import sys; assert not sys._is_gil_enabled()"
       - run: >-
           poetry run pytest -p no:cov -m "not engines_on_threads"
@@ -258,7 +258,7 @@ jobs:
       - run: poetry env use python3.14t
       - run: >-
           poetry sync --with dev --extras "postgres sqlite metrics tracing argon2
-          jwt mfa rabbitmq redis uploads testing webhooks tzdata uvloop granian"
+          jwt mfa rabbitmq redis uploads testing webhooks tzdata uvloop granian uvicorn"
       - run: poetry run python -c "import sys; assert not sys._is_gil_enabled()"
       - name: Run the free-threading tests many times
         run: |

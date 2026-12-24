@@ -108,6 +108,26 @@ lists (`Upload` in place of `UploadFile`), and let the route call
 `domainkit.architecture.layer_warnings` returns nothing and warns: it
 goes in 4.0.
 
+### uvicorn is an extra
+
+3.0 installs uvicorn only through the `uvicorn` extra,
+`domainkit[uvicorn]`, as 2.4 announced
+([uvicorn becomes an extra in 3.0](#uvicorn-becomes-an-extra-in-30)).
+Without it, `runserver` and `serve` stop where they would start uvicorn,
+and `live_server` fails its test, each with a message naming the extra.
+Add it where the project serves with uvicorn: its image runs `serve`
+without Granian (the `Dockerfile` that `init` writes does), `runserver`
+serves with it, or a test uses `live_server`. Projects that `init` wrote
+for uvicorn since 2.10 name it already:
+
+```toml
+dependencies = ["domainkit[postgres,redis,sqlite,uvicorn]>=3.0,<4"]
+```
+
+A project served only by Granian (`SERVE["SERVER"] = "granian"`, and
+`runserver --server granian` or `RUNSERVER_SERVER = "granian"`) needs no
+change, and no longer installs uvicorn.
+
 ## 2.16 to 2.17
 
 2.17 is the last 2.x minor. It changes no table, no setting's default,

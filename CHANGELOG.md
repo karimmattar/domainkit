@@ -25,6 +25,12 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   `uploads.serve`
   ([upgrading.md](docs/upgrading.md#architecturew001-is-an-error),
   ADR 0188). `architecture.W001` is retired.
+- **Breaking:** uvicorn is no longer installed with every install, as 2.4
+  announced: only the `uvicorn` extra, `domainkit[uvicorn]`, brings it.
+  `runserver`, `serve`, and `live_server` stop with a message naming the
+  extra where they would start uvicorn and it is missing. Projects that
+  `domainkit init` wrote for uvicorn since 2.10 name the extra already
+  ([upgrading.md](docs/upgrading.md#uvicorn-is-an-extra)).
 
 ### Deprecated
 
