@@ -1343,9 +1343,9 @@ More in [testing.md](testing.md).
   route then takes large bodies. Use `body_limit` on the upload route.
 - **Trusting a presigned upload.** Nothing checked it. Read it back and
   check it before you use it.
-- **Taking documents by their first bytes.** `PDF` and `ZIP` take a PDF
-  that runs a script and a Word document with macros. Take `PDF`
-  and `OFFICE`.
+- **Taking documents by their first bytes.** `UNCHECKED_PDF` and `ZIP`
+  take a PDF that runs a script and a Word document with macros. Take
+  `PDF` and `OFFICE`.
 - **Serving uploads with `StaticFiles`.** Everyone who learns a name can
   fetch the file. Serve uploads from a route that checks the caller.
 
