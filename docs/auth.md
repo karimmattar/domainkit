@@ -76,7 +76,7 @@ deployed service from starting ([Deny by default](auth/routes.md#deny-by-default
 | [Authenticating requests](auth/authentication.md) | Opaque tokens, personal tokens and scopes, JSON Web Tokens, browser sessions, client certificates, and the principal cache. |
 | [Logging in: sessions, two factors, and password reset](auth/logging-in.md) | Login routes, wrong passwords and device proofs, sessions, the second factor, resets, signup, and the captcha. |
 | [Protecting routes, and the admin API](auth/routes.md) | Rules, deny by default, another authentication, the admin API, and impersonation. |
-| [Stepping up, and transactions authorized for one amount and payee](auth/step-up.md) | `StepUp`, PSD2's dynamic linking (`auth.sca`, deprecated in 2.15 for action authorizations), and `auth.integration`. |
+| [Stepping up](auth/step-up.md) | `StepUp`, and `auth.integration`. PSD2's dynamic linking is an [action authorization](auth/actions.md) (`auth.sca` was removed in 3.0). |
 | [Authorizing one act, with its arguments](auth/actions.md) | `Action`, `StepUp(for_=...)`, and the act that spends its authorization, once. |
 | [PCI DSS v4.0's passwords](auth/pci-dss.md) | The preset, requirement by requirement. |
 | [Identity providers](auth/identity.md) | OpenID Connect, OAuth 2, SAML, and LDAP (`domainkit.contrib.identity`). |
@@ -147,7 +147,6 @@ print(config.TOKEN_TTL, config.JWT.ACCESS_TOKEN_TTL)
 | `COOKIE` | see below | Browser sessions, for `CookieAuthentication`. |
 | `MFA` | see below | Second factors (`auth.mfa`). |
 | `STEP_UP` | see below | Authenticating again for one act (`StepUp`, [Stepping up](auth/step-up.md)). |
-| `SCA` | see below | Transactions authorized for one amount and payee ([Stepping up](auth/step-up.md#transactions-authorized-for-one-amount-and-payee)). Deprecated in 2.15, with `auth.sca`: it warns when set; use `AUTHORIZATIONS` ([upgrading.md](upgrading.md#move-from-authsca-to-action-authorizations)). |
 | `AUTHORIZATIONS` | see below | Acts authorized one at a time, with their arguments ([Authorizing one act](auth/actions.md)). |
 | `CLIENT_CERT` | see below | Client certificates, for `ClientCertificateAuthentication`. |
 | `PRINCIPAL_CACHE` | see below | Principals kept between requests ([the principal cache](auth/authentication.md#the-principal-cache)). |
@@ -203,15 +202,6 @@ Each is made once for the settings: `override_settings` makes them again.
 | `SIGNUP_TTL` | 7 days | How long a signup flow, and its pending signup, can be resumed, from 1 hour to 30 days. |
 | `PROVED_TTL` | 24 hours | How long a signup whose code came back waits for its password, from 10 minutes to 7 days, and never past `SIGNUP_TTL`. |
 | `RESEND_AFTER` | 60 seconds | How long a flow waits between two codes it sends, up to 10 minutes; `EMAIL_RATE` counts them too. |
-
-`AUTH["SCA"]` is deprecated in 2.15 with `auth.sca`, and warns when a
-project sets it: an `Action`'s `ttl` and `methods`, or
-`AUTH["AUTHORIZATIONS"]`, take its place.
-
-| `AUTH["SCA"]` key | Default | Meaning |
-| --- | --- | --- |
-| `METHODS` | `["otp"]` | What confirming a transaction proves, as `STEP_UP.METHODS`. |
-| `TTL` | 5 minutes | How long a transaction's authorization request works, from when it is made, its confirmation and use included (30 minutes at most). |
 
 | `AUTH["AUTHORIZATIONS"]` key | Default | Meaning |
 | --- | --- | --- |

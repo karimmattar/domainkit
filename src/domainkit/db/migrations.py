@@ -703,6 +703,11 @@ async def _current_heads(database: DatabaseConfig) -> tuple[str, ...]:
         await engine.dispose()
 
 
+REMOVED_TABLES: Final = {"domainkit_sca_challenges": "auth"}
+"""Tables a contrib app no longer has, by its label: a revision drops each
+where that app keeps its tables (``auth.sca``'s, removed in 3.0)."""
+
+
 def include_object(
     obj: object,
     name: str | None,
@@ -717,7 +722,9 @@ def include_object(
 
     A table tagged ``info={"domain": label}`` belongs where that domain's
     app keeps its tables (``DomainConfig.databases``), and nowhere while the
-    domain is not installed. Untagged tables belong to ``default``. Leftover
+    domain is not installed. Untagged tables belong to ``default``, and so
+    does a table no app declares, unless ``REMOVED_TABLES`` names the app
+    that had it: the revision that drops it goes where that app is. Leftover
     tables of other targets or uninstalled apps are ignored, so routing or
     uninstalling never proposes a destructive drop. Partitions (``partitions``)
     are managed by ``manage.py partitions``, not by revisions, and so are the
@@ -736,7 +743,7 @@ def include_object(
         return False
     known = metadata.tables.get(name or "")
     if known is None:
-        return router.holds_tables(None, target)
+        return router.holds_tables(REMOVED_TABLES.get(name or ""), target)
     return router.holds_table(known, target)
 
 

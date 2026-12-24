@@ -10,6 +10,22 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ## [Unreleased]
 
+### Removed
+
+- **Breaking:** `auth.sca`, deprecated in 2.15 (and the rest of it in
+  2.17): `domainkit.contrib.auth.sca`, its routes, the phone's
+  `/app-sign-in/transactions/...` and the `transaction` object of its
+  list, `AUTH["SCA"]` (now refused when the settings load),
+  `domainkit.testing.confirm_sca`, `auth.integration`'s
+  `confirm_transaction_with` and `sca_transaction`, `AuthUnitOfWork.sca`,
+  ciba's `TransactionClosed` and `TransactionNeedsOtherFactors`, and
+  `ask_signed_in`'s `sca_challenge_id` (`kind="transaction"` is refused).
+  Declare each payment as an `Action`
+  ([upgrading.md](docs/upgrading.md#authsca-is-gone), ADR 0144).
+  `makemigrations` drops `domainkit_sca_challenges`, where auth keeps its
+  tables, and ciba's `sca_challenge_id` column.
+  `account_router(exclude=["sca"])` still works and does nothing.
+
 ### Changed
 
 - Releases may also come from `2.x`, the maintenance branch of the last

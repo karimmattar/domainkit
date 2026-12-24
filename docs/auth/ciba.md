@@ -125,8 +125,7 @@ expired, and unknown answer as a poll does. A wait never redeems the
 request, nor counts as a poll, so a page that waits is never slowed
 down: it redeems an approved request with `/token` or `/session`. The
 wait reads the request every second, and at once when the approval
-commits in its own process. `/app-sign-in/authorizations/wait`,
-`/app-sign-in/transactions/wait` and `/app-sign-in/step-up/wait` do the
+commits in its own process. `/app-sign-in/authorizations/wait` and `/app-sign-in/step-up/wait` do the
 same for a session's asks, from that session only.
 
 ## How a sign-in works
@@ -438,10 +437,6 @@ is bound to its credentials.
 | `POST /auth/app-sign-in/authorizations/token` | `{"request"}` | `{"authorization", "expires_at"}`, as `/auth/authorizations/{id}/confirm` answers; or a poll's answer. |
 | `POST /auth/app-sign-in/authorizations/wait` | `{"request"}` | As `/app-sign-in/wait`, for this session's act. |
 | `POST /auth/app-sign-in/authorizations/cancel` | `{"request"}` | `204`: this session's act withdrawn ([Withdrawing a request](#withdrawing-a-request)). |
-| `POST /auth/app-sign-in/transactions/{challenge_id}` | | Deprecated in 2.15 ([Transactions](#transactions)): `request`, `expires_in`, `interval`, `match_code`. |
-| `POST /auth/app-sign-in/transactions/token` | `{"request"}` | `{"authorization", "expires_at"}`, as `/auth/sca/{id}/confirm` answers; or a poll's answer. |
-| `POST /auth/app-sign-in/transactions/wait` | `{"request"}` | As `/app-sign-in/wait`, for this session's transaction. |
-| `POST /auth/app-sign-in/transactions/cancel` | `{"request"}` | `204`: this session's transaction withdrawn. |
 | `POST /auth/app-sign-in/step-up` | `{"message"}` | Deprecated ([below](#the-pages-words-and-a-window-deprecated)): `request`, `expires_in`, `interval`, `match_code`. |
 | `POST /auth/app-sign-in/step-up/token` | `{"request"}` | Deprecated: the step-up, `amr` `["hwk"]`, as `/auth/step-up` answers it; or a poll's answer. |
 | `POST /auth/app-sign-in/step-up/wait` | `{"request"}` | Deprecated: as `/app-sign-in/wait`, for this session's step-up. |
@@ -545,22 +540,11 @@ this app is not installed).
 
 ### Transactions
 
-*Deprecated in 2.15, with `auth.sca`; 3.0 removes these routes.* The
-four `/app-sign-in/transactions/...` routes answer with a `Deprecation`
-header (RFC 9745) and a `Link` to the guide, and asking warns
-(`DomainkitDeprecationWarning`). Declare the payment as an `Action`, and
-have the phone confirm it as any act
-([Confirming one act](#confirming-one-act);
-[upgrading.md](../upgrading.md#move-from-authsca-to-action-authorizations)).
-
-A transaction is one of the user's `auth.sca` transactions
-([Transactions authorized for one amount and payee](step-up.md#transactions-authorized-for-one-amount-and-payee)).
-The phone lists it with `kind` `transaction` and a `transaction` object:
-the amount, payee, and purpose read from auth's record, never text the
-page sent. Once approved, the authorization is spent as any other: on
-that amount and payee, once. A transaction whose `AUTH.SCA.METHODS` asks
-for the password too is refused with `409 transaction_needs_other_factors`:
-a key in the phone proves possession, not what the user knows.
+*Removed in 3.0, with `auth.sca`.* The four `/app-sign-in/transactions/...`
+routes are gone, and so is the `transaction` object of the phone's list.
+Declare the payment as an `Action`, and have the phone confirm it as any
+act ([Confirming one act](#confirming-one-act);
+[upgrading.md](../upgrading.md#authsca-is-gone)).
 
 ### The page's words, and a window: deprecated
 
@@ -1145,8 +1129,6 @@ approved = await poll(started.handle, client_id=None)  # commits itself
 | `DeviceLoginOff` | `404 device_login_off` | `POST /devices/login` without `DEVICES.DEVICE_LOGIN`. |
 | `PhoneUnavailable` | `409 phone_unavailable` | An act, a transaction, or a step-up asked of a user whose phone cannot be asked now. |
 | `DigestRequired` | `422 digest_required` | The phone approves an act without its digest. |
-| `TransactionClosed` | `409 transaction_closed` | A transaction confirmed or used already, or expired. |
-| `TransactionNeedsOtherFactors` | `409 transaction_needs_other_factors` | `AUTH.SCA.METHODS` asks for the password too. |
 
 ## Common mistakes
 

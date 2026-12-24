@@ -25,7 +25,6 @@ from domainkit.contrib.auth.management.commands import changepassword
 from domainkit.contrib.auth.repositories import accounts
 from domainkit.contrib.auth.settings import (
     AuthSettings,
-    ScaSettings,
     StepUpSettings,
     _with_preset,
     with_a_factor,
@@ -582,7 +581,7 @@ def test_methods_say_what_is_wrong() -> None:
     with pytest.raises(ValueError, match="no second factor"):
         StepUpSettings(METHODS=("pwd",))
     with pytest.raises(ValueError, match="each method once"):
-        ScaSettings(METHODS=("otp", "otp"))
+        StepUpSettings(METHODS=("otp", "otp"))
     with pytest.raises(ValueError, match=r"^METHODS must") as alone:
         with_a_factor(("pwd",))
     with pytest.raises(ValueError, match=r"^METHODS lists") as twice:

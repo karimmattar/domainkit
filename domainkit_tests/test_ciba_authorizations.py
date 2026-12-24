@@ -174,7 +174,8 @@ def test_the_phone_confirms_one_act_in_the_servers_words_and_it_is_spent_once(
     assert "Change your first name" not in json.dumps(push)
     [row] = rows()
     assert listed["kind"] == "authorization"
-    assert (listed["binding_message"], listed["transaction"]) == (None, None)
+    assert listed["binding_message"] is None
+    assert "transaction" not in listed
     assert listed["authorization"] == {
         "id": asked["id"],
         "purpose": "accounts.rename",

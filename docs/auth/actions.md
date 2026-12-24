@@ -9,8 +9,9 @@ from the user's approval but that act.
 
 The design is [ADR 0144](../adr/0144-authorize-one-act-not-a-window-of-time.md):
 a stored row, spent once, and a code over what was confirmed, as
-[transactions](step-up.md#transactions-authorized-for-one-amount-and-payee)
-are bound, for any act.
+`auth.sca`'s transactions were bound until 3.0
+([ADR 0122](../adr/0122-step-up-in-a-rule-and-bind-authorizations-with-a-stored-row-and-a-code.md)),
+for any act.
 
 On this page you learn how to:
 
@@ -1262,7 +1263,7 @@ An app that confirms its own way (the phone of
 ## Testing
 
 *New in 2.5.* `domainkit.testing` authorizes an act through the
-application's own routes, as `confirm_sca` confirms a transaction
+application's own routes
 ([Moving money](../testing.md#moving-money-second-factors-approvals-the-trail-key-services)):
 
 ```python
@@ -1307,8 +1308,7 @@ as_alice.delete(act, headers={"Action-Authorization": authorization})
 ## See also
 
 - [Stepping up](step-up.md): the window, for acts whose arguments do not
-  matter, and `auth.sca`'s transactions authorized for one amount and
-  payee, deprecated in 2.15 for actions.
+  matter.
 - [Sign-in approvals](ciba.md): the user's phone.
 - [Approvals](../contrib/approvals.md): someone else agrees, later; with
   `APPROVE_ACTION`, each approval is authorized as one act.

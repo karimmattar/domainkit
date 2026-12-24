@@ -49,7 +49,6 @@ from domainkit.contrib.auth.settings import (
     PasswordValidatorConfig,
     PreviousJWTKey,
     PrincipalCacheSettings,
-    ScaSettings,
     StepFlowSettings,
     StepUpSettings,
 )
@@ -140,7 +139,6 @@ def documented(pages: str) -> set[str]:
         (MfaSettings, "auth.md"),
         (StepUpSettings, "auth.md"),
         (StepFlowSettings, "auth.md"),
-        (ScaSettings, "auth.md"),
         (AuthorizationsSettings, "auth.md"),
         (ActionSettings, "auth.md"),
         (ClientCertSettings, "auth.md"),
@@ -573,7 +571,6 @@ SETTINGS_TABLES: tuple[tuple[type[BaseModel], str, str], ...] = (
     (MfaSettings, "auth.md", 'AUTH["MFA"]'),
     (StepUpSettings, "auth.md", 'AUTH["STEP_UP"]'),
     (StepFlowSettings, "auth.md", 'AUTH["STEP_FLOWS"]'),
-    (ScaSettings, "auth.md", 'AUTH["SCA"]'),
     (AuthorizationsSettings, "auth.md", 'AUTH["AUTHORIZATIONS"]'),
     (ActionSettings, "auth.md", "ACTIONS"),
     (ClientCertSettings, "auth.md", 'AUTH["CLIENT_CERT"]'),
@@ -597,7 +594,7 @@ PROSE_DEFAULTS = {
     "CacheConfig": {"KEY_PREFIX", "TLS_CA"},
     "BrokerConfig": {"URL", "PREFIX", "TLS_CA"},
     "AuthSettings": {"USER_TABLE", "PASSWORD_HASHERS", "PASSWORD_VALIDATORS"}
-    | {"JWT", "COOKIE", "MFA", "STEP_UP", "SCA", "CLIENT_CERT", "PRINCIPAL_CACHE"}
+    | {"JWT", "COOKIE", "MFA", "STEP_UP", "CLIENT_CERT", "PRINCIPAL_CACHE"}
     | {"AUTHORIZATIONS", "BREACHED_PASSWORDS", "STEP_FLOWS"},
     "CookieSettings": {"NAME", "CSRF_NAME"},
     "JWTSettings": {"SIGNING_KEY"},
