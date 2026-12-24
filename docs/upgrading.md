@@ -65,8 +65,9 @@ finds each use.
 `CHECKED_PDF` does ([Checking documents](uploads.md#checking-documents)).
 2.17 adds `UNCHECKED_PDF`, the same type as `PDF` today. A route that
 should keep taking any PDF by its first bytes lists `UNCHECKED_PDF`
-instead of `PDF`; one that should be checked lists `CHECKED_PDF`. Either
-way, nothing changes on 2.17, and nothing more at 3.0.
+instead of `PDF`: nothing changes for it, on 2.17 or at 3.0. A route
+that should be checked lists `CHECKED_PDF`, and refuses what the check
+refuses from then on.
 
 ## 2.15 to 2.16
 
