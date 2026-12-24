@@ -303,23 +303,6 @@ Password resets and email verification, by links sent by email.
 
 - `router`: The routes: password resets and email verification, by links sent by email.
 
-## `domainkit.contrib.auth.sca`
-
-Transactions authorized for one amount and one payee (PSD2's dynamic
-linking). Deprecated in 2.15, removed in 3.0: each name warns when it is
-read, and is the same object as before; declare a payment as an
-[`Action`](#domainkitcontribauthactions) instead
-([upgrading.md](../upgrading.md#move-from-authsca-to-action-authorizations)).
-
-- `InvalidTransaction`: The amount, payee, or purpose cannot be authorized as given.
-- `ScaChallenge`: A transaction waiting for its user's authorization, or holding it.
-- `TransactionNotAuthorized`: No authorization holds for this transaction: get one, then try again (403).
-- `confirm_transaction_with`: Confirm `challenge`, which `methods` proved; return its authorization.
-- `consume_authorization`: Spend `authorization` on this transaction, once; return what it was for.
-- `request_authorization`: Store a transaction for `user_id` to confirm, for `AUTH.SCA.TTL`.
-- `router`: The routes: transactions authorized for one amount and one payee (PSD2's dynamic linking).
-- `sca_transaction`: The user's transaction `challenge_id`: its amount, payee, and state.
-
 ## `domainkit.contrib.auth.screens`
 
 What an act shows, laid out on a phone's screen: whole, or refused (ADR 0173).
@@ -642,7 +625,6 @@ What apps built on auth use: log a user in, step them up, hear of them.
 - `check_origin`: Refuse a request whose `Origin` (or `Referer`) is not trusted.
 - `check_password_again`: Check the user's password again, counted with their other password checks.
 - `confirm_action_with`: Confirm the authorization, which `methods` proved; return `<id>.<code>`.
-- `confirm_transaction_with`: Confirm `challenge`, which `methods` proved; return its authorization.
 - `confirmed_action_authorization`: `<id>.<code>` of the user's confirmed authorization, for the confirming app.
 - `end_device_logins`: End the logins marked as the bound device `device_id`'s: how many.
 - `field_label`: How a screen names the user's field `name`: "Email", "Display name".
@@ -674,7 +656,6 @@ What apps built on auth use: log a user in, step them up, hear of them.
 - `reauthenticate`: The user authenticated again: `password`, or a step-up within `REAUTH_AGE`.
 - `record_step_up`: Keep `proof` where the credentials keep step-ups, and say so (`SteppedUp`).
 - `register_action`: Register an `Action` (`register_action(END_MEMBERSHIP)` in `ready()`).
-- `sca_transaction`: The user's transaction `challenge_id`: its amount, payee, and state.
 - `second_factor_holds`: Whether `code` proves `user`'s second factor; a code that does is spent.
 - `send_code`: Issue a code for `purpose` and send it where `identifier` reaches `user`.
 - `start_browser_session`: A browser session for `user`, whose login was checked another way.
@@ -796,8 +777,6 @@ Approve sign-ins from the user's mobile app: OIDC CIBA, push and QR.
 - `SignInUnknown`: No request has that handle, or it was redeemed, or is another client's.
 - `SlowDown`: A poll came before the interval: wait 5 seconds more from now on.
 - `Started`: A request started: what its initiator keeps, and shows on its page.
-- `TransactionClosed`: The transaction was confirmed or used already, or expired (409).
-- `TransactionNeedsOtherFactors`: `AUTH.SCA.METHODS` asks for more than the phone's key proves (409).
 - `WrongMatchCode`: The number typed is not the page's: the sign-in is denied (422).
 - `approve`: Approve the user's request from their device `device_id`.
 - `ask_signed_in`: Ask the phone of `user`, who is signed in, to approve `kind`.
@@ -856,8 +835,6 @@ What a sign-in request may be refused, and what a poll may answer.
 - `SignInNotFound`: The user has no sign-in request with that id that waits for an answer (404).
 - `SignInUnknown`: No request has that handle, or it was redeemed, or is another client's.
 - `SlowDown`: A poll came before the interval: wait 5 seconds more from now on.
-- `TransactionClosed`: The transaction was confirmed or used already, or expired (409).
-- `TransactionNeedsOtherFactors`: `AUTH.SCA.METHODS` asks for more than the phone's key proves (409).
 - `WrongMatchCode`: The number typed is not the page's: the sign-in is denied (422).
 - `invalid_client`: `401 invalid_client`; a challenge where Basic authentication was tried.
 

@@ -41,8 +41,6 @@ from .exceptions import (
     SignInNotFound,
     SignInUnknown,
     SlowDown,
-    TransactionClosed,
-    TransactionNeedsOtherFactors,
     WrongMatchCode,
 )
 from .services import (
@@ -92,8 +90,6 @@ __all__ = [
     "SignInUnknown",
     "SlowDown",
     "Started",
-    "TransactionClosed",
-    "TransactionNeedsOtherFactors",
     "WrongMatchCode",
     "approve",
     "ask_signed_in",

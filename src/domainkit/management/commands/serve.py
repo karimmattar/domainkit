@@ -126,8 +126,15 @@ class Command(BaseCommand):
                 'SERVE["HTTP"] is "2", but uvicorn speaks HTTP/1.1 only: install '
                 'the granian extra, or set it to "1" or "auto".'
             )
-        import uvicorn
-
+        try:
+            import uvicorn
+        except ImportError:
+            raise CommandError(
+                f'SERVE["SERVER"] is "{settings.SERVE.SERVER}", which serves with '
+                "uvicorn here and needs the uvicorn extra: pip install "
+                "'domainkit[uvicorn]', or install the granian extra and set it "
+                'to "granian" or "auto".'
+            ) from None
         uvicorn.run(**uvicorn_options(target, host, port, uds, workers))
 
 

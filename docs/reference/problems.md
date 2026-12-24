@@ -220,7 +220,6 @@ unique constraint may name its own code
 | `invalid_statement` | 422 | `InvalidStatement` (contrib.accounting.exceptions): A statement that cannot be imported: its format, or one of its lines. |
 | `invalid_tenant` | 400 | domainkit.tenancy: The tenant the request names is not a tenant id. |
 | `invalid_token` | 400 | contrib.auth.mfa: The login has expired; log in again. |
-| `invalid_transaction` | 422 | `InvalidTransaction` (contrib.auth.sca): The amount, payee, or purpose cannot be authorized as given. |
 | `invalid_user_field` | 422 | `InvalidUserField` (contrib.auth.exceptions): A value does not fit the type of the user field it is for. |
 | `invalid_username` | 422 | `InvalidUsername` (contrib.auth.exceptions): The username is empty, too long, or uses characters it may not. |
 | `invalid_value` | 422 | http.errors: A value cannot be stored: it is too long, out of range, or holds a character the database refuses. |
@@ -304,13 +303,7 @@ unique constraint may name its own code
 | `too_many_phones` | 409 | `TooManyPhones` (contrib.phones.exceptions): The user holds `PHONES.MAX_PHONES` numbers already. |
 | `too_many_tokens` | 409 | contrib.auth.personal_tokens: the user holds the most personal tokens allowed. |
 | `too_much_to_show` | 422 | `TooMuchToShow` (contrib.auth.screens): The act cannot be shown whole on one screen: make it in smaller steps (422). |
-| `transaction_closed` | 409 | `TransactionClosed` (contrib.ciba.exceptions): The transaction was confirmed or used already, or expired. |
-| `transaction_confirmed` | 409 | contrib.auth.sca: This transaction was confirmed already. |
-| `transaction_expired` | 409 | contrib.auth.sca: This transaction can no longer be confirmed; start it again. |
 | `transaction_limit_exceeded` | 422 | `TransactionLimitExceeded` (contrib.limits.exceptions): A movement over the most one movement may be (``per_transaction``). |
-| `transaction_needs_other_factors` | 409 | `TransactionNeedsOtherFactors` (contrib.ciba.exceptions): `AUTH.SCA.METHODS` asks for more than the phone's key proves: confirm with `/sca/{id}/confirm`. |
-| `transaction_not_authorized` | 403 | `TransactionNotAuthorized` (contrib.auth.sca): No authorization holds for this transaction: get one, then try again (403). |
-| `transaction_not_found` | 404 | `TransactionNotFound` (contrib.auth.sca): No transaction of the user waits under that id (404). |
 | `unauthorized` | 401 | http.metrics: A valid metrics token is required. |
 | `unbalanced_entry` | 422 | `UnbalancedEntry` (contrib.accounting.exceptions): An entry whose debits and credits differ in some currency. |
 | `unknown_action` | 404 | `UnknownAction` (contrib.approvals.exceptions): No guarded command has that name. |

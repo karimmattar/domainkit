@@ -1113,8 +1113,8 @@ first.
 The other three steps of a request have actions of their own too (since
 2.5, [ADR 0163](../adr/0163-authorize-admin-changes-and-requests-steps-as-acts.md)), each off by default and turned on by its own setting, as
 `APPROVE_ACTION` is. A project whose web pages asked the phone's
-free-text step-up for them (`POST /auth/app-sign-in/step-up`,
-deprecated, [Sign-in approvals](../auth/ciba.md#the-pages-words-and-a-window-deprecated))
+free-text step-up for them (`POST /auth/app-sign-in/step-up`, which
+3.0 removed, [Sign-in approvals](../auth/ciba.md#the-pages-words-and-a-window-removed-in-30))
 turns them on instead, and the phone confirms each act:
 
 ```python

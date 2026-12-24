@@ -7,9 +7,9 @@ A request starts on one of two channels:
   the phone that scans it claims the request (``claim``).
 
 ``ask_signed_in`` asks the phone of a user who is signed in already: to
-approve an action (a step-up), one of their transactions (ADR 0129), or
-one act's authorization (ADR 0144). Only the session that asked redeems
-it, and a handle redeems as its kind alone: a step-up is never a login.
+approve an action (a step-up), or one act's authorization (ADR 0144).
+Only the session that asked redeems it, and a handle redeems as its kind
+alone: a step-up is never a login.
 
 The phone answers with ``approve`` or ``deny``; the initiator polls with
 ``poll`` until it is approved (the request is redeemed, once), denied, or
@@ -108,7 +108,8 @@ ASKS_PER_PENDING: Final = 2
 at most this many times ``MAX_PENDING``: a session that asks and withdraws
 in a loop is stopped, however ``START_RATE`` is set."""
 SESSION_KINDS: Final = frozenset({STEP_UP, TRANSACTION, AUTHORIZATION})
-"""What a signed-in session asks the phone, which it may withdraw."""
+"""What a signed-in session asks the phone, which it may withdraw: until 3.0,
+auth.sca's transactions too, still counted while one waits."""
 PUSH_DEFAULTS: Final = {
     SIGN_IN: ("Approve sign-in?", "Open the app to approve or deny it."),
     STEP_UP: (
@@ -195,7 +196,6 @@ def _request(  # noqa: PLR0913
     match_code: str | None = None,
     kind: str = SIGN_IN,
     credential_digest: str | None = None,
-    sca_challenge_id: UUID | None = None,
     request_id: UUID | None = None,
     same_network: str | None = None,
 ) -> SignInRequest:
@@ -227,7 +227,6 @@ def _request(  # noqa: PLR0913
         redeemed_at=None,
         kind=kind,
         credential_digest=credential_digest,
-        sca_challenge_id=sca_challenge_id,
         same_network=same_network,
     )
 
@@ -288,25 +287,32 @@ async def ask_signed_in(
     credential_digest: str,
     requester: Requester,
     message: str | None = None,
-    sca_challenge_id: UUID | None = None,
     match: bool = False,
     request_id: UUID | None = None,
 ) -> Started:
     """Ask the phone of ``user``, who is signed in, to approve ``kind``.
 
-    ``kind`` is ``step_up`` (``message`` says what for), ``transaction``
-    (``sca_challenge_id``), or ``authorization``: auth's action
-    authorization names the request, by the id ``request_id`` it was
-    linked with first. Only the credentials ``credential_digest`` names
-    redeem it. The push leaves with ``uow``'s commit.
+    ``kind`` is ``step_up`` (``message`` says what for), or
+    ``authorization``: auth's action authorization names the request, by
+    the id ``request_id`` it was linked with first. Only the credentials
+    ``credential_digest`` names redeem it. The push leaves with ``uow``'s
+    commit. ``transaction``, auth.sca's, went with it in 3.0.
 
     Raises:
+        ValueError: ``kind`` is ``transaction``.
         PhoneUnavailable: No phone of the user can be asked now: none is
             bound, ``MAX_PENDING`` requests wait, the user's sessions
             asked twice as many within ``REQUEST_TTL`` that the phone has
             not answered (withdrawn ones too), or the user reported one
             within ``REPORT_COOLDOWN``.
     """
+    if kind == TRANSACTION:
+        msg = (
+            'ask_signed_in(kind="transaction") was removed in 3.0 with auth.sca: '
+            "declare the payment as an Action, link its authorization "
+            '(link_action_authorization), and ask with kind="authorization"'
+        )
+        raise ValueError(msg)
     config = ciba_settings()
     now = utc_now()
     held = await _hold(uow, user.id, user.is_active, now, sessions=True)
@@ -328,7 +334,6 @@ async def ask_signed_in(
             match_code=match_code,
             kind=kind,
             credential_digest=credential_digest,
-            sca_challenge_id=sca_challenge_id,
             request_id=request_id,
         )
     )

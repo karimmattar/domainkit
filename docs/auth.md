@@ -76,7 +76,7 @@ deployed service from starting ([Deny by default](auth/routes.md#deny-by-default
 | [Authenticating requests](auth/authentication.md) | Opaque tokens, personal tokens and scopes, JSON Web Tokens, browser sessions, client certificates, and the principal cache. |
 | [Logging in: sessions, two factors, and password reset](auth/logging-in.md) | Login routes, wrong passwords and device proofs, sessions, the second factor, resets, signup, and the captcha. |
 | [Protecting routes, and the admin API](auth/routes.md) | Rules, deny by default, another authentication, the admin API, and impersonation. |
-| [Stepping up, and transactions authorized for one amount and payee](auth/step-up.md) | `StepUp`, PSD2's dynamic linking (`auth.sca`, deprecated in 2.15 for action authorizations), and `auth.integration`. |
+| [Stepping up](auth/step-up.md) | `StepUp`, and `auth.integration`. PSD2's dynamic linking is an [action authorization](auth/actions.md) (`auth.sca` was removed in 3.0). |
 | [Authorizing one act, with its arguments](auth/actions.md) | `Action`, `StepUp(for_=...)`, and the act that spends its authorization, once. |
 | [PCI DSS v4.0's passwords](auth/pci-dss.md) | The preset, requirement by requirement. |
 | [Identity providers](auth/identity.md) | OpenID Connect, OAuth 2, SAML, and LDAP (`domainkit.contrib.identity`). |
@@ -143,11 +143,10 @@ print(config.TOKEN_TTL, config.JWT.ACCESS_TOKEN_TTL)
 | `CODES_TO_UNPROVED` | `False` | Send password-reset and enrollment codes to an address or a number its user never proved (`email_verified`, `mobile_number_verified`). Off since 2.4: anyone could put someone else's number on their own account, have the service text it, and the owner who used the code set that account's password. A user model without those fields counts them proved. `True` for accounts made before their identifiers could be proved; verification codes go either way. |
 | `SIGNUP_ENABLED` | `False` | Let anyone ask for an account at `/signup`. |
 | `STEP_FLOWS` | see below | Signup and password reset in steps a client resumes with a `flow_token` (*new in 2.14*, [Signup and reset in steps](auth/logging-in.md#signup-and-reset-in-steps), ADR 0204). |
-| `SECURITY_NOTICES` | `False` | Tell the user when their password is reset or a second factor is turned on or removed, and their old address or number when another replaces it (*new in 2.14*): by mail, or by text message to a proved number where no mail can go, and only to what the user proved. Needs `contrib.messaging` and `contrib.mail` (`auth.E113`) ([Security notices](auth/logging-in.md#security-notices)). |
+| `SECURITY_NOTICES` | `True` | Tell the user when their password is reset or a second factor is turned on or removed, and their old address or number when another replaces it (*new in 2.14*, on by default since 3.0): by mail, or by text message to a proved number where no mail can go, and only to what the user proved. Needs `contrib.messaging` and `contrib.mail` (`auth.E113`) ([Security notices](auth/logging-in.md#security-notices)). |
 | `COOKIE` | see below | Browser sessions, for `CookieAuthentication`. |
 | `MFA` | see below | Second factors (`auth.mfa`). |
 | `STEP_UP` | see below | Authenticating again for one act (`StepUp`, [Stepping up](auth/step-up.md)). |
-| `SCA` | see below | Transactions authorized for one amount and payee ([Stepping up](auth/step-up.md#transactions-authorized-for-one-amount-and-payee)). Deprecated in 2.15, with `auth.sca`: it warns when set; use `AUTHORIZATIONS` ([upgrading.md](upgrading.md#move-from-authsca-to-action-authorizations)). |
 | `AUTHORIZATIONS` | see below | Acts authorized one at a time, with their arguments ([Authorizing one act](auth/actions.md)). |
 | `CLIENT_CERT` | see below | Client certificates, for `ClientCertificateAuthentication`. |
 | `PRINCIPAL_CACHE` | see below | Principals kept between requests ([the principal cache](auth/authentication.md#the-principal-cache)). |
@@ -199,19 +198,10 @@ Each is made once for the settings: `override_settings` makes them again.
 
 | `AUTH["STEP_FLOWS"]` key | Default | Meaning |
 | --- | --- | --- |
-| `ENABLED` | `False` | `/signup` and `/password-reset` also answer a `flow_token` and the `next_step`, and the step routes (`/signup/verify`, `/signup/password`, `/password-reset/verify`, ...) take the token in `X-Flow-Token`. Off: they answer 404, and the one-step routes answer as before. |
+| `ENABLED` | `False` | `/signup` and `/password-reset` also answer a `flow_token` and the `next_step`, and the step routes (`/signup/verify`, `/signup/password`, `/password-reset/verify`, ...) take the token in `X-Flow-Token`. Off: they answer 404, and the one-step routes answer as before. Projects that `domainkit init` writes turn it on (since 3.0). |
 | `SIGNUP_TTL` | 7 days | How long a signup flow, and its pending signup, can be resumed, from 1 hour to 30 days. |
 | `PROVED_TTL` | 24 hours | How long a signup whose code came back waits for its password, from 10 minutes to 7 days, and never past `SIGNUP_TTL`. |
 | `RESEND_AFTER` | 60 seconds | How long a flow waits between two codes it sends, up to 10 minutes; `EMAIL_RATE` counts them too. |
-
-`AUTH["SCA"]` is deprecated in 2.15 with `auth.sca`, and warns when a
-project sets it: an `Action`'s `ttl` and `methods`, or
-`AUTH["AUTHORIZATIONS"]`, take its place.
-
-| `AUTH["SCA"]` key | Default | Meaning |
-| --- | --- | --- |
-| `METHODS` | `["otp"]` | What confirming a transaction proves, as `STEP_UP.METHODS`. |
-| `TTL` | 5 minutes | How long a transaction's authorization request works, from when it is made, its confirmation and use included (30 minutes at most). |
 
 | `AUTH["AUTHORIZATIONS"]` key | Default | Meaning |
 | --- | --- | --- |

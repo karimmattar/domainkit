@@ -105,7 +105,7 @@ PROJECT: Final = Shape(
             ALPHA,
         ],
         "MESSAGING": FAST,
-        "AUTH": {"PASSWORD_HASHERS": [FAST_HASHER]},
+        "AUTH": {"PASSWORD_HASHERS": [FAST_HASHER], "SECURITY_NOTICES": False},
         "APPROVALS": {"ENTRY_THRESHOLDS": {"USD": "1000.00"}},
     },
 )

@@ -418,14 +418,18 @@ These are the refusals, as the client sees them:
   script called `photo.png` is refused, and a PNG called `page.html` is
   stored as a PNG, with `.png`. A type that the route does not list gets
   415 `unsupported_file_type`.
-- **The ready types.** `PNG`, `JPEG`, `GIF`, `WEBP`, `PDF`, `ZIP`, and
-  `TEXT`; `IMAGES` is `(PNG, JPEG, GIF, WEBP)`. SVG is not offered: it can
-  carry scripts. `TEXT` is UTF-8 without control characters (but tabs and
-  line breaks), and covers CSV. These read the first bytes only. For
-  documents, take the checked types, which read the whole file:
-  `CHECKED_PDF`, `DOCX`, `XLSX`, `PPTX`, and `OFFICE` for the three
-  ([Checking documents](#checking-documents)). `ZIP` takes any zip file,
-  an Office document with macros included.
+- **The ready types.** `PNG`, `JPEG`, `GIF`, `WEBP`, `UNCHECKED_PDF`,
+  `ZIP`, and `TEXT`; `IMAGES` is `(PNG, JPEG, GIF, WEBP)`. SVG is not
+  offered: it can carry scripts. `TEXT` is UTF-8 without control
+  characters (but tabs and line breaks), and covers CSV. These read the
+  first bytes only. For documents, take the checked types, which read
+  the whole file: `PDF`, `DOCX`, `XLSX`, `PPTX`, and `OFFICE` for the
+  three ([Checking documents](#checking-documents)). `ZIP` takes any zip
+  file, an Office document with macros included. *Changed in 3.0:*
+  `PDF` is the checked type, which 2.x called `CHECKED_PDF` (still the
+  same object); the first-bytes type 2.x called `PDF` is
+  `UNCHECKED_PDF`. `PDF` needs pypdf, which the `uploads` extra installs
+  since 3.0.
 - **Your own types.** Describe another type with
   `FileType(content_type, extension, matches, inspect=None)`, where
   `matches` reads the first 512 bytes:
@@ -483,7 +487,7 @@ from fastapi import Depends, Request
 
 from domainkit.http.access import Require
 from domainkit.http.middleware import body_limit
-from domainkit.http.uploads import CHECKED_PDF, OFFICE, save_upload
+from domainkit.http.uploads import OFFICE, PDF, save_upload
 
 
 @router.put("/documents/{document_id}/file", dependencies=[Depends(Require())])
@@ -491,7 +495,7 @@ from domainkit.http.uploads import CHECKED_PDF, OFFICE, save_upload
 async def put_file(request: Request, document_id: UUID) -> DocumentOut:
     stored = await save_upload(
         request.stream(),
-        types=(CHECKED_PDF, *OFFICE),
+        types=(PDF, *OFFICE),
         max_size=10_000_000,
         filename=unquote(request.headers.get("X-Filename", "")),
     )
@@ -541,10 +545,10 @@ sooner when another sent the same file, which tells of that file.
 A gateway of the infrastructure layer may call `save_upload` with the
 bytes its route hands it: the [layer rules](reference/settings.md#layer-rules)
 allow `domainkit.http.uploads` there since 2.5. They keep Starlette's
-`UploadFile` out, and since 2.9 `check` warns when it is imported through
-`domainkit.http.uploads`, as of every name the module does not list in its
-`__all__`, and of `serve`, which only a route answers with
-(`architecture.W001`, refused in 3.0). A gateway that takes the route's file as it is,
+`UploadFile` out, and since 3.0 `check` refuses it imported through
+`domainkit.http.uploads`, as every name the module does not list in its
+`__all__`, and `serve`, which only a route answers with
+(`architecture.E001`; 2.9 to 2.x warned, `architecture.W001`). A gateway that takes the route's file as it is,
 without reading it into memory first, types it as `Upload`, from the
 same module: a form's file, bytes, or a stream, as `save_upload` and
 `receive_upload` take them (since 2.7). It may catch `UploadRefused`
@@ -560,14 +564,14 @@ HTTP layer maps.
 ```python
 # billing/infrastructure/files.py
 from domainkit.http.problems import APIError, FieldError
-from domainkit.http.uploads import CHECKED_PDF, Upload, UploadRefused, save_upload
+from domainkit.http.uploads import PDF, Upload, UploadRefused, save_upload
 from domainkit.storage import StoredUpload
 
 
 class ContractFiles:
     async def keep(self, upload: Upload) -> StoredUpload:
         try:
-            return await save_upload(upload, types=[CHECKED_PDF], max_size=10_000_000)
+            return await save_upload(upload, types=[PDF], max_size=10_000_000)
         except UploadRefused as refused:  # Name the form's field.
             message = str(refused.detail)
             field = FieldError(loc=["body", "contract"], msg=message, type=refused.code)
@@ -638,17 +642,18 @@ A request of 2,200,179 bytes to this route gets 413
 *New in 2.5.* A PDF or a Word document starts with the same bytes
 whether it holds a script or not. The checked types read the whole file
 before it is stored, and refuse what runs, fetches, or hides something
-when the file is opened or converted. They need the `documents` extra
-(pypdf and lxml):
+when the file is opened or converted. `PDF` needs pypdf, which the
+`uploads` extra installs since 3.0; the Office types need lxml, in the
+`documents` extra (which also has pypdf):
 
 ```bash
-pip install "domainkit[documents]"
+pip install "domainkit[uploads,documents]"
 ```
 
 ```python
-from domainkit.http.uploads import CHECKED_PDF, OFFICE, save_upload
+from domainkit.http.uploads import OFFICE, PDF, save_upload
 
-stored = await save_upload(file, types=(CHECKED_PDF, *OFFICE), max_size=10_000_000)
+stored = await save_upload(file, types=(PDF, *OFFICE), max_size=10_000_000)
 ```
 
 A Word document with macros, sent as `contract.docx`:
@@ -709,7 +714,7 @@ A Word document with macros, sent as `contract.docx`:
   at 512 MiB was refused. Each worker runs up to `PROCESSES` checks:
   workers times `PROCESSES` times `MEMORY` must fit the host or the
   container.
-- **`CHECKED_PDF`** (`PdfCheck`) reads a PDF as a strict reader does,
+- **`PDF`** (`PdfCheck`; `CHECKED_PDF` before 3.0) reads a PDF as a strict reader does,
   and only as its cross-reference tables say: an object they do not
   declare, or one not at its offset, makes the file `unreadable_file`,
   where pypdf would search the file for it. It reads every object the
@@ -830,11 +835,12 @@ A Word document with macros, sent as `contract.docx`:
 - **Limits of your own.** `FileType(DOCX.content_type, ".docx",
   DOCX.matches, OfficeCheck("docx", max_expansion=100))`, or
   `PdfCheck(max_pages=50, max_seconds=5, max_content=16 * 1024 * 1024)`.
-- `PDF` and `ZIP` read the first bytes, as before 2.5. A route that keeps
-  them takes PDFs with scripts and Word documents with macros.
+- `UNCHECKED_PDF` and `ZIP` read the first bytes, as `PDF` did before
+  3.0. A route that keeps them takes PDFs with scripts and Word
+  documents with macros.
 - Without pypdf or lxml, a check raises `ImproperlyConfigured`, naming
   the extra: a 500, "A check of an upload, in its process: Checking PDF
-  and Office uploads needs pypdf: ...", logged at `ERROR`
+  uploads needs pypdf: ...", logged at `ERROR`
   (`domainkit.inspection`) with where the check raised it.
 
 The checks refuse what is known to be used against readers and
@@ -1292,7 +1298,7 @@ The arguments of the functions on this page:
 | 422 `unreadable_file` | The type's check could not read the file, or a strict reader could not (a PDF whose table needs repair), or its process took more time or memory than `UPLOAD_CHECKS` gives it, or a signal ended it (logged). | Nothing is kept. Send a file that opens; save a PDF again from a viewer. |
 | 503 `service_busy` | `UPLOAD_CHECKS.PROCESSES` checks run already. | Try again shortly; raise `PROCESSES` if the host has room. |
 | 422 `infected_file` | The scanner found something. | Nothing is kept. |
-| `ImproperlyConfigured` | A checked type without pypdf or lxml. | Install the `documents` extra. |
+| `ImproperlyConfigured` | A checked type without pypdf or lxml. | Install the `uploads` extra (pypdf, for `PDF`) or the `documents` extra (lxml, for Office). |
 | `RuntimeError` (500) | A check raised something else, or its process ended without an answer. | Read the log (`domainkit.inspection`): it holds the end of what the process wrote. |
 | 503 `scanner_unavailable` | The scanner could not scan the file. | Try again later; check clamd. |
 | 404 `file_not_found` (`FileMissing`) | No file has the name, or the name is malformed. | Check the name you kept. |
@@ -1337,9 +1343,9 @@ More in [testing.md](testing.md).
   route then takes large bodies. Use `body_limit` on the upload route.
 - **Trusting a presigned upload.** Nothing checked it. Read it back and
   check it before you use it.
-- **Taking documents by their first bytes.** `PDF` and `ZIP` take a PDF
-  that runs a script and a Word document with macros. Take `CHECKED_PDF`
-  and `OFFICE`.
+- **Taking documents by their first bytes.** `UNCHECKED_PDF` and `ZIP`
+  take a PDF that runs a script and a Word document with macros. Take
+  `PDF` and `OFFICE`.
 - **Serving uploads with `StaticFiles`.** Everyone who learns a name can
   fetch the file. Serve uploads from a route that checks the caller.
 

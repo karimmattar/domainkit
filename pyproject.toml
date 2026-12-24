@@ -26,7 +26,6 @@ dependencies = [
     "fastapi (>=0.143.1,<1.0.0)",
     # domainkit imports Starlette itself; FastAPI accepts any 0.46 or later.
     "starlette (>=1.8.0,<2.0.0)",
-    "uvicorn[standard] (>=0.54.0,<1.0.0)",
     "pydantic (>=2.14.1,<3.0.0)",
     "sqlalchemy[asyncio] (>=2.1.4,<2.2)",
     "alembic (>=1.20.0,<2.0.0)",
@@ -79,8 +78,9 @@ immudb = [
 rabbitmq = ["aio-pika (>=10.1.0,<11.0.0)", "aiormq (>=7.1.3,<8.0.0)"]
 # Shared caches and rate limits: Redis or Valkey, through redis-py.
 redis = ["redis (>=8.1.0,<9.0.0)"]
-# File uploads (domainkit.http.uploads): FastAPI reads multipart forms with it.
-uploads = ["python-multipart (>=0.0.32,<1.0.0)"]
+# File uploads (domainkit.http.uploads): FastAPI reads multipart forms with
+# python-multipart; PDF checks a PDF whole with pypdf (since 3.0).
+uploads = ["python-multipart (>=0.0.32,<1.0.0)", "pypdf (>=7.2.0,<8.0.0)"]
 # The domainkit.testing pytest plugin; Starlette's TestClient needs httpx2.
 # anyio 4.12 is the first whose plugin runs "@pytest.mark.anyio" tests only
 # on the event loops that are installed (asyncio, not trio).
@@ -153,8 +153,8 @@ tzdata = ["tzdata (>=2025.2)"]
 uvloop = ["uvloop (>=0.23.0,<1.0.0); sys_platform != 'win32'"]
 # Granian, an ASGI server in Rust: "runserver --server granian", or production.
 granian = ["granian (>=2.8.4,<3.0.0)"]
-# uvicorn, the default server, for runserver, serve, and live_server. Every
-# 2.x install has it already; 3.0 brings it only through this extra.
+# uvicorn, the default server, for runserver, serve, and live_server. Since
+# 3.0 only this extra installs it.
 uvicorn = ["uvicorn[standard] (>=0.54.0,<1.0.0)"]
 
 # Runs commands before a project exists: "domainkit init billingAPI".

@@ -136,7 +136,7 @@ framework, for the reason given.
 | Object storage: S3 and S3-compatible (AWS S3, Huawei OBS, MinIO, Cloudflare R2, Alibaba OSS), Google Cloud Storage, Azure Blob | `S3Storage`, `GCSStorage`, `AzureBlobStorage`: multipart writes, ranged reads, no SDK ([uploads.md](uploads.md#object-storage)) | Yes | A1 |
 | Presigned upload and download URLs | `presigned_url`, `presigned_upload` (size and type signed on S3 and GCS; uploads create, never replace) | Yes | A1 |
 | Image thumbnails, virus scanning of uploads | `thumbnail` (Pillow, bombs refused); `UPLOAD_SCANNER` with ClamAV, failing closed | Yes | A1 |
-| Uploaded documents checked before they are kept: PDFs without scripts or actions, Office documents without macros, objects, or outside links | `CHECKED_PDF`, `DOCX`, `XLSX`, `PPTX` (pypdf, lxml; ZIPs bounded before they inflate) ([uploads.md](uploads.md#checking-documents)) | Yes | |
+| Uploaded documents checked before they are kept: PDFs without scripts or actions, Office documents without macros, objects, or outside links | `PDF`, `DOCX`, `XLSX`, `PPTX` (pypdf, lxml; ZIPs bounded before they inflate) ([uploads.md](uploads.md#checking-documents)) | Yes | |
 | A resource's route that takes a file a phone can sign | `ResourceRouter.upload_route`: the body is the file, the reach checked, an act's twin ([resources.md](resources.md#files)) | Yes | |
 | Login with an identity provider: OpenID Connect and OAuth 2 (Google, Microsoft, Apple, GitHub, Keycloak, Okta, Auth0, AWS Cognito, Huawei IAM) | `domainkit.contrib.identity`: PKCE, state, nonce, ID tokens verified against the provider's keys ([identity.md](auth/identity.md)) | Yes | A2 |
 | Enterprise single sign-on: SAML 2.0, LDAP and Active Directory | SAML 2.0 service provider (signed responses only, one-time tickets); `LDAPBackend` with group mapping | Yes | A2 |
@@ -154,7 +154,7 @@ framework, for the reason given.
 | Cache: Redis, memory | `domainkit.cache` | Yes | |
 | Tracing (OpenTelemetry), metrics (Prometheus), errors (Sentry), structured logs | Built in | Yes | |
 | Health and readiness probes | Built in | Yes | |
-| Outgoing HTTP with retries, timeouts, circuit breaker | `domainkit.outbound.client` (`domainkit.http.client` until 2.9), `contrib.webhooks` | Yes | |
+| Outgoing HTTP with retries, timeouts, circuit breaker | `domainkit.outbound.client` (`domainkit.http.client` from 0.x to 2.x), `contrib.webhooks` | Yes | |
 | Multi-tenancy: a tenant per request, rows scoped to it, a database or schema per tenant | `domainkit.tenancy`: `TenantMiddleware`, `TenantOwned` rows, the tenant's shard or schema, caches, limits, logs, tasks ([tenancy.md](tenancy.md)) | Yes | A7 |
 | Full-text search: PostgreSQL search, OpenSearch, Meilisearch | `F(...).search(words)` (PostgreSQL full-text search); `domainkit.search`: Meilisearch, OpenSearch ([search.md](search.md)) | Yes | A8 |
 | Geospatial (PostGIS) | `Point` fields: PostGIS `geography` on PostgreSQL; `F(...).within(point, meters)` ([search.md](search.md#places)) | Yes | A8 |

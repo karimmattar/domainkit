@@ -374,9 +374,12 @@ async def test_each_tenant_hears_its_own_across_processes_by_postgres(
     """Through PostgreSQL's notifications, the tenant travels with the event."""
     if not database_url.startswith("postgresql"):
         pytest.skip("set DOMAINKIT_TEST_POSTGRES_URL")
+    # A channel of the test's own: another test listening on the same server
+    # (another xdist worker) must not count as this one's listeners.
+    channel = f"live_{uuid4().hex}"
     with override_settings(
         DATABASES={"default": {"URL": database_url}},
-        LIVE_FANOUT={"BACKEND": "postgres"},
+        LIVE_FANOUT={"BACKEND": "postgres", "CHANNEL": channel},
     ):
         here_bus, here, _, there = processes()
 
@@ -384,9 +387,9 @@ async def test_each_tenant_hears_its_own_across_processes_by_postgres(
             async with connections.engine().connect() as checking:
                 count = await checking.scalar(
                     text(
-                        "SELECT count(*) FROM pg_stat_activity "
-                        "WHERE query LIKE 'LISTEN %domainkit_live%'"
-                    )
+                        "SELECT count(*) FROM pg_stat_activity WHERE query LIKE :listen"
+                    ),
+                    {"listen": f"LISTEN %{channel}%"},
                 )
             return bool(count)
 

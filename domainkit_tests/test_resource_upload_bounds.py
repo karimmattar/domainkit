@@ -48,7 +48,7 @@ from domainkit.http.middleware import (
 from domainkit.http.uploads import (
     CHECKED_PDF,
     IMAGES,
-    PDF,
+    UNCHECKED_PDF,
     FileType,
     ReceivedUpload,
     receive_upload,
@@ -90,7 +90,7 @@ pytestmark = pytest.mark.anyio
 
 OTHER: Final = one_page("/Lang (ar)")
 SHORT_PDF: Final = FileType(
-    "application/pdf", ".pdf", PDF.matches, PdfCheck(max_pages=1)
+    "application/pdf", ".pdf", UNCHECKED_PDF.matches, PdfCheck(max_pages=1)
 )
 
 
@@ -608,7 +608,7 @@ class Limits:
 
 
 def padded(size: int) -> bytes:
-    """A PDF of ``size`` bytes: ``PDF`` reads its first bytes only."""
+    """A PDF of ``size`` bytes: ``UNCHECKED_PDF`` reads its first bytes only."""
     return PDF_FILE + b"\0" * (size - len(PDF_FILE))
 
 
@@ -621,7 +621,7 @@ def limited(store: InMemoryGadgets, limits: Limits, **options: Any) -> App:  # n
         field="manual",
         path="/manual",
         **{
-            "types": [PDF],
+            "types": [UNCHECKED_PDF],
             "max_size": 1_000_000,
             "storage": MemoryStorage(),
             "body_limit": limits,
@@ -681,7 +681,7 @@ def test_a_body_limit_decided_per_request_may_pass_the_global_one(
         service=Run().attach,
         field="manual",
         path="/manual",
-        types=[PDF],
+        types=[UNCHECKED_PDF],
         max_size=1_000_000,
         storage=MemoryStorage(),
         body_limit=Limits(a=50_000),
@@ -709,7 +709,7 @@ def test_a_body_limit_decided_on_the_twin_too(
     """The twin decides it once the reach holds, as the act does."""
     use_auth()
     limits = Limits(a=3_000)
-    app = asking(store, Asks(), types=[PDF], body_limit=limits)
+    app = asking(store, Asks(), types=[UNCHECKED_PDF], body_limit=limits)
     act = f"{LOCATION}{ids(store)['a']}/manual"
 
     refused = app.client.post(
@@ -908,7 +908,7 @@ def test_a_keyed_upload_is_held_to_the_limit_decided_before_the_rules(
         service=Run().attach,
         field="manual",
         path="/manual",
-        types=[PDF],
+        types=[UNCHECKED_PDF],
         max_size=1_000_000,
         storage=MemoryStorage(),
         body_limit=BeforeRules(phones),
@@ -966,7 +966,7 @@ def test_a_body_limit_decided_before_the_rules_comes_first_on_the_twin_too(
         service=Run().attach,
         field="manual",
         path="/manual",
-        types=[PDF],
+        types=[UNCHECKED_PDF],
         max_size=1_000_000,
         storage=MemoryStorage(),
         rule=Asks() & ReadsBody(order.ran),
@@ -1138,7 +1138,7 @@ def test_before_rules_run_before_the_rules_and_on_the_twin(
     app = asking(
         store,
         Asks() & reads,
-        types=[PDF],
+        types=[UNCHECKED_PDF],
         before_rules=[order.dependency("before")],
         dependencies=[order.dependency("after")],
     )
@@ -1233,7 +1233,7 @@ def reading(store: InMemoryGadgets, reads: Reads, **options: Any) -> App:  # noq
         field="manual",
         path="/manual",
         **{
-            "types": [PDF],
+            "types": [UNCHECKED_PDF],
             "max_size": 4 * 1024 * 1024,
             "storage": MemoryStorage(),
             **options,
@@ -1310,7 +1310,7 @@ def test_a_retried_service_reads_the_file_from_its_start(
         service=loses_once,
         field="manual",
         path="/manual",
-        types=[PDF],
+        types=[UNCHECKED_PDF],
         max_size=10_000,
         storage=MemoryStorage(),
         retry=Retry(attempts=2, backoff=0, max_backoff=0, retry_on=(ConcurrentUpdate,)),
@@ -1369,7 +1369,7 @@ def test_the_twin_runs_no_service_and_hands_nothing(
         field="manual",
         path="/manual",
         rule=Asks(),
-        types=[PDF],
+        types=[UNCHECKED_PDF],
         max_size=10_000,
         storage=MemoryStorage(),
     )

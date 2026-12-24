@@ -284,7 +284,9 @@ def test_a_held_address_lasts_as_long_as_its_code(identity: Api) -> None:
         assert len(rows(pending_identifiers)) == 1  # Expired, until the purge.
         ask(client, headers)  # Expired: the account's own address, proved.
         run_worker()
-        assert len(mail.outbox) == 3
+        codes = [message for message in mail.outbox if message.to != (OLD,)]
+        assert len(codes) == 3
+        assert [message.to for message in mail.outbox].count((OLD,)) == 1  # Notice.
 
         # Imported here: importing at collection would register the task early.
         from domainkit.contrib.auth.tasks import clear_expired_tokens

@@ -116,7 +116,7 @@ AUTH = {
 | `client_for` | test | `client_for("catalog.view_product", ...)`: a client of the same application that authenticates as a new user granted those permissions. Keyword arguments set the user's fields (`is_staff=True`, `username="carol"`); the username is unique otherwise. Needs `domainkit.contrib.auth`. |
 | `admin_client` | test | A client that authenticates as a new superuser. |
 | `async_client`, `async_client_for`, `async_admin_client` | test | The same, as `AsyncTestClient`s, for async tests; `await async_client_for(...)`. |
-| `live_server` | test | A `LiveServer`: `live_server.url` is the application served by uvicorn on a port of the test process, for browsers and other processes, on the `db` databases ([A live server](#a-live-server)). |
+| `live_server` | test | A `LiveServer`: `live_server.url` is the application served by uvicorn (the `uvicorn` extra) on a port of the test process, for browsers and other processes, on the `db` databases ([A live server](#a-live-server)). |
 | `freeze_time` | test | `clock = freeze_time("2026-01-01")`: the framework's clock stands still there until the test ends ([Time](#time)). |
 | `assert_num_queries`, `assert_max_queries` | test | `with assert_num_queries(3):` ([Counting queries](#counting-queries)). |
 | `settings` | test | `settings.DEBUG = True`: the setting changes, validated, until the test ends; `del settings.CACHES` puts its default back ([Settings](#settings)). |
@@ -691,7 +691,9 @@ reads its authentication classes when the client starts it
 
 Browsers and other processes need a real socket. `live_server` serves
 the project's application with uvicorn, in a thread of the test process,
-on `127.0.0.1` and a port the system picks, on the `db` databases:
+on `127.0.0.1` and a port the system picks, on the `db` databases. It
+needs the `uvicorn` extra, `domainkit[uvicorn]`, and says so where it is
+missing:
 
 ```python
 import httpx2
@@ -1243,7 +1245,6 @@ class; `tests/payments/test_transfers.py` uses it.
 | `enrol_totp(client, password, *, prefix="/auth")` | Turns the app on for the client's user, with the user's password, and returns an `Authenticator`. |
 | `Authenticator.code()` | A code that never repeats a 30-second step: the service refuses a step it has seen, so a second code in one step moves a frozen clock to the next step's start. It refuses without a frozen clock. |
 | `step_up(client, app, *, prefix="/auth")` | Steps the user up with a code. |
-| `confirm_sca(client, challenge, app, *, prefix="/auth")` | Confirms an SCA challenge with a code; returns the authorization. Deprecated in 2.15 with `auth.sca`: `confirm_authorization` ([upgrading.md](upgrading.md#move-from-authsca-to-action-authorizations)). |
 | `authorize_act(client, url, app=None, *, json=None, password=None, prefix="/auth", if_match=None)` | *New in 2.5.* Asks for an authorization of the act at `url` (`POST <url>/authorization`, with the act's body, and `If-Match` if given, since 2.8), confirms it, and returns `<id>.<code>` for its `Action-Authorization` header. |
 | `confirm_authorization(client, authorization_id, app=None, *, password=None, prefix="/auth")` | *New in 2.5.* Confirms an action authorization asked elsewhere; returns `<id>.<code>`. |
 | `approve_request(client, url)` | Reads the approval request's fingerprint, then approves that version; returns the answer. |
@@ -1353,9 +1354,9 @@ without them. `stub(handler)` sends every call made in its block (and in
 tasks it starts) to `handler`, a function of an `httpx2.Request` that
 returns an `httpx2.Response` ([runtime.md](runtime.md#outgoing-http-calls)).
 A test patches one of the client's names in `domainkit.outbound.client`,
-the module that reads it. A 2.8 test that patches `domainkit.http.client`,
-the client's path until 2.9, still reaches it: a name set there is set
-on the new module ([upgrading.md](upgrading.md#28-to-29)):
+the module that reads it. `domainkit.http.client`, the client's path
+until 2.9, is gone in 3.0: a test that patches it patches the new path
+instead ([upgrading.md](upgrading.md#the-outgoing-clients-28-paths-are-gone)):
 
 ```python
 import httpx2
@@ -1487,7 +1488,7 @@ use-case tests, and let `create` use the SQL unit of work in API tests.
 | `AssertionError: Expected at most N queries, M ran:` | The block ran more statements. | Read the listed statements; add a join or a cache. |
 | `ImproperlyConfigured: Invalid settings override` | The `settings` fixture got a value the settings refuse. | Fix the value. |
 | `TypeError: 'mappingproxy' object does not support item assignment` | You changed a setting in place. | Assign the whole setting. |
-| `UnexpectedResponse` | A step of `enrol_totp`, `step_up`, `confirm_sca`, `authorize_act`, `confirm_authorization`, or `approve_request` was refused. | Read the status and the body it names. |
+| `UnexpectedResponse` | A step of `enrol_totp`, `step_up`, `authorize_act`, `confirm_authorization`, or `approve_request` was refused. | Read the status and the body it names. |
 | `ImproperlyConfigured` from `browser_session_as` | `CookieAuthentication` is not in `AUTH.AUTHENTICATION_CLASSES`. | Add it, in a fixture before `client`. |
 | "The test held its event loop" | Blocking code in an async test, with `--detect-blocking`. | Await an async call, or move the work to a thread. |
 
@@ -1529,7 +1530,7 @@ Rows marked 0.12 and 1.0 were added for the 0.9.0 audit's TEST-08.
 | DRF's `APIClient.credentials` | `client.another(headers)` |
 | Litestar's `create_test_client`, `AsyncTestClient` | `TestClient(app)`, `AsyncTestClient(app)` for any ASGI application |
 | freezegun, time-machine | `freeze_time`, which the application, tokens, and the outbox follow |
-| pyotp in tests; moto for KMS | `totp_code`, `enrol_totp`, `step_up`, `confirm_sca`, `authorize_act`, `approve_request`; `domainkit.testing.kms` (1.0) |
+| pyotp in tests; moto for KMS | `totp_code`, `enrol_totp`, `step_up`, `authorize_act`, `approve_request`; `domainkit.testing.kms` (1.0) |
 | factory_boy's `Factory`, `Sequence`, `LazyFunction`, `LazyAttribute`, `SubFactory`, `build_batch`, `create_batch` | the same names |
 | factory_boy's `Trait`, `post_generation`, `RelatedFactory`, `SelfAttribute`, `Maybe`, `stub()` | the same names, run through the unit of work before its commit (1.0) |
 

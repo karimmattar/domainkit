@@ -9,8 +9,9 @@ from the user's approval but that act.
 
 The design is [ADR 0144](../adr/0144-authorize-one-act-not-a-window-of-time.md):
 a stored row, spent once, and a code over what was confirmed, as
-[transactions](step-up.md#transactions-authorized-for-one-amount-and-payee)
-are bound, for any act.
+`auth.sca`'s transactions were bound until 3.0
+([ADR 0122](../adr/0122-step-up-in-a-rule-and-bind-authorizations-with-a-stored-row-and-a-code.md)),
+for any act.
 
 On this page you learn how to:
 
@@ -495,10 +496,12 @@ phone_memberships.use_case(controllers.end_membership, method="DELETE")
   refused with `ImproperlyConfigured`.
 - **The route that asks runs the copy.** A `ResourceRouter` refuses,
   when it declares the route, one that asks `StepUp(for_=...)` and runs
-  the use case itself, or a service that spends another act's
-  authorization: it would run the act with arguments nobody confirmed. A
-  service left undecorated warns (`DomainkitDeprecationWarning`): it
-  may call one that is decorated, as in 2.4, and 3.0 refuses it.
+  the use case itself, a service that spends another act's
+  authorization, or a service left undecorated: it would run the act
+  with arguments nobody confirmed, and the application stops at startup,
+  naming the route. Decorate the route's own service. (2.x let an
+  undecorated service through with a warning where it called a decorated
+  one; 3.0 refuses it.)
 - **One command.** A use case is guarded only for its own command, not
   for a class it derives from (`ImproperlyConfigured`).
 - **A `show` of the command alone**, or with parameters of its own
@@ -1135,7 +1138,7 @@ actions too, each off by default. Turned on, each route asks for an
 authorization of its act in place of a step-up window, and has a twin
 that asks for one, so a project needs neither a window on those routes
 nor the phone's free-text step-up
-([deprecated](ciba.md#the-pages-words-and-a-window-deprecated)): the
+([removed in 3.0](ciba.md#the-pages-words-and-a-window-removed-in-30)): the
 phone confirms each act as it confirms any other.
 
 | Setting | Action | The act, and what is shown | Twins |
@@ -1262,7 +1265,7 @@ An app that confirms its own way (the phone of
 ## Testing
 
 *New in 2.5.* `domainkit.testing` authorizes an act through the
-application's own routes, as `confirm_sca` confirms a transaction
+application's own routes
 ([Moving money](../testing.md#moving-money-second-factors-approvals-the-trail-key-services)):
 
 ```python
@@ -1307,8 +1310,7 @@ as_alice.delete(act, headers={"Action-Authorization": authorization})
 ## See also
 
 - [Stepping up](step-up.md): the window, for acts whose arguments do not
-  matter, and `auth.sca`'s transactions authorized for one amount and
-  payee, deprecated in 2.15 for actions.
+  matter.
 - [Sign-in approvals](ciba.md): the user's phone.
 - [Approvals](../contrib/approvals.md): someone else agrees, later; with
   `APPROVE_ACTION`, each approval is authorized as one act.

@@ -6,12 +6,12 @@ content says what it does when it is opened. ``PdfCheck`` and
 and refuse what runs, fetches, or hides something when it is opened or
 converted::
 
-    from domainkit.http.uploads import CHECKED_PDF, DOCX, save_upload
+    from domainkit.http.uploads import DOCX, PDF, save_upload
 
-    stored = await save_upload(file, types=(CHECKED_PDF, DOCX), max_size=10_000_000)
+    stored = await save_upload(file, types=(PDF, DOCX), max_size=10_000_000)
 
 They are the ``inspect`` hooks of the types ``domainkit.http.uploads``
-ships (``CHECKED_PDF``, ``DOCX``, ``XLSX``, ``PPTX``); ``save_upload`` runs
+ships (``PDF``, ``DOCX``, ``XLSX``, ``PPTX``); ``save_upload`` runs
 the hook in a process of its own, on the whole file, before it stores it. A
 hook raises ``FileRefused`` (422 ``unsafe_file``, or ``unreadable_file``)
 for a file it will not accept, and ``NotOfType`` for one that is not its
@@ -628,7 +628,7 @@ class PdfCheck:
             FileRefused: It holds what is not accepted, or cannot be read.
             ImproperlyConfigured: pypdf is not installed.
         """
-        pypdf = _documents_extra("pypdf")
+        pypdf = _extra("pypdf")
         clock = _Clock(time.monotonic() + self.max_seconds, PDF_NODES)
         data = file.read()
         objects = DecodeBudget(
@@ -826,7 +826,7 @@ class OfficeCheck:
             NotOfType: It is no Office document, or not of ``kind``.
             ImproperlyConfigured: lxml is not installed.
         """
-        etree = _documents_extra("lxml.etree")
+        etree = _extra("lxml.etree")
         size = file.seek(0, io.SEEK_END)
         file.seek(0)
         budget = _Budget(
@@ -837,19 +837,26 @@ class OfficeCheck:
         _Package(self, etree, budget).check(file, self.kind, nested=False)
 
 
-def _documents_extra(module: str) -> Any:  # noqa: ANN401 - pypdf, or lxml's etree.
-    """The module ``module`` of the ``documents`` extra.
+def _extra(module: str) -> Any:  # noqa: ANN401 - pypdf, or lxml's etree.
+    """The module ``module``: pypdf (the ``uploads`` extra), or lxml (``documents``).
 
     Raises:
         ImproperlyConfigured: It is not installed.
     """
     import importlib
 
+    package = module.partition(".")[0]
     try:
         return importlib.import_module(module)
     except ImportError:
+        if package == "pypdf":
+            raise ImproperlyConfigured(
+                "Checking PDF uploads needs pypdf: install the uploads extra, "
+                'pip install "domainkit[uploads]" (since 3.0), or take '
+                "UNCHECKED_PDF, which reads the first bytes only."
+            ) from None
         raise ImproperlyConfigured(
-            f"Checking PDF and Office uploads needs {module.partition('.')[0]}: "
+            f"Checking Office uploads needs {package}: "
             'install the documents extra, pip install "domainkit[documents]".'
         ) from None
 

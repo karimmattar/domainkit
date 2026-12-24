@@ -63,7 +63,7 @@ APPROVALS_API: Final = Shape(
         ],
         "ROOT_ROUTER": f"{ROUTES}.router",
         "MIDDLEWARE": ["domainkit.http.locale.LocaleMiddleware", *MIDDLEWARE[:-1]],
-        "AUTH": {"PASSWORD_HASHERS": [FAST_HASHER]},
+        "AUTH": {"PASSWORD_HASHERS": [FAST_HASHER], "SECURITY_NOTICES": False},
         "ERROR_FORMAT": "problem+json",
         "MESSAGING": FAST,
         "APPROVALS": {

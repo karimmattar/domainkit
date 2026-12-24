@@ -625,8 +625,11 @@ async def test_a_request_that_committed_is_answered_as_committed(
     """
     caplog.set_level(logging.WARNING, LOGGER)
     key = {"Idempotency-Key": "tell-once", "X-API-Key": "payer"}
+    # The commit must come before the deadline: half a second was not always
+    # enough on a busy runner (503 before the commit). The slow handler waits
+    # past the deadline however long it is (``deadline_routes.past``).
     async with paying(
-        database_url, middleware=middleware, REQUEST_TIMEOUT=0.5
+        database_url, middleware=middleware, REQUEST_TIMEOUT=2.0
     ) as client:
         answer = await client.post(
             f"/pay-and-tell?after=0.1&in_task={where}", json={}, headers=key

@@ -145,7 +145,7 @@ def test_the_settings_are_bounded() -> None:
         PROVED_TTL=timedelta(hours=24),
         RESEND_AFTER=timedelta(seconds=60),
     )
-    assert AuthSettings().SECURITY_NOTICES is False
+    assert AuthSettings().SECURITY_NOTICES is True  # Since 3.0.
     for wrong in (
         {"SIGNUP_TTL": timedelta(minutes=59)},
         {"SIGNUP_TTL": timedelta(days=31)},
@@ -237,6 +237,7 @@ def test_a_number_signs_up_in_three_steps(texting: App, clock: FrozenClock) -> N
     assert refused["details"] == {"reason": "invalid_verification_code"}
 
 
+@pytest.mark.usefixtures("clock")  # Two flows' whole seconds, compared.
 def test_an_address_taken_gets_the_same_answers(identity: Api) -> None:
     """Before the code, nothing differs: its reader alone learns of the account."""
     client = identity(**BY_MAIL)
@@ -563,6 +564,7 @@ def test_a_texted_reset_proves_the_number(texting: App) -> None:
     assert run_async(proved())
 
 
+@pytest.mark.usefixtures("clock")  # Two flows' whole seconds, compared.
 def test_an_unknown_identifier_gets_the_same_flow(identity: Api) -> None:
     """No account: the same answers; no code ever holds."""
     client = identity(**STEPS)

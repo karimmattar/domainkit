@@ -703,8 +703,8 @@ safe with several threads.
 `runserver`, and every management command with an `async` handle
 (`runworker`, `migrate`, `seed`, ...), run on
 [uvloop](https://github.com/MagicStack/uvloop) when it is installed:
-`pip install 'domainkit[uvloop]'`. uvicorn's `standard` extra brings it
-too, on Linux and macOS. `EVENT_LOOP` chooses:
+`pip install 'domainkit[uvloop]'`. The `uvicorn` extra brings it too
+(uvicorn's `standard`), on Linux and macOS. `EVENT_LOOP` chooses:
 
 | `EVENT_LOOP` | Loop |
 | --- | --- |
@@ -1630,9 +1630,8 @@ or one whose `CONNECT_ARGS` turn the statement cache off by hand.
 
 `domainkit.outbound.client` (the `httpclient` extra, on httpx2) calls other
 services from a request, a task, or a command, within the deadline of
-the work it serves. Until 2.9 it was `domainkit.http.client`, which still
-imports every name it had, the same objects
-([upgrading.md](upgrading.md#28-to-29)):
+the work it serves. Until 2.9 it was `domainkit.http.client`, a path 3.0
+removed ([upgrading.md](upgrading.md#the-outgoing-clients-28-paths-are-gone)):
 
 ```python
 from decimal import Decimal

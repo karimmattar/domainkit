@@ -24,7 +24,6 @@ in a few words (``group_item``), a name cut to a list's item
 """
 
 from ._http import PASSWORD_MAX_LENGTH
-from ._sca import confirm_transaction_with, sca_transaction
 from ._shown import (
     field_label,
     grants_digest,
@@ -141,7 +140,6 @@ __all__ = [
     "check_origin",
     "check_password_again",
     "confirm_action_with",
-    "confirm_transaction_with",
     "confirmed_action_authorization",
     "end_device_logins",
     "field_label",
@@ -173,7 +171,6 @@ __all__ = [
     "reauthenticate",
     "record_step_up",
     "register_action",
-    "sca_transaction",
     "second_factor_holds",
     "send_code",
     "start_browser_session",

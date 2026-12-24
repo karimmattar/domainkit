@@ -2,10 +2,8 @@
 
 from datetime import timedelta
 from typing import Annotated, Any
-from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, WebSocket
-from pydantic import BaseModel
 
 from domainkit.contrib.auth import (
     AnyUser,
@@ -16,11 +14,6 @@ from domainkit.contrib.auth import (
     StepUp,
     current_user,
 )
-from domainkit.contrib.auth._sca import (
-    consume_authorization,
-    request_authorization,
-)
-from domainkit.contrib.auth._sca import router as sca_router
 from domainkit.contrib.auth.api import router as auth_router
 from domainkit.contrib.auth.cookies import router as session_router
 from domainkit.contrib.auth.mfa import router as mfa_router
@@ -36,7 +29,6 @@ from domainkit.http.access import (
     Require,
 )
 from domainkit.http.health import router as health_router
-from domainkit.money import Money
 
 VIEW_PRODUCT = "shop.view_product"
 
@@ -50,7 +42,6 @@ for included in (
     mfa_router,
     tokens_router,
     step_up_router,
-    sca_router,
 ):
     router.include_router(included, prefix="/auth")
 
@@ -170,44 +161,3 @@ async def live_stepped(websocket: WebSocket) -> None:
     await websocket.send_json({"user": current_user(websocket).get_username()})
     await websocket.receive_text()
     await websocket.close()
-
-
-class TransferIn(BaseModel):
-    """An amount, to a payee."""
-
-    amount: Money
-    payee: str
-
-
-class TransferOut(BaseModel):
-    """A transfer that was made."""
-
-    amount: Money
-    payee: str
-    challenge: UUID
-
-
-@router.post("/transfers/authorize")
-async def authorize_transfer(
-    body: TransferIn, user: AuthenticatedUser
-) -> dict[str, Any]:
-    """Ask the user to confirm a transfer: its id, for ``/auth/sca/{id}``."""
-    challenge = await request_authorization(
-        user.id, body.amount, body.payee, purpose="transfer"
-    )
-    return {"challenge": str(challenge.id)}
-
-
-@router.post("/transfers")
-async def transfer(
-    body: TransferIn, request: Request, user: AuthenticatedUser
-) -> TransferOut:
-    """Make a transfer its user authorized: this amount, to this payee, once."""
-    used = await consume_authorization(
-        request.headers.get("X-Authorization", ""),
-        user_id=user.id,
-        amount=body.amount,
-        payee=body.payee,
-        purpose="transfer",
-    )
-    return TransferOut(amount=body.amount, payee=body.payee, challenge=used.id)

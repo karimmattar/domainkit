@@ -24,14 +24,13 @@ per address):
 - ``POST /app-sign-in/wait`` ``{"request"}``: holds until the phone
   answers, at most ``WAIT_SECONDS``; ``{"status": "approved"}`` (redeem it
   now) or ``"pending"`` (wait again). It never redeems, nor counts as a
-  poll. ``/app-sign-in/authorizations/wait``,
-  ``/app-sign-in/transactions/wait`` and ``/app-sign-in/step-up/wait`` do
-  the same for a session's asks.
+  poll. ``/app-sign-in/authorizations/wait`` does the same for a
+  session's acts.
 - ``POST /app-sign-in/cancel`` ``{"request"}``: withdraw a QR sign-in;
   the phone no longer lists it, and nothing is reported. A push sign-in
   stays until it expires, for the user to deny or report.
-  ``/app-sign-in/authorizations/cancel`` and
-  ``/app-sign-in/transactions/cancel`` do the same for a session's asks.
+  ``/app-sign-in/authorizations/cancel`` does the same for a session's
+  asks.
 
 A domain's ``on_start`` hook may name a page's sign-ins, refuse them, or
 ask more or less of them than the settings do (``SignInPolicy``, ADR
@@ -48,18 +47,10 @@ that session redeems the answer, or withdraws the request:
   authorization ``<id>.<code>``, for the act's ``Action-Authorization``;
   ``POST /app-sign-in/authorizations/wait`` ``{"request"}`` holds until
   the phone answers, as ``/app-sign-in/wait`` does.
-- ``POST /app-sign-in/transactions/{challenge_id}``: confirm one of the
-  user's ``auth.sca`` transactions; the phone is shown its amount and
-  payee. ``POST /app-sign-in/transactions/token`` ``{"request"}``
-  answers its authorization ``<id>.<code>``, as ``/sca/{id}/confirm``.
-  Deprecated in 2.15 with ``auth.sca``, and removed in 3.0: they answer
-  with ``Deprecation`` and ``Link`` headers, and asking warns. A payment
-  declared as an ``Action`` is confirmed through
-  ``/app-sign-in/authorizations/...``.
-- ``POST /app-sign-in/step-up`` ``{"message"}``, deprecated in 2.4 and
-  removed in 3.0: approve what the page's message says.
-  ``POST /app-sign-in/step-up/token`` ``{"request"}`` steps the session
-  up, ``amr`` ``["hwk"]``, once approved: a window for every guarded act.
+
+3.0 removed ``POST /app-sign-in/step-up``, its ``token`` and its
+``wait``, deprecated in 2.4: the phone approved the page's words, and the
+approval opened a window for every guarded act.
 
 The phone (a user's credentials without scopes, and a request signed by
 one of their bound devices, ``DeviceSigned``):
@@ -84,23 +75,21 @@ A new phone is bound from one the user bound before, which scans it
 """
 
 import base64
-import functools
 import hashlib
 import hmac
-import warnings
 from contextlib import suppress
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from typing import Annotated, Final, Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Request, Response, status
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException
 
 from domainkit import deadlines
 from domainkit.contrib.auth import AbstractBaseUser
 from domainkit.contrib.auth.actions import ActionAuthorizationOut, AuthorizationNotFound
-from domainkit.contrib.auth.authentication import Credentials, Proof
+from domainkit.contrib.auth.authentication import Credentials
 from domainkit.contrib.auth.captcha import captcha
 from domainkit.contrib.auth.integration import (
     ActionAuthorization,
@@ -109,7 +98,6 @@ from domainkit.contrib.auth.integration import (
     CsrfOut,
     LoginMethod,
     ReauthenticationRequired,
-    StepUpOut,
     TokenOut,
     action_authorization,
     action_for,
@@ -118,7 +106,6 @@ from domainkit.contrib.auth.integration import (
     auth_settings,
     check_origin,
     confirm_action_with,
-    confirm_transaction_with,
     confirmed_action_authorization,
     impersonated,
     issue_login,
@@ -126,10 +113,7 @@ from domainkit.contrib.auth.integration import (
     linked_action_authorization,
     note_login_sign_in,
     pass_login_gates,
-    record_step_up,
-    sca_transaction,
     start_browser_session,
-    step_up_answer,
     stepping_credentials,
 )
 from domainkit.contrib.auth.models import UserId
@@ -137,7 +121,6 @@ from domainkit.contrib.devices import (
     BoundDevice,
     DeviceSignatureRefused,
     DeviceSigned,
-    DevicesUnitOfWork,
 )
 from domainkit.contrib.devices.binding import (
     bind_key,
@@ -147,20 +130,15 @@ from domainkit.contrib.devices.binding import (
     signed_message,
     signing_device,
 )
-from domainkit.ddd import NotFound, PermissionDenied
-from domainkit.deprecation import DomainkitDeprecationWarning
+from domainkit.ddd import PermissionDenied
 from domainkit.exceptions import ImproperlyConfigured
 from domainkit.http.access import IsUnscoped, Public, Require
 from domainkit.http.errors import error_responses
-from domainkit.http.versioning import Deprecation
-from domainkit.money import Money
 
 from .exceptions import (
     DigestRequired,
     SignInNotFound,
     SignInUnknown,
-    TransactionClosed,
-    TransactionNeedsOtherFactors,
     WrongMatchCode,
 )
 from .gate import mark_approved
@@ -187,8 +165,6 @@ from .stores import (
     AUTHORIZATION,
     DEVICE,
     QR,
-    STEP_UP,
-    TRANSACTION,
     CibaUnitOfWork,
     SignInRequest,
 )
@@ -199,7 +175,7 @@ router = APIRouter(tags=["sign-in approvals"])
 DEVICE_SIGNED = Depends(Require(IsUnscoped(), DeviceSigned()))
 SIGNED_IN = Depends(Require(IsUnscoped()))
 MESSAGE_LENGTH: Final = 64
-"""Characters a step-up's message may have: the phone shows it whole."""
+"""Characters a binding message or a device name may have: the phone shows it."""
 HWK: Final = frozenset({"hwk"})
 """What the phone's approval proves: a key in its hardware (RFC 8176)."""
 HANDLE_LENGTH: Final = 100
@@ -216,31 +192,6 @@ an authenticator's code (``otp``), never for the password (``pwd``)."""
 DEVICE_TIME: Final = "x-device-time"
 DEVICE_SIGNATURE: Final = "x-device-signature"
 """The headers of a device's signature (``devices.binding``)."""
-FREE_TEXT_STEP_UP: Final = Deprecation(
-    since=date(2026, 11, 15),
-    link="https://github.com/karimmattar/domainkit/blob/main/docs/auth/ciba.md"
-    "#the-pages-words-and-a-window-deprecated",
-)
-"""``POST /app-sign-in/step-up``, its token and wait: deprecated in 2.4, gone in 3.0."""
-PHONE_TRANSACTIONS: Final = Deprecation(
-    since=date(2026, 12, 22),
-    link="https://github.com/karimmattar/domainkit/blob/main/docs/upgrading.md"
-    "#move-from-authsca-to-action-authorizations",
-)
-"""``/app-sign-in/transactions/...``, auth.sca's on the phone: deprecated in 2.15."""
-PHONE_TRANSACTIONS_WARNING: Final = (
-    "POST /app-sign-in/transactions/{id} is deprecated with auth.sca: declare the "
-    "payment as an Action, ask for its authorization, and have the phone confirm "
-    "it (POST /app-sign-in/authorizations/{id}); see docs/upgrading.md. The "
-    "transactions routes are removed in domainkit 3.0."
-)
-FREE_TEXT_STEP_UP_WARNING: Final = (
-    "POST /app-sign-in/step-up is deprecated: the phone shows the page's words, "
-    "and its approval opens a window for every guarded act. Ask for an action "
-    "authorization of the act, and have the phone confirm it "
-    "(POST /app-sign-in/authorizations/{id}); see docs/auth/actions.md. The "
-    "route is removed in domainkit 3.0."
-)
 
 
 class IdentifierIn(BaseModel):
@@ -353,32 +304,6 @@ class DenyIn(BaseModel):
     report: bool = False
 
 
-class StepUpIn(BaseModel):
-    """What the phone is asked to approve, in words the user recognizes."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    message: str = Field(min_length=1, max_length=MESSAGE_LENGTH)
-    """Such as "Transfer 250.00 EUR to DE89…": printable characters only."""
-
-    @field_validator("message")
-    @classmethod
-    def _printable(cls, message: str) -> str:
-        """Refuse control characters: the phone shows the message as is."""
-        if not message.isprintable() or not message.strip():
-            msg = "A message is printable characters, not only spaces."
-            raise ValueError(msg)
-        return message
-
-
-class TransactionOut(BaseModel):
-    """The transaction the phone is asked to confirm, as auth keeps it."""
-
-    amount: Money
-    payee: str
-    purpose: str
-
-
 class ActOut(ActionAuthorizationOut):
     """The act the phone is asked to confirm, as auth keeps it, and its digest.
 
@@ -391,7 +316,7 @@ class ActOut(ActionAuthorizationOut):
 
 
 class AuthorizationOut(BaseModel):
-    """The transaction's authorization: hand it to the use case that acts, once."""
+    """The act's authorization: hand it to the use case that acts, once."""
 
     authorization: str = Field(repr=False)
     expires_at: datetime
@@ -403,9 +328,8 @@ class SignInOut(BaseModel):
     id: UUID
     kind: str
     """``sign_in``, ``step_up`` (``binding_message`` says what for),
-    ``transaction`` (``transaction`` says what), ``authorization``
-    (``authorization`` says what), or ``device``: a phone asks to be
-    bound, and ``binding_message`` is the name it gave."""
+    ``authorization`` (``authorization`` says what), or ``device``: a phone
+    asks to be bound, and ``binding_message`` is the name it gave."""
     channel: str
     """``push`` or ``qr``."""
     client: str | None
@@ -420,8 +344,6 @@ class SignInOut(BaseModel):
     """Whether the phone is on that address now; None: unknown."""
     match_required: bool
     """Approving needs the number the sign-in page shows."""
-    transaction: TransactionOut | None = None
-    """A transaction's amount, payee and purpose, read from auth's record."""
     authorization: ActOut | None = None
     """An act's purpose, title, details and digest, read from auth's record."""
     created_at: datetime
@@ -456,7 +378,7 @@ async def count_start(
 
     For a project's own start routes too, so they share the routes' count.
     A page's sign-in names no one yet, and is counted per address. What a
-    signed-in session asks ``user``'s phone (an act, a transaction) is
+    signed-in session asks ``user``'s phone (an act, a step-up) is
     counted per user, from any address: the people behind one address, an
     office's, each have the rate (user report A15).
 
@@ -834,16 +756,11 @@ async def _out(
 ) -> list[SignInOut]:
     """What the phone is shown of each request; with ``now``, if it is withdrawn."""
     names: dict[str, str] = {}
-    transactions: dict[UUID, TransactionOut | None] = {}
     acts: dict[UUID, ActOut | None] = {}
     for each in sign_ins:
         if each.client_id is not None and each.client_id not in names:
             client = await uow.clients.get(each.client_id)
             names[each.client_id] = each.client_id if client is None else client.name
-        if each.sca_challenge_id is not None and each.user_id is not None:
-            transactions[each.id] = await _transaction(
-                each.sca_challenge_id, each.user_id
-            )
         if each.kind == AUTHORIZATION and each.user_id is not None:
             acts[each.id] = await _act(each.id, each.user_id)
     here = _address(request)
@@ -862,7 +779,6 @@ async def _out(
                 else here == each.requester_ip
             ),
             match_required=each.match_code is not None,
-            transaction=transactions.get(each.id),
             authorization=acts.get(each.id),
             created_at=each.created_at,
             expires_at=each.expires_at,
@@ -870,17 +786,6 @@ async def _out(
         )
         for each in sign_ins
     ]
-
-
-async def _transaction(challenge_id: UUID, user_id: UUID) -> TransactionOut | None:
-    """What the phone is shown of a transaction; None if auth no longer has it."""
-    try:
-        challenge = await sca_transaction(challenge_id, user_id)
-    except NotFound:
-        return None
-    return TransactionOut(
-        amount=challenge.amount, payee=challenge.payee, purpose=challenge.purpose
-    )
 
 
 async def _act(request_id: UUID, user_id: UUID) -> ActOut | None:
@@ -1107,8 +1012,6 @@ async def _ask(
     digest: str,
     *,
     kind: str,
-    message: str | None = None,
-    sca_challenge_id: UUID | None = None,
 ) -> StartedOut:
     """Ask the user's phone, counted against ``START_RATE`` per user."""
     await count_start(request, user=user)
@@ -1119,8 +1022,6 @@ async def _ask(
             kind=kind,
             credential_digest=digest,
             requester=_requester(request),
-            message=message,
-            sca_challenge_id=sca_challenge_id,
             match=ciba_settings().NUMBER_MATCHING,
         )
         await uow.commit()
@@ -1137,210 +1038,6 @@ async def _redeemed(body: PollIn, digest: str, kind: str) -> SignInRequest:
         PollRefused: Not approved (yet), or not this session's to redeem.
     """
     return await poll(body.request, client_id=None, kind=kind, credential_digest=digest)
-
-
-@functools.cache
-def _warn_free_text_step_up() -> None:
-    """Warn that the free-text step-up goes in 3.0: once a process.
-
-    Warned again while the warning is an error (a project's tests), so
-    each use fails there.
-    """
-    warnings.warn(FREE_TEXT_STEP_UP_WARNING, DomainkitDeprecationWarning, stacklevel=2)
-
-
-@router.post(
-    "/app-sign-in/step-up",
-    response_model_exclude_none=True,
-    dependencies=[Depends(FREE_TEXT_STEP_UP)],
-    responses=error_responses(
-        status.HTTP_400_BAD_REQUEST,
-        status.HTTP_401_UNAUTHORIZED,
-        status.HTTP_409_CONFLICT,
-        status.HTTP_429_TOO_MANY_REQUESTS,
-    ),
-)
-async def ask_phone_step_up(
-    body: StepUpIn,
-    request: Request,
-    response: Response,
-    user: Annotated[AbstractBaseUser, SIGNED_IN],
-) -> StartedOut:
-    """Ask the user's phone to approve what ``message`` says, for this session.
-
-    Deprecated in 2.4, removed in 3.0: the phone shows the page's words,
-    and the approval opens a window for every guarded act. Ask for an
-    action authorization, and ``/app-sign-in/authorizations/{id}``.
-    """
-    _warn_free_text_step_up()
-    _no_store(response)
-    _, digest = _session_of(request)
-    return await _ask(request, user, digest, kind=STEP_UP, message=body.message)
-
-
-@router.post(
-    "/app-sign-in/step-up/wait",
-    dependencies=[Depends(FREE_TEXT_STEP_UP)],
-    responses=error_responses(
-        status.HTTP_400_BAD_REQUEST, status.HTTP_401_UNAUTHORIZED
-    ),
-)
-async def wait_for_phone_step_up(
-    body: PollIn,
-    request: Request,
-    response: Response,
-    user: Annotated[AbstractBaseUser, SIGNED_IN],
-) -> WaitOut:
-    """Hold until the phone answers this session's step-up (``/wait``'s rules)."""
-    _no_store(response)
-    _, digest = _session_of(request)
-    approved = await wait(
-        body.request, seconds=_wait_seconds(), kind=STEP_UP, credential_digest=digest
-    )
-    return _waited(approved)
-
-
-@router.post(
-    "/app-sign-in/transactions/wait",
-    dependencies=[Depends(PHONE_TRANSACTIONS)],
-    responses=error_responses(
-        status.HTTP_400_BAD_REQUEST, status.HTTP_401_UNAUTHORIZED
-    ),
-)
-async def wait_for_phone_transaction(  # Before /{challenge_id}, which "wait" matches.
-    body: PollIn,
-    request: Request,
-    response: Response,
-    user: Annotated[AbstractBaseUser, SIGNED_IN],
-) -> WaitOut:
-    """Hold until the phone answers this session's transaction (``/wait``'s rules)."""
-    _no_store(response)
-    _, digest = _session_of(request)
-    approved = await wait(
-        body.request,
-        seconds=_wait_seconds(),
-        kind=TRANSACTION,
-        credential_digest=digest,
-    )
-    return _waited(approved)
-
-
-@router.post(
-    "/app-sign-in/step-up/token",
-    response_model_exclude_none=True,
-    dependencies=[Depends(FREE_TEXT_STEP_UP)],
-    responses=error_responses(
-        status.HTTP_400_BAD_REQUEST, status.HTTP_401_UNAUTHORIZED
-    ),
-)
-async def redeem_phone_step_up(
-    body: PollIn,
-    request: Request,
-    response: Response,
-    user: Annotated[AbstractBaseUser, SIGNED_IN],
-) -> StepUpOut:
-    """Step this session up, ``hwk``, once the phone approved; until then, why not."""
-    _no_store(response)
-    credentials, digest = _session_of(request)
-    approved = await _redeemed(body, digest, STEP_UP)
-    proof = Proof(approved.approved_at or approved.created_at, HWK)
-    async with DevicesUnitOfWork() as uow:
-        await record_step_up(uow, credentials, user, proof)
-        await uow.commit()
-    return step_up_answer(credentials, proof)
-
-
-@router.post(
-    "/app-sign-in/transactions/cancel",
-    dependencies=[Depends(PHONE_TRANSACTIONS)],
-    status_code=status.HTTP_204_NO_CONTENT,
-    responses=error_responses(
-        status.HTTP_400_BAD_REQUEST, status.HTTP_401_UNAUTHORIZED
-    ),
-)
-async def cancel_phone_transaction(  # Before /{challenge_id}, which "cancel" matches.
-    body: PollIn,
-    request: Request,
-    user: Annotated[AbstractBaseUser, SIGNED_IN],
-) -> None:
-    """Withdraw what this session asked the phone of a transaction (``/cancel``).
-
-    Unanswered, the request ends, and the transaction still waits: ask
-    the phone again, or confirm it another way. Approved, it stays to be
-    redeemed.
-    """
-    _, digest = _session_of(request)
-    await cancel(
-        body.request, client_id=None, kind=TRANSACTION, credential_digest=digest
-    )
-
-
-@router.post(
-    "/app-sign-in/transactions/token",
-    dependencies=[Depends(PHONE_TRANSACTIONS)],
-    responses=error_responses(
-        status.HTTP_400_BAD_REQUEST,
-        status.HTTP_401_UNAUTHORIZED,
-        status.HTTP_404_NOT_FOUND,
-        status.HTTP_409_CONFLICT,
-    ),
-)
-async def redeem_phone_transaction(  # Before /{challenge_id}, which "token" matches.
-    body: PollIn,
-    request: Request,
-    response: Response,
-    user: Annotated[AbstractBaseUser, SIGNED_IN],
-) -> AuthorizationOut:
-    """The transaction's authorization, once the phone confirmed it."""
-    _no_store(response)
-    _, digest = _session_of(request)
-    approved = await _redeemed(body, digest, TRANSACTION)
-    assert approved.sca_challenge_id is not None  # noqa: S101 - a transaction's.
-    challenge = await sca_transaction(approved.sca_challenge_id, user.id)
-    authorization = await confirm_transaction_with(challenge, HWK)
-    return AuthorizationOut(
-        authorization=authorization, expires_at=challenge.expires_at
-    )
-
-
-@router.post(
-    "/app-sign-in/transactions/{challenge_id}",
-    response_model_exclude_none=True,
-    dependencies=[Depends(PHONE_TRANSACTIONS)],
-    responses=error_responses(
-        status.HTTP_400_BAD_REQUEST,
-        status.HTTP_401_UNAUTHORIZED,
-        status.HTTP_404_NOT_FOUND,
-        status.HTTP_409_CONFLICT,
-        status.HTTP_429_TOO_MANY_REQUESTS,
-    ),
-)
-async def ask_phone_transaction(
-    challenge_id: UUID,
-    request: Request,
-    response: Response,
-    user: Annotated[AbstractBaseUser, SIGNED_IN],
-) -> StartedOut:
-    """Ask the user's phone to confirm one of their transactions.
-
-    Deprecated in 2.15 with ``auth.sca``, removed in 3.0: ask for an
-    action authorization, and ``/app-sign-in/authorizations/{id}``.
-    """
-    warnings.warn(PHONE_TRANSACTIONS_WARNING, DomainkitDeprecationWarning, stacklevel=1)
-    _no_store(response)
-    _, digest = _session_of(request)
-    challenge = await sca_transaction(challenge_id, user.id)
-    if set(auth_settings().SCA.METHODS) - {"otp"}:  # hwk stands for otp alone.
-        raise TransactionNeedsOtherFactors()
-    if (
-        challenge.confirmed_at is not None
-        or challenge.consumed_at is not None
-        or challenge.expired()
-    ):
-        raise TransactionClosed()
-    return await _ask(
-        request, user, digest, kind=TRANSACTION, sca_challenge_id=challenge.id
-    )
 
 
 def _asks(authorization: ActionAuthorization) -> frozenset[str]:
