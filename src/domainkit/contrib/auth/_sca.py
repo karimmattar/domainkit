@@ -151,7 +151,7 @@ async def request_authorization(
     """
     _check(amount, payee, purpose)
     async with AuthUnitOfWork() as uow:
-        challenge = await uow.sca.add(
+        challenge = await uow._sca.add(
             user_id, amount, payee, purpose, ttl=auth_settings().SCA.TTL
         )
         await uow.commit()
@@ -178,7 +178,7 @@ async def consume_authorization(
     """
     challenge_id, code = _parsed(authorization)
     async with AuthUnitOfWork() as uow:
-        challenge = await uow.sca.get(challenge_id)
+        challenge = await uow._sca.get(challenge_id)
         if challenge is None or not _usable(challenge, code, user_id):
             reason: str | None = "invalid_authorization"
         else:
@@ -222,7 +222,7 @@ async def _spend(
         challenge, user_id=user_id, amount=amount, payee=payee, purpose=purpose
     )
     bound = _matches(code, asked)
-    if not await uow.sca.consume(challenge.id, utc_now()):
+    if not await uow._sca.consume(challenge.id, utc_now()):
         return "used"
     if not bound:
         return "changed"
@@ -408,7 +408,7 @@ async def _record_confirmation(
     uow: AuthUnitOfWork, challenge: ScaChallenge, methods: tuple[str, ...]
 ) -> bool:
     """Confirm ``challenge`` by ``methods`` in ``uow``; False if it no longer can."""
-    if not await uow.sca.confirm(challenge.id, utc_now(), methods):
+    if not await uow._sca.confirm(challenge.id, utc_now(), methods):
         return False
     stored = await uow.users.get(UserId(challenge.user_id))
     stored.record(
@@ -487,7 +487,7 @@ async def _own(challenge_id: UUID, user_id: UUID) -> ScaChallenge:
         TransactionNotFound: There is none, or it is another user's.
     """
     async with AuthUnitOfWork() as uow:
-        challenge = await uow.sca.get(challenge_id)
+        challenge = await uow._sca.get(challenge_id)
     if challenge is None or challenge.user_id != user_id:
         raise TransactionNotFound("No such transaction.")
     return challenge

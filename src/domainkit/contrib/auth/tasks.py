@@ -27,6 +27,6 @@ async def clear_expired_tokens() -> None:
         await uow.pending_identifiers.clear_expired()
         await uow.verification_codes.clear_expired()
         await uow.step_ups.clear_older(utc_now() - MAX_STEP_UP_AGE)
-        await uow.sca.clear_expired()
+        await uow._sca.clear_expired()
         await uow.authorizations.clear_expired()
         await uow.commit()

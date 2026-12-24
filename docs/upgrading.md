@@ -36,6 +36,39 @@ never published), with each section below.
    for the deployment checks this version adds.
 7. Deploy as usual: [operations.md](operations.md#migrations-in-a-rollout).
 
+## 2.16 to 2.17
+
+### The rest of auth.sca warns too
+
+2.15 deprecated `auth.sca`, and 3.0 removes it. A few names that belong
+to it did not warn on 2.16, though 3.0 removes them with it. 2.17 makes
+them warn with `DomainkitDeprecationWarning`, and each still works through
+2.x:
+
+- `confirm_transaction_with` and `sca_transaction`, read from
+  `domainkit.contrib.auth.integration`;
+- `AuthUnitOfWork.sca`, the transactions' store;
+- `domainkit.contrib.ciba.ask_signed_in` asked about a transaction
+  (`kind="transaction"`, or `sca_challenge_id`);
+- `TransactionClosed` and `TransactionNeedsOtherFactors`, read from
+  `domainkit.contrib.ciba` or `domainkit.contrib.ciba.exceptions`.
+
+A project that moved its payments to action authorizations
+([Move from auth.sca to action authorizations](#move-from-authsca-to-action-authorizations))
+uses none of them. The table there names what takes each one's place.
+`pytest -W error::domainkit.deprecation.DomainkitDeprecationWarning`
+finds each use.
+
+### Name the PDFs 3.0 will not check
+
+3.0 makes `domainkit.http.uploads.PDF` check the whole file, as
+`CHECKED_PDF` does ([Checking documents](uploads.md#checking-documents)).
+2.17 adds `UNCHECKED_PDF`, the same type as `PDF` today. A route that
+should keep taking any PDF by its first bytes lists `UNCHECKED_PDF`
+instead of `PDF`: nothing changes for it, on 2.17 or at 3.0. A route
+that should be checked lists `CHECKED_PDF`, and refuses what the check
+refuses from then on.
+
 ## 2.15 to 2.16
 
 2.16 adds what identityApp's notes asked for, and changes no table and no
@@ -223,6 +256,10 @@ For each payment:
 | `/app-sign-in/transactions/...` | `/app-sign-in/authorizations/...` |
 | `AUTH["SCA"]["TTL"]`, `["METHODS"]` | `Action(ttl=..., methods=...)`, or `AUTH["AUTHORIZATIONS"]` |
 | `confirm_sca` | `confirm_authorization`, `authorize_act` |
+| `auth.integration`'s `confirm_transaction_with`, `sca_transaction` (warn since 2.17) | `auth.integration`'s `confirm_action_with`, `action_authorization` |
+| `AuthUnitOfWork.sca` (warns since 2.17) | `AuthUnitOfWork.authorizations` |
+| `ciba.ask_signed_in(kind="transaction", sca_challenge_id=...)` (warns since 2.17) | `link_action_authorization`, then `ask_signed_in(kind="authorization", request_id=...)` |
+| ciba's `TransactionClosed`, `TransactionNeedsOtherFactors` (warn since 2.17) | the action authorization refusals: `/app-sign-in/authorizations/{id}` raises them |
 
 `init --profile fintech` writes a transfer this way from 2.15
 (`domains/payments/api/routes.py`).

@@ -279,7 +279,7 @@ def test_an_unconfirmed_transaction_holds_nothing(alice: Alice) -> None:
 async def _stored(challenge_id: UUID) -> ScaChallenge:
     """The stored transaction ``challenge_id``."""
     async with AuthUnitOfWork() as uow:
-        found = await uow.sca.get(challenge_id)
+        found = await uow._sca.get(challenge_id)
     assert found is not None
     return found
 
@@ -527,7 +527,7 @@ def test_the_store_confirms_a_live_unused_transaction_once(alice: Alice) -> None
     async def check() -> list[bool]:
         async with AuthUnitOfWork() as uow:
             made = [
-                await uow.sca.add(
+                await uow._sca.add(
                     user_id,
                     Money.of("1", "EUR"),
                     IBAN,
@@ -542,13 +542,13 @@ def test_the_store_confirms_a_live_unused_transaction_once(alice: Alice) -> None
                 now,
                 now + timedelta(minutes=5),
             )
-            assert await uow.sca.consume(used.id, now)
+            assert await uow._sca.consume(used.id, now)
             answers = [
-                await uow.sca.confirm(first.id, now, ["otp"]),
-                await uow.sca.confirm(first.id, now, ["otp"]),
-                await uow.sca.confirm(used.id, now, ["otp"]),
-                await uow.sca.confirm(late.id, late.expires_at, ["otp"]),
-                await uow.sca.confirm(
+                await uow._sca.confirm(first.id, now, ["otp"]),
+                await uow._sca.confirm(first.id, now, ["otp"]),
+                await uow._sca.confirm(used.id, now, ["otp"]),
+                await uow._sca.confirm(late.id, late.expires_at, ["otp"]),
+                await uow._sca.confirm(
                     late.id,
                     late.expires_at - timedelta(seconds=1),
                     ["otp", "pwd", "otp"],

@@ -25,8 +25,16 @@ with none enroll one first (``DEVICES.ENROLLMENT``). See
 ``docs/auth/ciba.md``.
 """
 
+import sys
+import warnings
+from typing import TYPE_CHECKING
+
+from domainkit.deprecation import DomainkitDeprecationWarning
+from domainkit.http.errors import APIError
+
 from .events import ReportLifted, SignInApproved, SignInDenied, SignInReported
 from .exceptions import (
+    SCA_ERRORS,
     AccessDenied,
     AuthorizationPending,
     DifferentNetwork,
@@ -41,9 +49,8 @@ from .exceptions import (
     SignInNotFound,
     SignInUnknown,
     SlowDown,
-    TransactionClosed,
-    TransactionNeedsOtherFactors,
     WrongMatchCode,
+    sca_error_warning,
 )
 from .services import (
     Hold,
@@ -64,6 +71,12 @@ from .services import (
 )
 from .settings import CibaSettings
 from .stores import CibaClient, CibaUnitOfWork, SignInRequest
+
+if TYPE_CHECKING:
+    from ._sca_errors import TransactionClosed as TransactionClosed
+    from ._sca_errors import (
+        TransactionNeedsOtherFactors as TransactionNeedsOtherFactors,
+    )
 
 __all__ = [
     "AccessDenied",
@@ -107,3 +120,25 @@ __all__ = [
     "start_qr",
     "wait",
 ]
+
+
+def __getattr__(name: str) -> type[APIError]:
+    """A refusal of ``SCA_ERRORS``, the same class; warned of (2.17).
+
+    ``from domainkit.contrib.ciba import ...`` reads a package's name twice:
+    the import system's look first (``hasattr``), unwarned, then the code's.
+    """
+    if name not in SCA_ERRORS:
+        msg = f"module {__name__!r} has no attribute {name!r}"
+        raise AttributeError(msg)
+    from . import _sca_errors
+
+    error: type[APIError] = getattr(_sca_errors, name)
+    if sys._getframe(1).f_globals.get("__name__") == "importlib._bootstrap":
+        return error
+    warnings.warn(
+        sca_error_warning(f"{__name__}.{name}"),
+        DomainkitDeprecationWarning,
+        stacklevel=2,
+    )
+    return error

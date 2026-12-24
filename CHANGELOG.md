@@ -10,6 +10,27 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ## [Unreleased]
 
+### Added
+
+- `domainkit.http.uploads.UNCHECKED_PDF`, the same type as `PDF`: 3.0
+  makes `PDF` check the whole file, as `CHECKED_PDF` does, and keeps the
+  first-bytes type under this name. A route that should keep taking any
+  PDF lists it now, and needs no change at 3.0
+  ([upgrading.md](docs/upgrading.md#name-the-pdfs-30-will-not-check)).
+
+### Deprecated
+
+- The rest of `auth.sca`, which 3.0 removes with it but which did not warn
+  on 2.16, now warns with `DomainkitDeprecationWarning` and keeps working
+  through 2.x: `confirm_transaction_with` and `sca_transaction` read from
+  `domainkit.contrib.auth.integration` (use `confirm_action_with` and
+  `action_authorization`); `AuthUnitOfWork.sca` (use `authorizations`);
+  `domainkit.contrib.ciba.ask_signed_in` asked about a transaction
+  (`kind="transaction"` or `sca_challenge_id`: link an action
+  authorization, and ask with `kind="authorization"`); and ciba's
+  `TransactionClosed` and `TransactionNeedsOtherFactors`
+  ([upgrading.md](docs/upgrading.md#the-rest-of-authsca-warns-too)).
+
 ### Changed
 
 - Releases may also come from `2.x`, the maintenance branch of the last

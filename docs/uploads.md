@@ -425,7 +425,10 @@ These are the refusals, as the client sees them:
   documents, take the checked types, which read the whole file:
   `CHECKED_PDF`, `DOCX`, `XLSX`, `PPTX`, and `OFFICE` for the three
   ([Checking documents](#checking-documents)). `ZIP` takes any zip file,
-  an Office document with macros included.
+  an Office document with macros included. *New in 2.17:*
+  `UNCHECKED_PDF` is `PDF`, under the name it keeps in 3.0, where `PDF`
+  becomes the checked type: a route that should keep reading the first
+  bytes only lists `UNCHECKED_PDF` now.
 - **Your own types.** Describe another type with
   `FileType(content_type, extension, matches, inspect=None)`, where
   `matches` reads the first 512 bytes:

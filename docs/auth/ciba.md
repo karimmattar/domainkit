@@ -1145,8 +1145,8 @@ approved = await poll(started.handle, client_id=None)  # commits itself
 | `DeviceLoginOff` | `404 device_login_off` | `POST /devices/login` without `DEVICES.DEVICE_LOGIN`. |
 | `PhoneUnavailable` | `409 phone_unavailable` | An act, a transaction, or a step-up asked of a user whose phone cannot be asked now. |
 | `DigestRequired` | `422 digest_required` | The phone approves an act without its digest. |
-| `TransactionClosed` | `409 transaction_closed` | A transaction confirmed or used already, or expired. |
-| `TransactionNeedsOtherFactors` | `409 transaction_needs_other_factors` | `AUTH.SCA.METHODS` asks for the password too. |
+| `TransactionClosed` | `409 transaction_closed` | A transaction confirmed or used already, or expired. Deprecated with `auth.sca` (reading the name warns since 2.17). |
+| `TransactionNeedsOtherFactors` | `409 transaction_needs_other_factors` | `AUTH.SCA.METHODS` asks for the password too. Deprecated with `auth.sca` (reading the name warns since 2.17). |
 
 ## Common mistakes
 

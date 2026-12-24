@@ -155,12 +155,11 @@ from domainkit.http.errors import error_responses
 from domainkit.http.versioning import Deprecation
 from domainkit.money import Money
 
+from ._sca_errors import TransactionClosed, TransactionNeedsOtherFactors
 from .exceptions import (
     DigestRequired,
     SignInNotFound,
     SignInUnknown,
-    TransactionClosed,
-    TransactionNeedsOtherFactors,
     WrongMatchCode,
 )
 from .gate import mark_approved

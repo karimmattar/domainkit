@@ -75,6 +75,7 @@ __all__ = [
     "PNG",
     "PPTX",
     "TEXT",
+    "UNCHECKED_PDF",
     "WEBP",
     "XLSX",
     "ZIP",
@@ -211,6 +212,8 @@ JPEG: Final = FileType("image/jpeg", ".jpg", _jpeg)
 GIF: Final = FileType("image/gif", ".gif", _gif)
 WEBP: Final = FileType("image/webp", ".webp", _webp)
 PDF: Final = FileType("application/pdf", ".pdf", _pdf)
+UNCHECKED_PDF: Final = PDF
+"""``PDF``, under the name it keeps in 3.0, where ``PDF`` checks (New in 2.17)."""
 ZIP: Final = FileType("application/zip", ".zip", _zip)
 """Any zip file, Office documents included, by its first bytes only."""
 TEXT: Final = FileType("text/plain", ".txt", _text)

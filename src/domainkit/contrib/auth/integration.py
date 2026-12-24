@@ -23,8 +23,13 @@ in a few words (``group_item``), a name cut to a list's item
 ``named_first``), and grants on objects by their digest (``grants_digest``).
 """
 
+import sys
+import warnings
+from typing import TYPE_CHECKING, Final
+
+from domainkit.deprecation import DomainkitDeprecationWarning
+
 from ._http import PASSWORD_MAX_LENGTH
-from ._sca import confirm_transaction_with, sca_transaction
 from ._shown import (
     field_label,
     grants_digest,
@@ -184,3 +189,34 @@ __all__ = [
     "user_for_staff",
     "utc_now",
 ]
+
+if TYPE_CHECKING:
+    from ._sca import confirm_transaction_with as confirm_transaction_with
+    from ._sca import sca_transaction as sca_transaction
+
+SCA_NAMES: Final = {
+    "confirm_transaction_with": "confirm_action_with",
+    "sca_transaction": "action_authorization",
+}
+"""auth.sca's names here, deprecated with it (2.17), and what takes their place."""
+SCA_READERS: Final = frozenset({"domainkit.contrib.ciba.api"})
+"""ciba's transactions routes read them unwarned: they warn themselves."""
+
+
+def __getattr__(name: str) -> object:
+    """A name of ``SCA_NAMES``, the same function; warned of (2.17)."""
+    if name not in SCA_NAMES:
+        msg = f"module {__name__!r} has no attribute {name!r}"
+        raise AttributeError(msg)
+    from . import _sca
+
+    if sys._getframe(1).f_globals.get("__name__") not in SCA_READERS:
+        warnings.warn(
+            f"{__name__}.{name} is deprecated with auth.sca: declare the payment "
+            f"as an Action and use {__name__}.{SCA_NAMES[name]}; see "
+            'docs/upgrading.md, "Move from auth.sca to action authorizations". '
+            "It is removed in domainkit 3.0.",
+            DomainkitDeprecationWarning,
+            stacklevel=2,
+        )
+    return getattr(_sca, name)

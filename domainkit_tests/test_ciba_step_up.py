@@ -14,13 +14,16 @@ from fastapi.testclient import TestClient
 from sqlalchemy import delete, update
 
 from domainkit.conf import override_settings
-from domainkit.contrib.auth._sca import consume_authorization, request_authorization
+from domainkit.contrib.auth._sca import (
+    confirm_transaction_with,
+    consume_authorization,
+    request_authorization,
+    sca_transaction,
+)
 from domainkit.contrib.auth.authentication import Credentials
 from domainkit.contrib.auth.integration import (
     ReauthenticationRequired,
     auth_settings,
-    confirm_transaction_with,
-    sca_transaction,
     utc_now,
 )
 from domainkit.contrib.auth.tables import sca_challenges

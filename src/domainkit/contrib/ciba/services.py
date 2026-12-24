@@ -33,6 +33,8 @@ import asyncio
 import hashlib
 import hmac
 import secrets
+import sys
+import warnings
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -43,6 +45,7 @@ from domainkit.contrib.auth import AbstractBaseUser
 from domainkit.contrib.auth.integration import language_of, utc_now
 from domainkit.contrib.auth.models import UserId
 from domainkit.ddd import event_bus
+from domainkit.deprecation import DomainkitDeprecationWarning
 from domainkit.i18n import gettext, override
 
 from .events import ReportLifted, SignInApproved, SignInDenied, SignInReported
@@ -280,6 +283,19 @@ async def start_push(
     )
 
 
+TRANSACTIONS_WARNING: Final = (
+    'ask_signed_in(kind="transaction", sca_challenge_id=...) is deprecated with '
+    "auth.sca: declare the payment as an Action, link its authorization "
+    '(link_action_authorization), and ask with kind="authorization" and '
+    'request_id; see docs/upgrading.md, "Move from auth.sca to action '
+    'authorizations". The transaction kind and sca_challenge_id are removed '
+    "in domainkit 3.0."
+)
+"""What asking the phone about an ``auth.sca`` transaction warns (2.17)."""
+OWN_ROUTES: Final = "domainkit.contrib.ciba.api"
+"""The module whose transactions routes ask unwarned: they warn themselves."""
+
+
 async def ask_signed_in(
     uow: CibaUnitOfWork,
     user: AbstractBaseUser,
@@ -300,6 +316,9 @@ async def ask_signed_in(
     linked with first. Only the credentials ``credential_digest`` names
     redeem it. The push leaves with ``uow``'s commit.
 
+    ``transaction`` and ``sca_challenge_id`` are deprecated with
+    ``auth.sca`` (2.17) and removed in 3.0: they warn.
+
     Raises:
         PhoneUnavailable: No phone of the user can be asked now: none is
             bound, ``MAX_PENDING`` requests wait, the user's sessions
@@ -307,6 +326,10 @@ async def ask_signed_in(
             not answered (withdrawn ones too), or the user reported one
             within ``REPORT_COOLDOWN``.
     """
+    if (kind == TRANSACTION or sca_challenge_id is not None) and (
+        sys._getframe(1).f_globals.get("__name__") != OWN_ROUTES
+    ):
+        warnings.warn(TRANSACTIONS_WARNING, DomainkitDeprecationWarning, stacklevel=2)
     config = ciba_settings()
     now = utc_now()
     held = await _hold(uow, user.id, user.is_active, now, sessions=True)

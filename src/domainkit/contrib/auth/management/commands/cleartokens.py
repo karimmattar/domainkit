@@ -46,7 +46,7 @@ class Command(BaseCommand):
         async with AuthUnitOfWork() as uow:
             count = await uow.tokens.clear_expired()
             await uow.step_ups.clear_older(utc_now() - MAX_STEP_UP_AGE)
-            await uow.sca.clear_expired()
+            await uow._sca.clear_expired()
             await uow.authorizations.clear_expired()
             await uow.verification_codes.clear_expired()
             await uow.commit()
