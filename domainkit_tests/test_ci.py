@@ -614,10 +614,17 @@ def test_the_main_ruleset_requires_every_job_that_checks_a_pull_request() -> Non
 
 
 def test_the_rulesets_hold_without_an_everyday_bypass() -> None:
-    """Admins bypass main only in a pull request; nobody moves a release tag."""
+    """Admins bypass main only in a pull request; nobody moves a release tag.
+
+    The maintenance branch 2.x, which releases as main does, is held to the
+    same ruleset (release_branch.py).
+    """
     main = json.loads((RULESETS / "main.json").read_text())
     assert {actor["bypass_mode"] for actor in main["bypass_actors"]} == {"pull_request"}
-    assert main["conditions"]["ref_name"]["include"] == ["~DEFAULT_BRANCH"]
+    assert main["conditions"]["ref_name"] == {
+        "include": ["~DEFAULT_BRANCH", "refs/heads/2.x"],
+        "exclude": [],
+    }
     assert {"deletion", "non_fast_forward", "pull_request"} <= {
         rule["type"] for rule in main["rules"]
     }
@@ -721,12 +728,12 @@ def test_the_run_that_builds_the_files_attests_them() -> None:
 def test_releases_publish_only_attested_files() -> None:
     """The release checks both attestations of every file before publishing.
 
-    Signed by ci.yml on main at the tagged commit; the release attests
-    nothing itself.
+    Signed by ci.yml on the tagged commit's release branch (main, or 2.x),
+    at that commit; the release attests nothing itself.
     """
     release = jobs("release.yml")
     assert "attest" not in release
-    assert set(release["publish"]["needs"]) == {"ci", "audit"}
+    assert set(release["publish"]["needs"]) == {"tag", "ci", "audit"}
     [check] = [
         step
         for step in release["publish"]["steps"]
@@ -742,13 +749,14 @@ def test_releases_publish_only_attested_files() -> None:
     assert script.count("gh attestation verify") == 2
     for option in (
         '--signer-workflow "$REPO/.github/workflows/ci.yml"',
-        "--source-ref refs/heads/main",
+        '--source-ref "refs/heads/$BRANCH"',
         '--source-digest "$SHA"',
         "--deny-self-hosted-runners",
         "--predicate-type https://cyclonedx.org/bom",
     ):
         assert option in script, option
     assert check["env"]["SHA"] == "${{ github.sha }}"
+    assert check["env"]["BRANCH"] == "${{ needs.tag.outputs.branch }}"
 
 
 def test_the_bill_of_materials_is_one_attest_takes() -> None:
@@ -792,12 +800,20 @@ def test_releases_reuse_mains_green_run_of_the_tagged_commit() -> None:
     script = find["run"]
     for option in (
         "--workflow ci.yml",
-        "--branch main",
+        '--branch "$BRANCH"',
         "--event push",
         '--commit "$SHA"',
     ):
         assert option in script, option
     assert find["env"]["SHA"] == "${{ github.sha }}"
+    assert find["env"]["BRANCH"] == "${{ needs.tag.outputs.branch }}"
+    assert release["ci"]["needs"] == "tag"
+    assert release["tag"]["outputs"] == {"branch": "${{ steps.branch.outputs.branch }}"}
+    [branch] = [step for step in release["tag"]["steps"] if step.get("id") == "branch"]
+    assert branch["run"] == (
+        'branch="$(python3 .github/scripts/release_branch.py "$TAG")"\n'
+        'echo "branch=$branch" >> "$GITHUB_OUTPUT"\n'
+    )
     assert "--json conclusion" not in script
     assert "--json status,jobs > run.json" in script
     assert (
@@ -1140,9 +1156,12 @@ def test_the_docs_site_is_published_from_release_tags_only() -> None:
     assert len(released) == 3
     release_check = 'python3 .github/scripts/release_check.py "$TAG"'
     [last] = [name for name, run in released.items() if run == release_check]
-    # The same checks; this run's own release_check.py, without newer tags.
+    [on_branch] = [name for name, run in released.items() if "release_branch" in run]
+    # The same checks; this run's own scripts, release_check.py without
+    # newer tags; the branch is judged, not read.
     assert checks(judged) == released | {
-        last: 'python3 "$RUNNER_TEMP/scripts/release_check.py" "$TAG" --as-pushed'
+        on_branch: 'python3 "$RUNNER_TEMP/scripts/release_branch.py" "$TAG"',
+        last: 'python3 "$RUNNER_TEMP/scripts/release_check.py" "$TAG" --as-pushed',
     }
     assert all(
         step["env"] == {"TAG": tag}
@@ -1307,6 +1326,103 @@ def test_as_pushed_leaves_out_a_newer_tag_pushed_before_the_release(
     assert [name for name, text in told.items() if "when its tag was" in text] == []
     said = "every tag of a newer version"
     assert [name for name, text in told.items() if said not in text] == []
+
+
+def test_a_tag_releases_only_from_main_or_a_2x_version_on_2x(tmp_path: Path) -> None:
+    """A tag on main releases any version, on 2.x a 2.x one, elsewhere none.
+
+    Once 3.0's breaking changes reach main, the last 2.x minor's fixes are
+    released from the 2.x maintenance branch (docs/versioning.md), whose
+    CI run and attestations release.yml then reads.
+    """
+    git(tmp_path, "init", "-q", "-b", "main")
+    released(tmp_path, "2.16.0")
+    base = git(tmp_path, "rev-parse", "HEAD").strip()
+    git(tmp_path, "tag", "v2.16.0")
+    git(tmp_path, "update-ref", "refs/remotes/origin/main", base)
+
+    def judged(commit: str, tag: str) -> tuple[int, str]:
+        git(tmp_path, "checkout", "-q", "--detach", commit)
+        return scripted(tmp_path, "release_branch.py", tag)
+
+    # No 2.x branch yet: main's commit is main's.
+    assert judged(base, "v2.16.0") == (0, "main\n")
+    git(tmp_path, "update-ref", "refs/remotes/origin/2.x", base)
+    assert judged(base, "v2.16.0") == (0, "main\n")  # Both hold it: main.
+
+    git(tmp_path, "checkout", "-q", "-b", "2.x", base)
+    released(tmp_path, "2.16.1")
+    patch = git(tmp_path, "rev-parse", "HEAD").strip()
+    git(tmp_path, "update-ref", "refs/remotes/origin/2.x", patch)
+    git(tmp_path, "checkout", "-q", "-b", "next", base)
+    released(tmp_path, "3.0.0")
+    major = git(tmp_path, "rev-parse", "HEAD").strip()
+    git(tmp_path, "update-ref", "refs/remotes/origin/main", major)
+    git(tmp_path, "tag", "v3.0.0", major)
+
+    assert judged(major, "v3.0.0") == (0, "main\n")
+    assert judged(patch, "v2.16.1") == (0, "2.x\n")
+    # A patch of the older line may follow the newer line's tags.
+    assert scripted(tmp_path, "release_check.py", "v2.16.1") == (0, "")
+    # A 3.x version on 2.x is refused, and so is a commit no branch holds.
+    git(tmp_path, "checkout", "-q", "-b", "wrong", patch)
+    released(tmp_path, "3.0.1")
+    wrong = git(tmp_path, "rev-parse", "HEAD").strip()
+    git(tmp_path, "update-ref", "refs/remotes/origin/2.x", wrong)
+    assert judged(wrong, "v3.0.1") == (1, "")
+    git(tmp_path, "update-ref", "refs/remotes/origin/2.x", patch)
+    git(tmp_path, "checkout", "-q", "-b", "stray", patch)
+    released(tmp_path, "2.16.2")
+    stray = git(tmp_path, "rev-parse", "HEAD").strip()
+    assert judged(stray, "v2.16.2") == (1, "")
+    git(tmp_path, "update-ref", "-d", "refs/remotes/origin/2.x")
+    assert judged(patch, "v2.16.1") == (1, "")
+
+
+def test_the_release_branches_are_main_and_2x(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The branches: main first, for any version; 2.x for 2.x versions.
+
+    CI and CodeQL run on pushes to both, as a release reuses that run;
+    Renovate proposes only vulnerability fixes on 2.x.
+    """
+    script = load_script("release_branch", monkeypatch)
+    assert dict(script.BRANCHES) == {"main": None, "2.x": 2}
+    asked: list[str] = []
+
+    def holds(*names: str) -> object:
+        def held(name: str) -> bool:
+            asked.append(name)
+            return name in names
+
+        return held
+
+    assert script.branch("2.16.1", holds("main", "2.x")) == "main"
+    assert asked == ["main"]
+    assert script.branch("2.16.1", holds("2.x")) == "2.x"
+    assert script.branch("2.17.0rc1", holds("2.x")) == "2.x"
+    assert script.branch("3.0.0", holds("2.x")) is None
+    assert script.branch("1.8.1", holds("2.x")) is None
+    assert script.branch("2.16", holds("main")) is None  # Not a version.
+    for workflow in ("ci.yml", "codeql.yml"):
+        on: dict[str, Any] = yaml.safe_load((WORKFLOWS / workflow).read_text())[True]
+        assert on["push"] == {"branches": ["main", "2.x"]}, workflow
+    # Renovate: vulnerability fixes only on 2.x, as the support table says.
+    renovate = json.loads((ROOT / "renovate.json").read_text())
+    assert renovate["baseBranchPatterns"] == ["main", "2.x"]
+    assert renovate["vulnerabilityAlerts"]["enabled"] is True
+    assert renovate["packageRules"][-1] == {
+        "description": renovate["packageRules"][-1]["description"],
+        "matchBaseBranches": ["2.x"],
+        "enabled": False,
+    }
+    coverage = jobs()["coverage"]["steps"]
+    [changed] = [
+        step for step in coverage if "changed_coverage.py" in step.get("run", "")
+    ]
+    assert changed["if"] == (
+        "github.event_name == 'pull_request' "
+        "&& (github.base_ref == 'main' || github.base_ref == '2.x')"
+    )
 
 
 def test_a_stray_final_tag_freezes_the_site_as_it_blocks_releases(

@@ -48,6 +48,7 @@ def tag_job(repository: Path, tag: str, tmp_path: Path) -> int:
             **os.environ,
             "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
             "POETRY_VERSION": "2.2.1",
+            "GITHUB_OUTPUT": str(tmp_path / "github-output"),  # The branch step's.
         }
         for name, value in step.get("env", {}).items():
             env[name] = str(value).replace("${{ github.ref_name }}", tag)

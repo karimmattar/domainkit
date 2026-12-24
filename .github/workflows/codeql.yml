@@ -1,4 +1,5 @@
-# CodeQL's security queries over the Python package, on pushes to main,
+# CodeQL's security queries over the Python package, on pushes to main
+# and 2.x (the maintenance branch, which the same ruleset guards),
 # pull requests, and weekly (the queries change with no change here). It
 # complements Semgrep (ci.yml): Semgrep matches patterns within a file;
 # CodeQL follows values from where they enter (a request, a header, a
@@ -14,7 +15,7 @@ name: CodeQL
 
 on:
   push:
-    branches: [main]
+    branches: [main, "2.x"]
   pull_request:
   schedule:
     - cron: "17 4 * * 1"
