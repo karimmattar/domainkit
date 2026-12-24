@@ -65,6 +65,11 @@ the body.
   in doubt under their own code now; the metric
   `http_request_deadlines_exceeded_total` still counts both.
 - A batch item in doubt (`BatchError.code`) says `commit_in_doubt` too.
+- A connection lost as it committed is logged once per request, as
+  `Database refused POST /payments: commit_in_doubt (...)`, no longer
+  in the throttled warning `The database is unavailable (...)`, so each
+  change to check has a line. An alert on that warning's text no longer
+  counts these.
 
 ## 2.15 to 2.16
 
