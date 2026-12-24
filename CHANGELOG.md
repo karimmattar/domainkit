@@ -50,6 +50,13 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   same object. `UNCHECKED_PDF` reads the first bytes only, as `PDF` did.
   pypdf joins the `uploads` extra, which `PDF` needs
   ([upgrading.md](docs/upgrading.md#pdf-checks-the-whole-file)).
+- **Breaking:** a request whose change may have been made, its deadline
+  passed or its connection lost as it committed, answers 503
+  `commit_in_doubt` instead of `deadline_exceeded` or
+  `database_unavailable` (ADR 0186). The answer keeps no `Retry-After`,
+  its detail, and `"in_doubt": true`; a batch item in doubt carries the
+  code too
+  ([upgrading.md](docs/upgrading.md#a-commit-in-doubt-has-a-code-of-its-own)).
 
 ### Deprecated
 

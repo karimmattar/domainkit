@@ -72,7 +72,8 @@ SHED: Final = Counter(
 )
 DEADLINES: Final = Counter(
     "http_request_deadlines_exceeded_total",
-    "HTTP requests answered 503 deadline_exceeded.",
+    "HTTP requests whose deadline passed: 503 deadline_exceeded, or "
+    "commit_in_doubt when it passed as the change was committed.",
 )
 RATE_LIMIT_FALLBACKS: Final = Counter(
     "rate_limit_fallbacks_total",

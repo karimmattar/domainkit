@@ -659,7 +659,7 @@ CUT: Final = (
 
 @pytest.mark.parametrize(
     ("lost", "code", "detail"),
-    [("true", "database_unavailable", LOST), ("false", "deadline_exceeded", CUT)],
+    [("true", "commit_in_doubt", LOST), ("false", "commit_in_doubt", CUT)],
     ids=["connection-lost", "deadline-in-commit"],
 )
 async def test_a_commit_in_doubt_is_answered_without_retry_after(
@@ -668,9 +668,10 @@ async def test_a_commit_in_doubt_is_answered_without_retry_after(
     """A 503 for a change that may have been made does not invite a retry.
 
     Its answer was lost with the connection, or the deadline cut the
-    ``COMMIT`` off: no ``Retry-After``, the detail says to check, and the
-    body says so to a client that reads no header (``"in_doubt": true``,
-    since 2.10).
+    ``COMMIT`` off: no ``Retry-After``, the detail says to check, the code
+    is ``commit_in_doubt`` (since 3.0; ``database_unavailable`` or
+    ``deadline_exceeded`` before), and the body says so to a client that
+    reads no header (``"in_doubt": true``, since 2.10).
     """
     async with paying(database_url, REQUEST_TIMEOUT=0.5) as client:
         answer = await client.post(f"/pay-unanswered?lost={lost}", json={})
@@ -682,7 +683,7 @@ async def test_a_commit_in_doubt_is_answered_without_retry_after(
 
 @pytest.mark.parametrize(
     ("lost", "code"),
-    [("true", "database_unavailable"), ("false", "deadline_exceeded")],
+    [("true", "commit_in_doubt"), ("false", "commit_in_doubt")],
     ids=["connection-lost", "deadline-in-commit"],
 )
 async def test_a_problem_in_doubt_says_so_by_its_members(
@@ -741,7 +742,7 @@ async def test_a_commit_cut_off_in_any_task_is_answered_without_retry_after(
     assert "Retry-After" not in answer.headers
     said = answer.json()
     assert (said["code"], said["detail"], said["in_doubt"]) == (
-        "deadline_exceeded",
+        "commit_in_doubt",
         CUT,
         True,
     )

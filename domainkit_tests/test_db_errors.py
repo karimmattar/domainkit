@@ -313,7 +313,9 @@ def test_a_database_that_cannot_serve_is_unavailable() -> None:
     assert kept_nothing is not None
     assert in_doubt is not None
     assert (in_doubt.headers, in_doubt.extensions()) == (None, {"in_doubt": True})
+    assert (in_doubt.status_code, in_doubt.code) == (503, "commit_in_doubt")  # 3.0.
     assert kept_nothing.extensions() == {}
+    assert kept_nothing.code == "database_unavailable"
     # Not raised while a connection was opened: a socket's error is not the database's.
     assert database_refusal(ConnectionRefusedError("elsewhere")) is None
     assert database_refusal(DeadlineExceeded("The deadline passed.")) is None

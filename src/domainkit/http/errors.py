@@ -115,7 +115,11 @@ UNAVAILABLE_RETRY_AFTER: Final = "5"
 than ``database_busy``'s, as a restart or a failover takes seconds."""
 IN_DOUBT: Final = "in_doubt"
 """The member a 503 carries, true, when its commit may have been made (since
-2.10): ``deadline_exceeded`` and ``database_unavailable`` without ``Retry-After``."""
+2.10): ``commit_in_doubt``, without ``Retry-After``."""
+COMMIT_IN_DOUBT: Final = "commit_in_doubt"
+"""The code of a 503 whose commit may have been made: its deadline passed, or
+its connection was lost, as it committed (since 3.0; ``deadline_exceeded`` or
+``database_unavailable`` with ``in_doubt`` before)."""
 RETRIED_STATUSES: Final = frozenset({408, 429})
 """The 4xx answers worth trying again after: a timeout, too many requests."""
 _CAUSES: Final = 16
@@ -454,8 +458,8 @@ def database_refusal(exc: BaseException) -> APIError | None:
     shortly. A database that cannot be reached, or cannot serve now, is
     503 ``database_unavailable`` (``unreachable``), with ``Retry-After``
     unless the connection was lost as a commit was sent: that change may
-    have been made (``failed_in_doubt``), and the body says so
-    (``"in_doubt": true``, since 2.10). A value the database
+    have been made (``failed_in_doubt``), and the answer is 503
+    ``commit_in_doubt`` (since 3.0), its body ``"in_doubt": true``. A value the database
     cannot store (a NUL character, a number or text too long for its
     column) is 422 ``invalid_value``. Integrity errors are answered as
     ``integrity_refusal`` says.
@@ -470,7 +474,7 @@ def database_refusal(exc: BaseException) -> APIError | None:
                 status.HTTP_503_SERVICE_UNAVAILABLE,
                 "The database was lost as the change was committed, so it may "
                 "have been made; check before you send it again.",
-                code=DATABASE_UNAVAILABLE,
+                code=COMMIT_IN_DOUBT,
                 extensions={IN_DOUBT: True},
             )
         return APIError(

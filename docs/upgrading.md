@@ -210,6 +210,33 @@ stored = await save_upload(file, types=(UNCHECKED_PDF,), max_size=2_000_000)
 Before you deploy, upload a sample of the PDFs your users send to a
 route that lists `PDF`, and look at what it refuses.
 
+### A commit in doubt has a code of its own
+
+A request whose change may have been made, because its deadline passed
+or its connection was lost as it committed, answers `503
+commit_in_doubt` ([A commit in doubt](reference/problems.md#a-commit-in-doubt),
+ADR 0186). 2.10 to 2.x answered `deadline_exceeded` or
+`database_unavailable` with `"in_doubt": true`. This changes a code and
+removes nothing, so 2.x gave no warning of it. The answer is otherwise
+the same: no `Retry-After`, the same detail, and `"in_doubt": true` in
+the body.
+
+- A client that reads `in_doubt` keeps working.
+- A client that switches on the code treats `commit_in_doubt` as it
+  treated `deadline_exceeded` or `database_unavailable` with
+  `in_doubt`: look the change up before sending it again, or send it
+  again with the same `Idempotency-Key`. Ship that client before the
+  server.
+- An alert or a dashboard on 503 `deadline_exceeded` counts the commits
+  in doubt under their own code now; the metric
+  `http_request_deadlines_exceeded_total` still counts both.
+- A batch item in doubt (`BatchError.code`) says `commit_in_doubt` too.
+- A connection lost as it committed is logged once per request, as
+  `Database refused POST /payments: commit_in_doubt (...)`, no longer
+  in the throttled warning `The database is unavailable (...)`, so each
+  change to check has a line. An alert on that warning's text no longer
+  counts these.
+
 ## 2.16 to 2.17
 
 2.17 is the last 2.x minor. It changes no table, no setting's default,

@@ -8,8 +8,9 @@ database, outgoing calls). When it passes, that work is cancelled, the
 request is answered 503 ``deadline_exceeded`` with ``Retry-After``, and one
 warning is logged. A request cut off as it committed gets no
 ``Retry-After``: its change may have been made (``failed_in_doubt``, or
-``Deadline.in_doubt`` when a task the request started committed), and its
-body says so (``"in_doubt": true``, since 2.10).
+``Deadline.in_doubt`` when a task the request started committed). It is
+503 ``commit_in_doubt`` (since 3.0), and its body says
+``"in_doubt": true`` (since 2.10).
 
 Once the response starts, the deadline is lifted: a streamed response (an
 export, Server-Sent Events) and background tasks that run after the
@@ -42,7 +43,7 @@ from domainkit import deadlines
 from domainkit.conf import settings
 from domainkit.context import logged_path
 from domainkit.ddd.uow import failed_in_doubt
-from domainkit.http.errors import IN_DOUBT, error_response
+from domainkit.http.errors import COMMIT_IN_DOUBT, IN_DOUBT, error_response
 
 try:
     from domainkit.http.metrics import observe_deadline_exceeded
@@ -126,18 +127,18 @@ def _given(bound: deadlines.Timeout) -> str:
 async def _answer(
     scope: Scope, receive: Receive, send: Send, *, in_doubt: bool
 ) -> None:
-    """503 ``deadline_exceeded``, with ``Retry-After`` unless ``in_doubt``.
+    """503 ``deadline_exceeded``, with ``Retry-After``; or ``commit_in_doubt``.
 
     A request cut off as it committed (``failed_in_doubt``) may have made
-    its change: it is not invited to try again, and its body says so
-    (``"in_doubt": true``), for a client that reads the body alone.
+    its change: it is not invited to try again, its code says so (since
+    3.0), and so does its body (``"in_doubt": true``, since 2.10).
     """
     if in_doubt:
         response = error_response(
             status.HTTP_503_SERVICE_UNAVAILABLE,
             "The request ran out of time as the change was committed, so it may "
             "have been made; check before you send it again.",
-            code=DEADLINE_EXCEEDED,
+            code=COMMIT_IN_DOUBT,
             extensions={IN_DOUBT: True},
         )
     else:

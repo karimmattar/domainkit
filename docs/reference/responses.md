@@ -98,7 +98,7 @@ class OrderShipped(Conflict):
 the approval request it submitted: `request_id` is the HTTP request's
 ([approvals](../contrib/approvals.md#what-a-direct-call-does)). An
 `APIError` adds what its `extensions=` names (since 2.10), and a 503
-whose commit may have been made adds `"in_doubt": true`
+whose commit may have been made (`commit_in_doubt`) adds `"in_doubt": true`
 ([A commit in doubt](problems.md#a-commit-in-doubt)).
 
 With `ERROR_TYPE_BASE_URL` each code is a problem type of its own. Serve
@@ -174,7 +174,7 @@ once, in the language active then.
 | a NOT NULL column (23502) | 422 | `missing_value`, with the field in `errors` |
 | a CHECK constraint (23514) | 422 | `check_violation`, with the fields of the columns it names |
 | a unique constraint outside a unit of work (23505) | 409 | as `DuplicateValue` |
-| a request past its deadline (`REQUEST_TIMEOUT`, or the route's `RequestTimeout`) | 503 | `deadline_exceeded`, with `Retry-After: 1`; logged once, as a warning. Cut off as it committed: no `Retry-After`, and `"in_doubt": true` ([A commit in doubt](problems.md#a-commit-in-doubt)) |
+| a request past its deadline (`REQUEST_TIMEOUT`, or the route's `RequestTimeout`) | 503 | `deadline_exceeded`, with `Retry-After: 1`; logged once, as a warning. Cut off as it committed: `commit_in_doubt` (since 3.0), no `Retry-After`, and `"in_doubt": true` ([A commit in doubt](problems.md#a-commit-in-doubt)) |
 | no slot under `MAX_CONCURRENT_REQUESTS`: the queue was full, or the wait ran out, for a new request or for the next chunk of a body it waited for | 503 | `overloaded`, with `Retry-After: 1`; warned about at most every 10 seconds |
 | a request body that took longer than `REQUEST_BODY_TIMEOUT` to arrive | 408 | `request_timeout`, with `Connection: close`; logged as a security event |
 | a URL a guarded `HttpClient` may not call, or one that leaves a client's base URL | 422 | `unsafe_url` ([runtime.md](../runtime.md#outgoing-http-calls)) |

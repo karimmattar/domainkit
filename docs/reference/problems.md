@@ -40,11 +40,12 @@ How each status is reached, and which fields a body holds, is in
 
 *New in 2.10.* A request whose `COMMIT` was cut off by its deadline, or
 lost with its connection, may have made its change. It answers `503
-deadline_exceeded` or `503 database_unavailable`, as a request that kept
-nothing does, and its body says so with a member of its own, `in_doubt`:
+commit_in_doubt` (*since 3.0*; 2.x answered `deadline_exceeded` or
+`database_unavailable`, as a request that kept nothing does), and its
+body says so with a member of its own, `in_doubt`:
 
 ```json
-{"type": "about:blank", "title": "Service Unavailable", "status": 503, "detail": "The request ran out of time as the change was committed, so it may have been made; check before you send it again.", "instance": "/payments", "code": "deadline_exceeded", "request_id": "6f1c7e6a7d4b4c559f0e1f2a3b4c5d6e", "in_doubt": true}
+{"type": "about:blank", "title": "Service Unavailable", "status": 503, "detail": "The request ran out of time as the change was committed, so it may have been made; check before you send it again.", "instance": "/payments", "code": "commit_in_doubt", "request_id": "6f1c7e6a7d4b4c559f0e1f2a3b4c5d6e", "in_doubt": true}
 ```
 
 - `"in_doubt": true`: the change may have been made. Look it up before
@@ -61,11 +62,13 @@ nothing does, and its body says so with a member of its own, `in_doubt`:
   two apart.
 - A batch item whose commit is in doubt (`batch_route` without
   `atomic`) carries no `in_doubt`: its result (`BatchError`) holds its
-  code and its detail alone, which says to check before sending it
-  again.
-- The code stays the same, so a client that switches on it keeps
-  working. 3.0 may give a commit in doubt a code of its own,
-  `commit_in_doubt`.
+  code, `commit_in_doubt` since 3.0, and its detail, which says to check
+  before sending it again.
+- A client tells "try again" from "check first" by the code alone, as
+  FoundationDB and CockroachDB do (ADR 0186). The member stays, so a
+  client that reads it keeps working; one that switched on
+  `deadline_exceeded` or `database_unavailable` and read `in_doubt`
+  handles `commit_in_doubt` as it handled those with the member.
 
 ## Codes of your own
 
@@ -134,6 +137,7 @@ unique constraint may name its own code
 | `captcha_unavailable` | 503 | `CaptchaUnavailable` (contrib.auth.captcha): The captcha provider could not check the token: 503. |
 | `check_violation` | 422 | http.errors: A value breaks a rule of the data: it is out of the range or set the database accepts. |
 | `code_expired` | 422 | `CodeExpired` (contrib.phones.exceptions): No code works for this number: none sent, too old, or tried too often. |
+| `commit_in_doubt` | 503 | http.deadlines, http.errors: The request's change may have been made: its deadline passed, or its connection was lost, as it was committed; check before you send it again. No `Retry-After`; the body says `"in_doubt": true` ([a commit in doubt](#a-commit-in-doubt)). *New in 3.0*: `deadline_exceeded` or `database_unavailable` before. |
 | `concurrent_update` | 409 | `ConcurrentUpdate` (ddd.exceptions): Someone else changed the aggregate first; reload it and try again. |
 | `conflict` | 409 | `Conflict` (ddd.exceptions): The operation clashes with the current state, such as a duplicate. |
 | `content_too_large` | 413 | http.middleware: Request body too large. |
@@ -141,8 +145,8 @@ unique constraint may name its own code
 | `currency_mismatch` | 422 | `CurrencyMismatch` (money): Amounts of two currencies were added, subtracted, or compared. |
 | `currency_not_limited` | 422 | `CurrencyNotLimited` (contrib.limits.exceptions): A movement in a currency none of its subject's limits names (FIN-89). |
 | `database_busy` | 503 | http.errors: The database is busy; try again shortly. |
-| `database_unavailable` | 503 | http.errors: The database is unavailable; try again shortly. It cannot be reached, or cannot serve now (a restart, a failover), with `Retry-After: 5`. Told from asyncpg's errors and SQLAlchemy's; through psycopg, a connection that cannot be opened may still answer 500. A connection lost as a change was committed gets no `Retry-After`, and `"in_doubt": true` (since 2.10): the change may have been made ([a commit in doubt](#a-commit-in-doubt), [runbook](../runbook.md#the-database-is-unavailable)). *New in 2.9* |
-| `deadline_exceeded` | 503 | http.deadlines: The request took too long; try again shortly. With `Retry-After: 1`, unless the deadline passed as a change was committed: that change may have been made (since 2.9), and the body says `"in_doubt": true` (since 2.10, [a commit in doubt](#a-commit-in-doubt)). |
+| `database_unavailable` | 503 | http.errors: The database is unavailable; try again shortly. It cannot be reached, or cannot serve now (a restart, a failover), with `Retry-After: 5`. Told from asyncpg's errors and SQLAlchemy's; through psycopg, a connection that cannot be opened may still answer 500. A connection lost as a change was committed answers `commit_in_doubt` since 3.0 (from 2.10 to 2.x, this code with `"in_doubt": true`) ([a commit in doubt](#a-commit-in-doubt), [runbook](../runbook.md#the-database-is-unavailable)). *New in 2.9* |
+| `deadline_exceeded` | 503 | http.deadlines: The request took too long; try again shortly. With `Retry-After: 1`. A deadline that passed as a change was committed answers `commit_in_doubt` since 3.0 (from 2.10 to 2.x, this code with `"in_doubt": true`, [a commit in doubt](#a-commit-in-doubt)). |
 | `device_already_bound` | 409 | `DeviceAlreadyBound` (contrib.devices.exceptions): The user has a bound device: approve the new one from it. |
 | `device_login_off` | 404 | `DeviceLoginOff` (contrib.devices.exceptions): `DEVICES.DEVICE_LOGIN` is off: devices do not log in here. |
 | `device_logins_not_asked` | 422 | contrib.auth.api: This server decides what this change does to your devices' logins: leave keep_device_logins out. |
