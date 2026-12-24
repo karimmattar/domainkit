@@ -116,7 +116,7 @@ AUTH = {
 | `client_for` | test | `client_for("catalog.view_product", ...)`: a client of the same application that authenticates as a new user granted those permissions. Keyword arguments set the user's fields (`is_staff=True`, `username="carol"`); the username is unique otherwise. Needs `domainkit.contrib.auth`. |
 | `admin_client` | test | A client that authenticates as a new superuser. |
 | `async_client`, `async_client_for`, `async_admin_client` | test | The same, as `AsyncTestClient`s, for async tests; `await async_client_for(...)`. |
-| `live_server` | test | A `LiveServer`: `live_server.url` is the application served by uvicorn on a port of the test process, for browsers and other processes, on the `db` databases ([A live server](#a-live-server)). |
+| `live_server` | test | A `LiveServer`: `live_server.url` is the application served by uvicorn (the `uvicorn` extra) on a port of the test process, for browsers and other processes, on the `db` databases ([A live server](#a-live-server)). |
 | `freeze_time` | test | `clock = freeze_time("2026-01-01")`: the framework's clock stands still there until the test ends ([Time](#time)). |
 | `assert_num_queries`, `assert_max_queries` | test | `with assert_num_queries(3):` ([Counting queries](#counting-queries)). |
 | `settings` | test | `settings.DEBUG = True`: the setting changes, validated, until the test ends; `del settings.CACHES` puts its default back ([Settings](#settings)). |
@@ -691,7 +691,9 @@ reads its authentication classes when the client starts it
 
 Browsers and other processes need a real socket. `live_server` serves
 the project's application with uvicorn, in a thread of the test process,
-on `127.0.0.1` and a port the system picks, on the `db` databases:
+on `127.0.0.1` and a port the system picks, on the `db` databases. It
+needs the `uvicorn` extra, `domainkit[uvicorn]`, and says so where it is
+missing:
 
 ```python
 import httpx2
@@ -1352,9 +1354,9 @@ without them. `stub(handler)` sends every call made in its block (and in
 tasks it starts) to `handler`, a function of an `httpx2.Request` that
 returns an `httpx2.Response` ([runtime.md](runtime.md#outgoing-http-calls)).
 A test patches one of the client's names in `domainkit.outbound.client`,
-the module that reads it. A 2.8 test that patches `domainkit.http.client`,
-the client's path until 2.9, still reaches it: a name set there is set
-on the new module ([upgrading.md](upgrading.md#28-to-29)):
+the module that reads it. `domainkit.http.client`, the client's path
+until 2.9, is gone in 3.0: a test that patches it patches the new path
+instead ([upgrading.md](upgrading.md#the-outgoing-clients-28-paths-are-gone)):
 
 ```python
 import httpx2

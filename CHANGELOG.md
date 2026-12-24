@@ -10,8 +10,60 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** a `ResourceRouter` route that asks `StepUp(for_=...)`
+  and runs a service not decorated with `requires_authorization` of that
+  act is refused when declared (`ImproperlyConfigured`, naming the
+  route), as 2.5's warning said: the application stops at startup.
+  Decorate the route's own service
+  ([upgrading.md](docs/upgrading.md#a-route-that-asks-for-an-acts-authorization-runs-a-decorated-service),
+  ADR 0161).
+- **Breaking:** what `architecture.W001` warned of since 2.9 is
+  `architecture.E001`: a name the infrastructure layer imports from
+  `domainkit.http.uploads` that its `__all__` does not list, and
+  `uploads.serve`
+  ([upgrading.md](docs/upgrading.md#architecturew001-is-an-error),
+  ADR 0188). `architecture.W001` is retired.
+- **Breaking:** uvicorn is no longer installed with every install, as 2.4
+  announced: only the `uvicorn` extra, `domainkit[uvicorn]`, brings it.
+  `runserver`, `serve`, and `live_server` stop with a message naming the
+  extra where they would start uvicorn and it is missing. Projects that
+  `domainkit init` wrote for uvicorn since 2.10 name the extra already
+  ([upgrading.md](docs/upgrading.md#uvicorn-is-an-extra)).
+- Releases may also come from `2.x`, the maintenance branch of the last
+  2.x minor, made from `main` before 3.0's first breaking change is merged
+  there: a 2.x patch is tagged on its release commit of `2.x`, under the
+  same ruleset and checks as `main` (CI's run of the push, its
+  attestations, the `pypi` approval). `release.yml` and `docs.yml` refuse
+  a tag on any other branch, and a 3.x tag on `2.x`
+  (`.github/scripts/release_branch.py`); CI and CodeQL run on pushes to
+  `2.x`, `.github/rulesets/main.json` guards it, and Renovate opens its
+  vulnerability fixes there. Nothing a project
+  uses changed. `docs/versioning.md` says how the branch is made.
+
+### Deprecated
+
+- `domainkit.architecture.layer_warnings`, which returns nothing since
+  3.0 and warns: `check_domains` refuses what it listed. It is removed
+  in 4.0.
+
 ### Removed
 
+- **Breaking:** the outgoing client's 2.8 paths, `domainkit.http.client`
+  and `domainkit.http.guard`, deprecated in 2.15, with the views behind
+  them and the layer rules' exception for the old client path. Import
+  from `domainkit.outbound.client` and `domainkit.outbound.guard`
+  ([upgrading.md](docs/upgrading.md#the-outgoing-clients-28-paths-are-gone),
+  ADR 0195). A project's layer rule that names an old path still covers
+  the new one, and the client's logger keeps its name.
+- **Breaking:** the phone's free-text step-up, `POST
+  /auth/app-sign-in/step-up` and its `token` and `wait` routes,
+  deprecated in 2.4: they answer 404. Ask for an action authorization of
+  the act, and have the phone confirm it at
+  `/auth/app-sign-in/authorizations/{id}`
+  ([upgrading.md](docs/upgrading.md#the-phones-free-text-step-up-is-gone),
+  ADR 0144). The kind `step_up` stays for `ask_signed_in`.
 - **Breaking:** `auth.sca`, deprecated in 2.15 (and the rest of it in
   2.17): `domainkit.contrib.auth.sca`, its routes, the phone's
   `/app-sign-in/transactions/...` and the `transaction` object of its
@@ -25,6 +77,38 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   `makemigrations` drops `domainkit_sca_challenges`, where auth keeps its
   tables, and ciba's `sca_challenge_id` column.
   `account_router(exclude=["sca"])` still works and does nothing.
+
+## [2.17.0] - 2026-12-24
+
+2.17.0 is the last 2.x minor, released from the new `2.x` maintenance
+branch. It warns about the rest of `auth.sca`: four names 3.0 removes
+with it that 2.16 did not warn about (below). It also adds
+`UNCHECKED_PDF`, so a route can keep reading a PDF's first bytes only
+once 3.0 makes `PDF` check the whole file. Nothing else changes: no
+table, no setting's default, no behaviour.
+[upgrading.md](docs/upgrading.md#216-to-217) says what to do. The
+top-level domains are IANA's list of 2026-12-24, unchanged.
+
+### Added
+
+- `domainkit.http.uploads.UNCHECKED_PDF`, the same type as `PDF`: 3.0
+  makes `PDF` check the whole file, as `CHECKED_PDF` does, and keeps the
+  first-bytes type under this name. A route that should keep taking any
+  PDF lists it now, and needs no change at 3.0
+  ([upgrading.md](docs/upgrading.md#name-the-pdfs-30-will-not-check)).
+
+### Deprecated
+
+- The rest of `auth.sca`, which 3.0 removes with it but which did not warn
+  on 2.16, now warns with `DomainkitDeprecationWarning` and keeps working
+  through 2.x: `confirm_transaction_with` and `sca_transaction` read from
+  `domainkit.contrib.auth.integration` (use `confirm_action_with` and
+  `action_authorization`); `AuthUnitOfWork.sca` (use `authorizations`);
+  `domainkit.contrib.ciba.ask_signed_in` asked about a transaction
+  (`kind="transaction"` or `sca_challenge_id`: link an action
+  authorization, and ask with `kind="authorization"`); and ciba's
+  `TransactionClosed` and `TransactionNeedsOtherFactors`
+  ([upgrading.md](docs/upgrading.md#the-rest-of-authsca-warns-too)).
 
 ### Changed
 
@@ -10625,7 +10709,8 @@ First version, extracted from a production service template.
 - `domainkit.testing`: a pytest plugin with migrated `database` and `client`
   fixtures, used by the tests `startdomain` generates.
 
-[Unreleased]: https://github.com/karimmattar/domainkit/compare/v2.16.0...HEAD
+[Unreleased]: https://github.com/karimmattar/domainkit/compare/v2.17.0...HEAD
+[2.17.0]: https://github.com/karimmattar/domainkit/compare/v2.16.0...v2.17.0
 [2.16.0]: https://github.com/karimmattar/domainkit/compare/v2.15.3...v2.16.0
 [2.15.3]: https://github.com/karimmattar/domainkit/compare/v2.15.2...v2.15.3
 [2.15.2]: https://github.com/karimmattar/domainkit/compare/v2.14.0...v2.15.2

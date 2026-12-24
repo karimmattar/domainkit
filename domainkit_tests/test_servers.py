@@ -545,7 +545,7 @@ def test_runserver_serves_with_granian_where_uvicorn_is_missing(
 ) -> None:
     """Only serving with uvicorn imports it: Granian needs none.
 
-    uvicorn becomes an extra in 3.0 (user report S3).
+    uvicorn is an extra since 3.0 (user report S3).
     """
     monkeypatch.setitem(sys.modules, "uvicorn", None)
     served: list[str] = []
@@ -562,6 +562,22 @@ def test_runserver_serves_with_granian_where_uvicorn_is_missing(
         call_command("runserver", server="granian", reload=False)
 
     assert served == ["config.asgi:application", "served"]
+
+
+def test_runserver_names_the_uvicorn_extra(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Serving with uvicorn without its extra (3.0) says what to install."""
+    monkeypatch.setitem(sys.modules, "uvicorn", None)
+
+    with (
+        override_settings(ASGI_APPLICATION="config.asgi:application"),
+        pytest.raises(CommandError) as missing,
+    ):
+        call_command("runserver", server="uvicorn", reload=False)
+
+    assert str(missing.value) == (
+        "runserver serves with uvicorn, which needs the uvicorn extra: "
+        "pip install 'domainkit[uvicorn]', or serve with --server granian."
+    )
 
 
 LOADED_UVICORN: Final = (

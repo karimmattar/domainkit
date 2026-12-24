@@ -355,6 +355,27 @@ def test_serve_names_the_granian_extra(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
+@pytest.mark.parametrize("server", ["uvicorn", "auto"])
+def test_serve_names_the_uvicorn_extra(
+    monkeypatch: pytest.MonkeyPatch, server: str
+) -> None:
+    """Serving with uvicorn without its extra (3.0) says what to install."""
+    monkeypatch.setitem(sys.modules, "uvicorn", None)
+    monkeypatch.setattr(servers, "find_spec", lambda name: None)
+
+    with (
+        override_settings(ASGI_APPLICATION=APPLICATION, SERVE={"SERVER": server}),
+        pytest.raises(CommandError) as missing,
+    ):
+        call_command("serve")
+
+    assert str(missing.value) == (
+        f'SERVE["SERVER"] is "{server}", which serves with uvicorn here and '
+        "needs the uvicorn extra: pip install 'domainkit[uvicorn]', or install "
+        'the granian extra and set it to "granian" or "auto".'
+    )
+
+
 def test_serve_says_why_granian_did_not_start(monkeypatch: pytest.MonkeyPatch) -> None:
     """A configuration Granian refuses stops ``serve`` with a message."""
     from granian.errors import ConfigurationError

@@ -103,7 +103,7 @@ X-Device-Signature: MEUCIQ...
 ```
 
 ```json
-[{"id": "0b6f...", "kind": "sign_in", "channel": "push", "client": null, "binding_message": null, "address": "203.0.113.7", "browser": "Mozilla/5.0 ...", "same_network": false, "match_required": true, "transaction": null, "authorization": null, "created_at": "...", "expires_at": "..."}]
+[{"id": "0b6f...", "kind": "sign_in", "channel": "push", "client": null, "binding_message": null, "address": "203.0.113.7", "browser": "Mozilla/5.0 ...", "same_network": false, "match_required": true, "authorization": null, "created_at": "...", "expires_at": "..."}]
 ```
 
 The user types the number the page shows, and approves:
@@ -125,8 +125,8 @@ expired, and unknown answer as a poll does. A wait never redeems the
 request, nor counts as a poll, so a page that waits is never slowed
 down: it redeems an approved request with `/token` or `/session`. The
 wait reads the request every second, and at once when the approval
-commits in its own process. `/app-sign-in/authorizations/wait` and `/app-sign-in/step-up/wait` do the
-same for a session's asks, from that session only.
+commits in its own process. `/app-sign-in/authorizations/wait` does the
+same for a session's acts, from that session only.
 
 ## How a sign-in works
 
@@ -179,7 +179,7 @@ so the user knows what asks before opening the app:
 | `sign_in` | Approve sign-in? | Open the app to approve or deny it. |
 | `authorization` (an act) | Approve an action? | Open the app to see what it is, and approve or deny it. |
 | `transaction` | Approve a transaction? | Open the app to see its amount and payee, and approve or deny it. |
-| `step_up` (deprecated) | Confirm it's you? | Open the app to see what for, and approve or deny it. |
+| `step_up` (`ask_signed_in` alone since 3.0) | Confirm it's you? | Open the app to see what for, and approve or deny it. |
 
 domainkit's catalogs have them in Arabic (`هل توافق على تسجيل الدخول؟`,
 `هل توافق على الإجراء؟`, ...). `PUSH_TEXTS` gives a kind words of your
@@ -217,14 +217,13 @@ device_signature_refused`.
 A request shows:
 
 - `kind`: `sign_in`, `authorization` (one act of a signed-in session),
-  `transaction`, `step_up` ([below](#asking-the-phone-from-a-signed-in-session)),
-  or `device` ([A new phone asks to be bound](#a-new-phone-asks-to-be-bound));
+  `step_up` (asked through `ask_signed_in`; 3.0 removed its route,
+  [below](#the-pages-words-and-a-window-removed-in-30)), `transaction`
+  (one asked before 3.0 removed them, until it expires), or `device` ([A new phone asks to be bound](#a-new-phone-asks-to-be-bound));
 - `client`: the name of the service that asks, or `null` for your own
   pages;
 - `binding_message`: the text that service shows too, or what a step-up
   is for;
-- `transaction`: a transaction's `amount`, `payee`, and `purpose`, read
-  from auth's record; `null` for the other kinds;
 - `authorization`: an act's `purpose`, the `shown` title and details, and
   its `digest`, read from auth's record; `null` for the other kinds;
 - `address` and `browser`: where the sign-in was started;
@@ -272,13 +271,12 @@ A page that no longer wants the answer, its dialog closed, withdraws the
 request with the handle it polls with (since 2.5,
 [ADR 0164](../adr/0164-let-the-asker-withdraw-a-phone-request-count-sessions-per-user-and-word-each-kind.md)):
 `POST /auth/app-sign-in/cancel {"request"}` for a QR sign-in no phone
-scanned yet, and `…/authorizations/cancel` or `…/transactions/cancel`
-for what a signed-in session asked, from that session alone.
+scanned yet, and `…/authorizations/cancel` for what a signed-in session asked, from that session alone.
 
 - **An unanswered request ends now.** No phone can claim its QR code any
   more; the phone no longer lists it, and approving it is `404
-  sign_in_not_found`; a poll answers `expired_token`. A session's act or
-  transaction no longer counts against `MAX_PENDING`, so the page can
+  sign_in_not_found`; a poll answers `expired_token`. A session's act no
+  longer counts against `MAX_PENDING`, so the page can
   ask again at once.
 - **An answered or scanned one stays as it is.** Approved, the page can
   still redeem it: an act's authorization is confirmed already, and is
@@ -299,8 +297,8 @@ for what a signed-in session asked, from that session alone.
   before the user could report it. Its handle gets `400
   sign_in_unknown`.
 - **Nothing is reported, and the user still can.** The user's pushes go
-  on, and the audit trail records nothing. A withdrawn act or
-  transaction leaves the phone's list, but its push names it: the phone
+  on, and the audit trail records nothing. A withdrawn act
+  leaves the phone's list, but its push names it: the phone
   reports it, `POST /auth/app-sign-in/requests/{id}/deny {"report":
   true}`, until `REQUEST_TTL` after it was asked, which starts
   `REPORT_COOLDOWN` as for any report. Its plain "Deny" is `404`: there
@@ -309,7 +307,7 @@ for what a signed-in session asked, from that session alone.
   /auth/app-sign-in/requests?withdrawn=true` lists, among those waiting,
   the asks their session withdrew unanswered, until `REQUEST_TTL` after
   they were asked, each `"withdrawn": true`, with what it asked (an
-  act's `authorization`, a transaction's `transaction`). Offer "Not me"
+  act's `authorization`). Offer "Not me"
   alone: approving it and a plain "Deny" are `404`. Its `expires_at` is
   when it was withdrawn. Without the parameter the list is as in 2.6, so
   an app that does not know the mark never offers to approve one.
@@ -317,8 +315,8 @@ for what a signed-in session asked, from that session alone.
   request also names the credentials that asked: another login of the
   user, or another kind's route, gets `400 sign_in_unknown`, as for an
   unknown or redeemed handle.
-- **What it asked about stays.** A withdrawn act's authorization, or a
-  transaction, still waits to be confirmed: ask the phone again, or
+- **What it asked about stays.** A withdrawn act's authorization still
+  waits to be confirmed: ask the phone again, or
   confirm it another way. The push already shown stays in the phone's
   notifications; the app finds the request gone.
 
@@ -399,7 +397,7 @@ one asks it, and the same network is required if one requires it: a
 hook relaxes a setting only where no other asks more. A value the start
 cannot apply is the project's mistake, a `500`, and nothing is stored.
 
-Asking the phone from a signed-in session (an act, a transaction) starts
+Asking the phone from a signed-in session (an act) starts
 from no page: those requests follow `NUMBER_MATCHING`.
 
 **Anyone can start from any page.** The policy follows what the request
@@ -427,7 +425,7 @@ picture, or as a link they tapped (`QR_FORMAT`), does not need.
 ## Asking the phone from a signed-in session
 
 A web session that is signed in already can ask the user's phone to
-confirm one act, or one transaction. The routes need credentials without
+confirm one act. The routes need credentials without
 scopes, and only the session that asked redeems the answer: the request
 is bound to its credentials.
 
@@ -437,12 +435,9 @@ is bound to its credentials.
 | `POST /auth/app-sign-in/authorizations/token` | `{"request"}` | `{"authorization", "expires_at"}`, as `/auth/authorizations/{id}/confirm` answers; or a poll's answer. |
 | `POST /auth/app-sign-in/authorizations/wait` | `{"request"}` | As `/app-sign-in/wait`, for this session's act. |
 | `POST /auth/app-sign-in/authorizations/cancel` | `{"request"}` | `204`: this session's act withdrawn ([Withdrawing a request](#withdrawing-a-request)). |
-| `POST /auth/app-sign-in/step-up` | `{"message"}` | Deprecated ([below](#the-pages-words-and-a-window-deprecated)): `request`, `expires_in`, `interval`, `match_code`. |
-| `POST /auth/app-sign-in/step-up/token` | `{"request"}` | Deprecated: the step-up, `amr` `["hwk"]`, as `/auth/step-up` answers it; or a poll's answer. |
-| `POST /auth/app-sign-in/step-up/wait` | `{"request"}` | Deprecated: as `/app-sign-in/wait`, for this session's step-up. |
 
-A handle redeems only as what it was asked for: an act's or a step-up's
-is never a login, and a login request never steps a session up. Staff acting as the
+A handle redeems only as what it was asked for: an act's is never a
+login, and a login request never confirms an act. Staff acting as the
 user cannot ask their phone (`401 reauthentication_required`). A user
 whose phone cannot be asked now (none bound, `MAX_PENDING` waiting, twice
 as many unanswered asks within `REQUEST_TTL`, withdrawn ones too, or a
@@ -546,43 +541,21 @@ Declare the payment as an `Action`, and have the phone confirm it as any
 act ([Confirming one act](#confirming-one-act);
 [upgrading.md](../upgrading.md#authsca-is-gone)).
 
-### The page's words, and a window: deprecated
+### The page's words, and a window: removed in 3.0
 
-`POST /app-sign-in/step-up` takes words the page chose (`{"message"}`, at
-most 64 printable characters, such as `"Add payee DE89 3704 0044"`), and
-the phone lists the request with `kind` `step_up` and the message in
-`binding_message`. Once approved, with the page's number under
-`NUMBER_MATCHING`, `POST /app-sign-in/step-up/token` steps the session
-up: it proves `hwk`, which stands for an authenticator's code, so every
-route behind `StepUp(max_age=...)` lets it through, as after
-`/auth/step-up`, with any arguments, until `max_age` passes.
+Until 3.0, `POST /app-sign-in/step-up` took words the page chose
+(`{"message"}`), the phone listed them as a `step_up`, and once approved,
+`POST /app-sign-in/step-up/token` stepped the session up: it proved
+`hwk`, so every route behind `StepUp(max_age=...)` let it through, with
+any arguments, until `max_age` passed. Nothing tied the page's words to
+what the session did next. 2.4 deprecated the three routes (with their
+`wait`), and 3.0 removed them: they answer 404.
 
-```python
-from datetime import timedelta
-
-from fastapi import Depends
-
-from domainkit.contrib.auth import StepUp
-from domainkit.http.access import Require
-
-
-@router.post("/payees", dependencies=[Depends(Require(StepUp(timedelta(minutes=5))))])
-async def add_payee(payee: PayeeIn) -> PayeeOut: ...
-```
-
-Nothing ties the page's words to what the session does next. The phone
-says "Add payee DE89...", and the server allows every guarded change for
-five minutes; a copy of the session that asks in words of its own needs
-only the user's tap and the page's number.
-
-Both routes are deprecated in 2.4, and 3.0 removes them. Through 2.x they
-work as before, answer with `Deprecation: @1794700800` (RFC 9745) and a
-`Link` to this section (`rel="deprecation"`), and the asking route warns
-once a process (`DomainkitDeprecationWarning`). Declare the act as an
-`Action` instead, put `StepUp(for_=...)` on its route, and have the phone
-confirm it ([above](#confirming-one-act)): the phone then shows the
-server's words, and its approval is worth that act, with its arguments,
-once ([Upgrading](../upgrading.md#move-from-the-phones-free-text-step-up-to-action-authorizations)).
+Declare the act as an `Action` instead, put `StepUp(for_=...)` on its
+route, and have the phone confirm it ([above](#confirming-one-act)): the
+phone then shows the server's words, and its approval is worth that act,
+with its arguments, once
+([Upgrading](../upgrading.md#the-phones-free-text-step-up-is-gone)).
 The framework's own back-office acts have built-in actions for this
 (since 2.5): the admin API's changes (`AUTH["ADMIN_ACTION"]`) and a
 request's steps (`APPROVALS["SUBMIT_ACTION"]`, `APPROVE_ACTION`,
@@ -1127,7 +1100,7 @@ approved = await poll(started.handle, client_id=None)  # commits itself
 | `WrongMatchCode` | `422 wrong_match_code` | Not the page's number: the request is denied. |
 | `AuthorizationPending`, `SlowDown`, `SignInExpired`, `AccessDenied`, `SignInUnknown` | `400 authorization_pending`, `slow_down`, `expired_token`, `access_denied`, `sign_in_unknown` | A poll's answers ([above](#how-a-sign-in-works)). |
 | `DeviceLoginOff` | `404 device_login_off` | `POST /devices/login` without `DEVICES.DEVICE_LOGIN`. |
-| `PhoneUnavailable` | `409 phone_unavailable` | An act, a transaction, or a step-up asked of a user whose phone cannot be asked now. |
+| `PhoneUnavailable` | `409 phone_unavailable` | An act or a step-up asked of a user whose phone cannot be asked now. |
 | `DigestRequired` | `422 digest_required` | The phone approves an act without its digest. |
 
 ## Common mistakes

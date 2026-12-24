@@ -1,6 +1,6 @@
 # 0144. Authorize one act, not a window of time
 
-- Status: Accepted; amended 2026-11-16, 2026-12-22 and 2026-12-24 (at the end); amended by [0162](0162-twins-name-their-method-and-skip-the-acts-own-dependencies.md), [0163](0163-authorize-admin-changes-and-requests-steps-as-acts.md), [0164](0164-let-the-asker-withdraw-a-phone-request-count-sessions-per-user-and-word-each-kind.md), [0173](0173-show-an-act-whole-or-refuse-it.md) and [0174](0174-bind-an-act-to-the-record-it-decides-on-and-keep-a-held-acts-authorization.md)
+- Status: Accepted; amended 2026-11-16, 2026-12-22, 2026-12-23 and 2026-12-24 (at the end); amended by [0162](0162-twins-name-their-method-and-skip-the-acts-own-dependencies.md), [0163](0163-authorize-admin-changes-and-requests-steps-as-acts.md), [0164](0164-let-the-asker-withdraw-a-phone-request-count-sessions-per-user-and-word-each-kind.md), [0173](0173-show-an-act-whole-or-refuse-it.md) and [0174](0174-bind-an-act-to-the-record-it-decides-on-and-keep-a-held-acts-authorization.md)
 - Date: 2026-11-15
 
 ## Context
@@ -511,6 +511,17 @@ a minor deprecated. 2.15 deprecates it, and 3.0 removes it:
 - Warned at each use rather than once a process: Python's filters show a
   `DeprecationWarning` once a place, or not at all outside tests, and no
   cache joins the module state a test must reset.
+
+## Amendment (2026-12-23): 3.0 removes the free-text step-up
+
+As this record decided in 2.4, 3.0 removes `POST /app-sign-in/step-up`,
+its `token` and its `wait`: each answers 404, and the deprecation header
+and warning go with them. The service the routes called stays:
+`ask_signed_in` still takes the kind `step_up`, whose push texts and
+pending count are unchanged, so that a project that asks the phone from
+code of its own keeps working. No migration is needed: a step-up asked
+just before the deploy stays listed until `CIBA.REQUEST_TTL` ends, and
+nothing redeems its approval.
 
 ## Amendment (2026-12-24): 3.0 removes `auth.sca`
 

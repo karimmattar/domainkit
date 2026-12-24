@@ -7,8 +7,8 @@ block ends. The ``live_server`` fixture serves the project's application
 on the test databases (``db``), with ``127.0.0.1`` added to
 ``ALLOWED_HOSTS``, for one test.
 
-uvicorn is imported when a server starts, not with the plugin: it
-becomes an extra in 3.0.
+uvicorn is imported when a server starts, not with the plugin: it is an
+extra, ``domainkit[uvicorn]``.
 
 The server's thread is a daemon, so an interrupted run (Ctrl-C) never
 waits for it, and stopping cancels requests still open after
@@ -75,8 +75,15 @@ class LiveServer:
 
         Raises:
             RuntimeError: The application's startup failed; uvicorn logged why.
+                Or uvicorn is not installed.
         """
-        import uvicorn
+        try:
+            import uvicorn
+        except ImportError:
+            raise RuntimeError(
+                "live_server serves with uvicorn, which needs the uvicorn extra: "
+                "pip install 'domainkit[uvicorn]'."
+            ) from None
 
         listening = socket.socket()
         listening.bind((self.host, 0))

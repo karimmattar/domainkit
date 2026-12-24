@@ -1,7 +1,7 @@
 """``runserver``: a development server for ``ASGI_APPLICATION``: uvicorn or Granian.
 
-Each is imported only when it serves: Granian serves without uvicorn,
-which becomes an extra in 3.0.
+Each is imported only when it serves, and each is an extra:
+``domainkit[uvicorn]`` and ``domainkit[granian]``.
 """
 
 import copy
@@ -86,8 +86,13 @@ class Command(BaseCommand):
         if (server or settings.RUNSERVER_SERVER) == "granian":
             serve_with_granian(settings.ASGI_APPLICATION, host, port, reload=reload)
             return
-        import uvicorn
-
+        try:
+            import uvicorn
+        except ImportError:
+            raise CommandError(
+                "runserver serves with uvicorn, which needs the uvicorn extra: "
+                "pip install 'domainkit[uvicorn]', or serve with --server granian."
+            ) from None
         uvicorn.run(
             settings.ASGI_APPLICATION,
             host=host,

@@ -36,13 +36,96 @@ never published), with each section below.
    for the deployment checks this version adds.
 7. Deploy as usual: [operations.md](operations.md#migrations-in-a-rollout).
 
-## 2.16 to 3.0
+## 2.17 to 3.0
 
 3.0 removes what 2.x deprecated
 ([versioning.md](versioning.md#deprecated-in-2x)), and makes errors of
-the warnings 2.x said 3.0 refuses. Reach 2.16 first, and clear its
+the warnings 2.x said 3.0 refuses. Reach 2.17 first, and clear its
 deprecations (step 2 above) and `check --deploy`'s warnings: each one
 names its fix. Each change below says what to do.
+
+### The outgoing client's 2.8 paths are gone
+
+`domainkit.http.client` and `domainkit.http.guard`, deprecated in 2.15,
+are removed: importing them fails with `ModuleNotFoundError`, and
+`check` refuses a layer that names them (`architecture.E001`). Import
+from `domainkit.outbound`, and patch there
+([Import the outgoing client from `domainkit.outbound`](#import-the-outgoing-client-from-domainkitoutbound)):
+
+| 2.x | 3.0 |
+| --- | --- |
+| `from domainkit.http.client import HttpClient` | `from domainkit.outbound.client import HttpClient` |
+| `from domainkit.http.guard import checked_url` | `from domainkit.outbound.guard import checked_url` |
+| `monkeypatch.setattr("domainkit.http.client.HttpClient", ...)` | `monkeypatch.setattr("domainkit.outbound.client.HttpClient", ...)` |
+
+A rule of `ARCHITECTURE` that names an old path still covers the new
+one, and the client's logger keeps its name, `domainkit.http.client`:
+neither setting needs a change.
+
+### The phone's free-text step-up is gone
+
+`POST /auth/app-sign-in/step-up`, its `token` and its `wait`, deprecated
+in 2.4, answer 404: the phone approved the page's words, and the
+approval opened a window for every guarded act. Declare each act the
+page asked it for as an `Action`, put `StepUp(for_=...)` on its route,
+and have the phone confirm it at `/auth/app-sign-in/authorizations/{id}`
+([Move from the phone's free-text step-up](#move-from-the-phones-free-text-step-up-to-action-authorizations)).
+For the framework's own back-office acts, turn on their built-in
+actions (`AUTH["ADMIN_ACTION"]`, `APPROVALS["SUBMIT_ACTION"]` and the
+others, [actions.md](auth/actions.md#the-frameworks-own-acts-the-admin-api-and-approvals)).
+
+A step-up the phone was asked just before the deploy is listed on it
+until `CIBA.REQUEST_TTL` ends, and approving it does nothing. The kind
+`step_up` itself stays, with its push texts, for a project's own code
+that asks through `ask_signed_in`.
+
+### A route that asks for an act's authorization runs a decorated service
+
+A `ResourceRouter` route with `StepUp(for_=...)` whose service is not
+decorated with `requires_authorization` of that act, which 2.5 let
+through with a warning where the service called a decorated one, is
+refused when it is declared: the application stops at startup with
+`ImproperlyConfigured`, naming the route. Decorate the route's own
+service
+([Decorate the service of a route that asks for an act's authorization](#decorate-the-service-of-a-route-that-asks-for-an-acts-authorization)):
+
+```python
+@requires_authorization(RELABEL_PRODUCT)
+async def relabel(command: Relabel, uow: ShopUnitOfWork) -> None: ...
+```
+
+### `architecture.W001` is an error
+
+The imports 2.9 to 2.17 warned of are refused, as `architecture.E001`,
+which `SILENCED_CHECKS` cannot silence: a name the infrastructure layer
+takes from `domainkit.http.uploads` that its `__all__` does not list, such as Starlette's `UploadFile` or
+`StreamingResponse`, and `uploads.serve`. Import the names the module
+lists (`Upload` in place of `UploadFile`), and let the route call
+`serve` with what the gateway returns
+([Layer rules](reference/settings.md#layer-rules)). Drop
+`architecture.W001` from `SILENCED_CHECKS`: it is retired.
+`domainkit.architecture.layer_warnings` returns nothing and warns: it
+goes in 4.0.
+
+### uvicorn is an extra
+
+3.0 installs uvicorn only through the `uvicorn` extra,
+`domainkit[uvicorn]`, as 2.4 announced
+([uvicorn becomes an extra in 3.0](#uvicorn-becomes-an-extra-in-30)).
+Without it, `runserver` and `serve` stop where they would start uvicorn,
+and `live_server` fails its test, each with a message naming the extra.
+Add it where the project serves with uvicorn: its image runs `serve`
+without Granian (the `Dockerfile` that `init` writes does), `runserver`
+serves with it, or a test uses `live_server`. Projects that `init` wrote
+for uvicorn since 2.10 name it already:
+
+```toml
+dependencies = ["domainkit[postgres,redis,sqlite,uvicorn]>=3.0,<4"]
+```
+
+A project served only by Granian (`SERVE["SERVER"] = "granian"`, and
+`runserver --server granian` or `RUNSERVER_SERVER = "granian"`) needs no
+change, and no longer installs uvicorn.
 
 ### auth.sca is gone
 
@@ -68,6 +151,43 @@ shows; its table names what takes each name's place.
 - Run `python manage.py makemigrations`, review the revision, then
   `migrate`: it drops `domainkit_sca_challenges`, in the database that
   keeps auth's tables, and ciba's `sca_challenge_id` column.
+
+## 2.16 to 2.17
+
+2.17 is the last 2.x minor. It changes no table, no setting's default,
+and no behaviour: there is no migration to make. It adds warnings and a
+name, so a project can clear what 3.0 removes while still on 2.x.
+
+### The rest of auth.sca warns too
+
+2.15 deprecated `auth.sca`, and 3.0 removes it. A few names that belong
+to it did not warn on 2.16, though 3.0 removes them with it. 2.17 makes
+them warn with `DomainkitDeprecationWarning`, and each still works through
+2.x:
+
+- `confirm_transaction_with` and `sca_transaction`, read from
+  `domainkit.contrib.auth.integration`;
+- `AuthUnitOfWork.sca`, the transactions' store;
+- `domainkit.contrib.ciba.ask_signed_in` asked about a transaction
+  (`kind="transaction"`, or `sca_challenge_id`);
+- `TransactionClosed` and `TransactionNeedsOtherFactors`, read from
+  `domainkit.contrib.ciba` or `domainkit.contrib.ciba.exceptions`.
+
+A project that moved its payments to action authorizations
+([Move from auth.sca to action authorizations](#move-from-authsca-to-action-authorizations))
+uses none of them. The table there names what takes each one's place.
+`pytest -W error::domainkit.deprecation.DomainkitDeprecationWarning`
+finds each use.
+
+### Name the PDFs 3.0 will not check
+
+3.0 makes `domainkit.http.uploads.PDF` check the whole file, as
+`CHECKED_PDF` does ([Checking documents](uploads.md#checking-documents)).
+2.17 adds `UNCHECKED_PDF`, the same type as `PDF` today. A route that
+should keep taking any PDF by its first bytes lists `UNCHECKED_PDF`
+instead of `PDF`: nothing changes for it, on 2.17 or at 3.0. A route
+that should be checked lists `CHECKED_PDF`, and refuses what the check
+refuses from then on.
 
 ## 2.15 to 2.16
 

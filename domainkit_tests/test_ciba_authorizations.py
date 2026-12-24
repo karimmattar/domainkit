@@ -6,13 +6,12 @@ lists the act as auth keeps it, and approves it with the act's digest, in
 a request its device signs. The session then redeems ``<id>.<code>``
 (``POST /app-sign-in/authorizations/token``) and sends it with the act,
 which spends it once. The free-text step-up, the page's words and a
-window, is deprecated.
+window, was deprecated in 2.4 and is gone in 3.0.
 """
 
 import base64
 import hashlib
 import json
-import warnings
 from collections.abc import Iterator
 from datetime import timedelta
 from typing import Any
@@ -34,18 +33,15 @@ from domainkit.contrib.auth.actions import (
 )
 from domainkit.contrib.auth.apps import action_problems
 from domainkit.contrib.auth.integration import auth_settings
-from domainkit.contrib.ciba.api import FREE_TEXT_STEP_UP_WARNING
-from domainkit.contrib.ciba.api import _warn_free_text_step_up as warn_once
 from domainkit.contrib.ciba.hooks import on_approve
 from domainkit.ddd import PermissionDenied
-from domainkit.deprecation import DomainkitDeprecationWarning
 from domainkit_tests import sample_action_routes as acts
 from domainkit_tests.conftest import UseAuth
 from domainkit_tests.support.auth import audited, create_user
 from domainkit_tests.test_action_authorisations import rows
 from domainkit_tests.test_ciba import PHONE, SITE, App, Phone, app, sign_in_pushes
 from domainkit_tests.test_ciba import rows as sign_in_rows
-from domainkit_tests.test_ciba_step_up import ask, redeem, web_of
+from domainkit_tests.test_ciba_step_up import web_of
 
 __all__ = ["app"]  # The fixture the tests take.
 
@@ -302,7 +298,7 @@ def test_another_session_can_neither_ask_the_phone_nor_redeem_the_answer(
 ) -> None:
     """Another login of the same user: 404, then ``sign_in_unknown``; the asker's holds.
 
-    The handle redeems as an authorization only: never a step-up, nor a login.
+    The handle redeems as an authorization only, never as a login.
     """
     phone = Phone(acting(PHONE))
     web = acting()
@@ -315,12 +311,11 @@ def test_another_session_can_neither_ask_the_phone_nor_redeem_the_answer(
     [listed] = phone.waiting()
     approve(phone, listed, started)
     redeemed_elsewhere = other.redeem(started["request"])
-    as_step_up = redeem(web, session.headers, started["request"])
     as_login = web.post("/auth/app-sign-in/token", json={"request": started["request"]})
     own = session.redeem(started["request"])
 
     assert code_of(asked_elsewhere) == (404, "authorization_not_found")
-    for refused in (redeemed_elsewhere, as_step_up, as_login):
+    for refused in (redeemed_elsewhere, as_login):
         assert refused.json()["code"] == "sign_in_unknown"
     assert own.status_code == 200, own.json()  # None of those spent it.
 
@@ -509,37 +504,3 @@ def test_without_ciba_an_act_only_the_phone_confirms_is_refused(
     found = action_problems(FastAPI())
 
     assert [message.id for message in found] == ["auth.E108"]
-
-
-def test_the_free_text_step_up_is_deprecated_with_a_header_and_a_warning_once(
-    app: App,
-) -> None:
-    """``Deprecation`` (RFC 9745) and ``Link`` on each answer; one warning a process."""
-    warn_once.cache_clear()
-    phone = Phone(app(PHONE))
-    web = app(NUMBER_MATCHING=False)
-    headers = web_of(web)
-
-    with pytest.warns(DomainkitDeprecationWarning) as warned:
-        first = ask(web, headers)
-    with warnings.catch_warnings(record=True) as warned_again:
-        warnings.simplefilter("always")
-        second = ask(web, headers)
-    for listed in phone.waiting():
-        approved = phone.approve(listed["id"])
-        assert approved.status_code == 204, approved.json()
-    waited = web.post(
-        "/auth/app-sign-in/step-up/wait",
-        json={"request": first.json()["request"]},
-        headers=headers,
-    )
-    stepped = redeem(web, headers, first.json()["request"])
-
-    said = [str(each.message) for each in warned]
-    assert said == [FREE_TEXT_STEP_UP_WARNING]
-    assert warned_again == []  # Once a process.
-    assert "removed in domainkit 3.0" in said[0]
-    for answer in (first, second, waited, stepped):
-        assert answer.status_code == 200, answer.json()
-        assert answer.headers["Deprecation"] == "@1794700800"  # 2026-11-15.
-        assert answer.headers["Link"] == f'<{DEPRECATION_DOCS}>; rel="deprecation"'
