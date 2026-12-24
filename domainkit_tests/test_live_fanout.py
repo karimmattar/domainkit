@@ -76,9 +76,7 @@ async def stop_listening(*hubs: LiveEvents) -> None:
                 task.cancel()
                 with pytest.raises(asyncio.CancelledError):
                     await task
-    sending = [
-        task for task in tasks.owned() if task.get_name() == "domainkit.live.send"
-    ]
+    sending = [task for task in tasks.owned() if task.get_name() == SENDING]
     async with asyncio.timeout(WAIT):
         await asyncio.gather(*sending)
 

@@ -13,13 +13,14 @@ that keeps the old one where there is one.
 
 Within a major version, upgrade to the newest minor, from any release of
 it. From 2.x to 3.0, reach 2.17 first, with its deprecations as errors
-(step 2 below), then follow [2.17 to 3.0](#217-to-30). From 1.x to 2.0, reach 1.8 first, with its deprecations as errors
-(step 2 below), then follow [1.8 to 2.0](#18-to-20). From 0.12,
-follow [0.12 to 1.0](#012-to-10): 0.13, 0.14 and 0.15 were never
-published, so 0.12.1 is the release 1.0 follows. From an older release,
-reach 0.12.1 first, one minor at a time, through the published releases
-0.9.3, 0.10.1, 0.11.0, and 0.12.1 (0.9.2, 0.10.0, 0.11.1 and 0.11.2 were
-never published), with each section below.
+(step 2 below), then follow [2.17 to 3.0](#217-to-30). From 1.x to 2.0,
+reach 1.8 first, with its deprecations as errors (step 2 below), then
+follow [1.8 to 2.0](#18-to-20). From 0.12, follow
+[0.12 to 1.0](#012-to-10): 0.13, 0.14 and 0.15 were never published, so
+0.12.1 is the release 1.0 follows. From an older release, reach 0.12.1
+first, one minor at a time, through the published releases 0.9.3,
+0.10.1, 0.11.0, and 0.12.1 (0.9.2, 0.10.0, 0.11.1 and 0.11.2 were never
+published), with each section below.
 
 1. Read the section for the version you move to.
 2. On the version you have, run the tests with domainkit's deprecations as
