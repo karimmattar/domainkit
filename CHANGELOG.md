@@ -19,6 +19,18 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   Decorate the route's own service
   ([upgrading.md](docs/upgrading.md#a-route-that-asks-for-an-acts-authorization-runs-a-decorated-service),
   ADR 0161).
+- **Breaking:** what `architecture.W001` warned of since 2.9 is
+  `architecture.E001`: a name the infrastructure layer imports from
+  `domainkit.http.uploads` that its `__all__` does not list, and
+  `uploads.serve`
+  ([upgrading.md](docs/upgrading.md#architecturew001-is-an-error),
+  ADR 0188). `architecture.W001` is retired.
+
+### Deprecated
+
+- `domainkit.architecture.layer_warnings`, which returns nothing since
+  3.0 and warns: `check_domains` refuses what it listed. It is removed
+  in 4.0.
 
 ### Removed
 

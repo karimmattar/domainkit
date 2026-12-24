@@ -74,7 +74,6 @@ def test_infrastructure_uses_the_client_without_a_problem(
     assert callable(guard.checked_url)
     rules = architecture.LayerRules()
     strict = rules.extend(forbidden_libraries={"infrastructure": ["domainkit.http"]})
-    assert architecture.check_domain("movedgw.identity", rules=strict) == []
-    assert architecture.layer_warnings(["movedgw.identity"], rules=strict) == []
+
     assert architecture.check_domain("movedgw.identity", rules=rules) == []
-    assert architecture.layer_warnings(["movedgw.identity"], rules=rules) == []
+    assert architecture.check_domain("movedgw.identity", rules=strict) == []

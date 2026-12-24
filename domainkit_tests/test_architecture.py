@@ -22,11 +22,11 @@ from domainkit.architecture import (
     check_domain,
     check_domains,
     iter_imports,
-    layer_warnings,
     project_rules,
 )
 from domainkit.conf import override_settings
 from domainkit.conf.global_settings import ArchitectureConfig, Settings
+from domainkit.deprecation import DomainkitDeprecationWarning
 from domainkit.exceptions import DomainkitError, ImproperlyConfigured
 from domainkit.http import errors, problems, uploads
 from domainkit.http.errors import install_exception_handlers
@@ -583,18 +583,14 @@ def test_a_project_module_is_held_to_the_built_in_layer_it_names(
     the uploads' checks, and the
     problems' ``__all__``. The application layer may not import it, and it
     may not import the api layer. Unnamed, it is held to nothing (user
-    report D2).
+    report D2). A name the uploads' ``__all__`` does not list, which 2.x
+    warned of, is refused since 3.0.
     """
     assert check_domain(gateways) == []
-    assert layer_warnings([gateways]) == []
     with override_settings(ARCHITECTURE=GATEWAYS):
         refused = {
             (v.module.removeprefix(f"{gateways}."), v.imported, v.rule)
             for v in check_domain(gateways)
-        }
-        warned = {
-            (v.module.removeprefix(f"{gateways}."), v.imported, v.rule)
-            for v in layer_warnings([gateways])
         }
     domainkit = "the infrastructure layer must not use domainkit"
     outer = "the infrastructure layer must not depend on outer layers"
@@ -614,22 +610,22 @@ def test_a_project_module_is_held_to_the_built_in_layer_it_names(
         ("gateways", f"{gateways}.routes.router", outer),
         ("controllers", f"{gateways}.gateways", inner),
         ("controllers", f"{gateways}.gateways.Sms", inner),
-    }
-    assert warned == {
         (
             "gateways",
             "domainkit.http.uploads.UploadFile",
-            public + "domainkit.http.uploads; 3.0 refuses the rest",
-        )
+            public + "domainkit.http.uploads",
+        ),
     }
 
 
 def test_check_holds_a_project_module_to_the_layer_it_names(
     gateways: str, make_package: MakePackage
 ) -> None:
-    """``check`` refuses its forbidden libraries and warns of what 3.0 refuses.
+    """``check`` refuses its forbidden libraries, and the names 2.x warned of.
 
-    The client's 2.9 home and the uploads' ``__all__`` pass.
+    The client's 2.9 home and the uploads' ``__all__`` pass; Starlette's
+    ``UploadFile`` through the uploads is ``architecture.E001`` since 3.0
+    (``architecture.W001`` before).
     """
     from domainkit.management import call_command
 
@@ -653,7 +649,7 @@ def test_check_holds_a_project_module_to_the_layer_it_names(
         return output.getvalue().splitlines()
 
     refused = checked(gateways, ARCHITECTURE=GATEWAYS)
-    warned = checked("flatgw.files", ARCHITECTURE=GATEWAYS)
+    files = checked("flatgw.files", ARCHITECTURE=GATEWAYS)
 
     assert checked(gateways)[0].startswith("System check identified no issues.")
     assert refused[0] == "System check found problems:"
@@ -662,12 +658,12 @@ def test_check_holds_a_project_module_to_the_layer_it_names(
         "the infrastructure layer must not use fastapi"
     ) in refused
     assert not any("outbound" in line or "save_upload" in line for line in refused)
-    assert warned[0].startswith("System check identified no issues and 1 warning.")
-    assert warned[1:] == [
+    assert files[0] == "System check found problems:"
+    assert files[1:] == [
         (
-            "  Warning: architecture.W001: flatgw.files.gateways imports "
+            "  architecture.E001: flatgw.files.gateways imports "
             "domainkit.http.uploads.UploadFile: the infrastructure layer may "
-            "import only the __all__ of domainkit.http.uploads; 3.0 refuses the rest"
+            "import only the __all__ of domainkit.http.uploads"
         )
     ]
 
@@ -868,7 +864,6 @@ def test_infrastructure_calls_out_through_domainkit_outbound_with_no_exception(
     assert {rule for module, _, rule in found if module.startswith("app")} == {
         "the application layer must not use domainkit"
     }
-    assert layer_warnings(["arch.rates", "arch.quotes"], rules) == []
 
 
 def test_a_project_rule_on_a_2_8_path_covers_the_2_9_home_too(
@@ -1100,7 +1095,7 @@ def test_a_file_gateway_raises_the_problems_a_route_raises(
     report D2, 2.7). A project that forbids the module by name forbids it.
     Only what its ``__all__`` lists may be imported from it, not what it
     imports itself (``HTTPException``); ``client`` and ``uploads`` are
-    held to nothing more than in 2.7 (``StoredUpload``).
+    held to their ``__all__`` too since 3.0 (``StoredUpload``).
     """
     make_package(
         "arch.deeds",
@@ -1136,6 +1131,7 @@ def test_a_file_gateway_raises_the_problems_a_route_raises(
         ("infrastructure.files", "domainkit.http.problems.HTTPException"),
         ("infrastructure.files", "domainkit.http.problems.BaseModel"),
         ("infrastructure.files", "domainkit.http.problems.DomainkitError"),
+        ("infrastructure.files", "domainkit.http.uploads.StoredUpload"),
         ("application.commands", "domainkit.http.problems"),
         ("application.commands", "domainkit.http.problems.APIError"),
         ("domain.model", "domainkit.http.problems"),
@@ -1183,67 +1179,67 @@ def web_gateway(make_package: MakePackage) -> str:
     return "arch.filing"
 
 
-def test_names_outside_the_uploads_all_are_warned_of(
+def test_names_outside_the_uploads_all_are_refused(
     web_gateway: str,
 ) -> None:
-    """2.x lets them through with a warning, which 3.0 makes a refusal (ADR 0188).
+    """2.x let them through with a warning, which 3.0 makes a refusal (ADR 0188).
 
     A name of the module's ``__all__`` passes, but ``serve``, which builds a
     route's response; one the module only imports (Starlette's types,
-    ``StoredUpload``) is warned of. The client's home is not held to its
-    ``__all__``, as no rule forbids it there (its 2.8 path was, until 3.0
-    removed it). The errors stay as they were: the application layer is
-    refused, not warned.
+    ``StoredUpload``) is refused (``architecture.E001``), as the application
+    layer's imports are. The client's home is not held to its ``__all__``,
+    as no rule forbids it there.
     """
     installed = ["arch.filing", "arch.flatfiles"]
     found = {
-        (v.module.removeprefix("arch.filing."), v.imported)
-        for v in layer_warnings(installed, LayerRules())
-    }
-    rules = {str(v).partition(": ")[2] for v in layer_warnings(installed, LayerRules())}
-    refused = {
-        (v.module.removeprefix("arch.filing."), v.imported)
+        (v.module.removeprefix("arch.filing."), v.imported, v.rule)
         for v in check_domains(installed, LayerRules())
     }
+    public = "the infrastructure layer may import only the __all__ of "
+    uploads = public + "domainkit.http.uploads"
+    application = "the application layer must not use domainkit"
 
     assert found == {
-        ("infrastructure.files", "domainkit.http.uploads.UploadFile"),
-        ("infrastructure.files", "domainkit.http.uploads.StreamingResponse"),
-        ("infrastructure.files", "domainkit.http.uploads.serve"),
-        ("infrastructure.files", "domainkit.http.uploads.StoredUpload"),
-    }
-    assert rules == {
+        ("infrastructure.files", "domainkit.http.uploads.UploadFile", uploads),
+        ("infrastructure.files", "domainkit.http.uploads.StreamingResponse", uploads),
         (
-            "the infrastructure layer may import only the __all__ of "
-            "domainkit.http.uploads; 3.0 refuses the rest"
+            "infrastructure.files",
+            "domainkit.http.uploads.serve",
+            (
+                "the infrastructure layer may not answer a request with "
+                "domainkit.http.uploads.serve, which is its route's"
+            ),
         ),
+        ("infrastructure.files", "domainkit.http.uploads.StoredUpload", uploads),
+        ("application.commands", "domainkit.http.uploads", application),
+        ("application.commands", "domainkit.http.uploads.UploadFile", application),
         (
-            "the infrastructure layer may not answer a request with "
-            "domainkit.http.uploads.serve, which is its route's; 3.0 refuses it"
+            "arch.flatfiles.models",
+            "domainkit.http",
+            "the infrastructure layer must not use domainkit",
         ),
-    }
-    assert refused == {
-        ("application.commands", "domainkit.http.uploads"),
-        ("application.commands", "domainkit.http.uploads.UploadFile"),
-        ("arch.flatfiles.models", "domainkit.http"),
     }
 
 
 def test_a_module_forbidden_by_name_is_refused_not_warned_of(
     web_gateway: str,
 ) -> None:
-    """A project that forbids ``domainkit.http.uploads`` gets errors, as in 2.8."""
+    """A project that forbids ``domainkit.http.uploads`` forbids all of it."""
     extra = {"FORBIDDEN_LIBRARIES": {"infrastructure": ["domainkit.http.uploads"]}}
     with override_settings(ARCHITECTURE=extra):
-        warned = {v.imported for v in layer_warnings(["arch.filing"])}
-        refused = {v.imported for v in check_domain("arch.filing")}
+        refused = {
+            (v.imported, v.rule.rpartition(" ")[2]) for v in check_domain("arch.filing")
+        }
 
-    assert warned == set()
-    assert "domainkit.http.uploads.UploadFile" in refused
+    assert ("domainkit.http.uploads.save_upload", "domainkit") in refused
+    assert ("domainkit.http.uploads.UploadFile", "domainkit") in refused
 
 
-def test_check_lists_the_imports_3_0_refuses(make_package: MakePackage) -> None:
-    """``architecture.W001``: ``check`` passes, ``SILENCED_CHECKS`` may silence it."""
+def test_check_refuses_what_2x_warned_of(make_package: MakePackage) -> None:
+    """``architecture.W001`` is ``architecture.E001`` since 3.0: no silencing it.
+
+    ``layer_warnings``, which listed them, is deprecated and lists nothing.
+    """
     from domainkit.management import call_command
 
     make_package(
@@ -1256,23 +1252,22 @@ def test_check_lists_the_imports_3_0_refuses(make_package: MakePackage) -> None:
     )
 
     def checked(**change: Any) -> str:  # noqa: ANN401 - settings.
-        output = io.StringIO()
-        with override_settings(INSTALLED_DOMAINS=[*DOMAINS, "arch.served"], **change):
-            call_command("check", stdout=output)
-        return output.getvalue()
+        with (
+            override_settings(INSTALLED_DOMAINS=[*DOMAINS, "arch.served"], **change),
+            pytest.raises(CommandError) as refused,
+        ):
+            call_command("check", stdout=io.StringIO())
+        return str(refused.value)
 
-    listed = checked().splitlines()
-    silenced = checked(SILENCED_CHECKS=["architecture.W001"])
-
-    assert listed[0].startswith("System check identified no issues and 1 warning.")
-    assert listed[1:] == [
-        (
-            "  Warning: architecture.W001: arch.served.infrastructure.files imports "
-            "domainkit.http.uploads.UploadFile: the infrastructure layer may import "
-            "only the __all__ of domainkit.http.uploads; 3.0 refuses the rest"
-        )
-    ]
-    assert silenced.startswith("System check identified no issues (1 silenced).")
+    error = (
+        "  architecture.E001: arch.served.infrastructure.files imports "
+        "domainkit.http.uploads.UploadFile: the infrastructure layer may import "
+        "only the __all__ of domainkit.http.uploads"
+    )
+    assert checked().splitlines()[1:] == [error]
+    assert checked(SILENCED_CHECKS=["architecture.W001"]).splitlines()[1:] == [error]
+    with pytest.warns(DomainkitDeprecationWarning, match="removed in domainkit 4.0"):
+        assert architecture.layer_warnings(["arch.served"]) == []
 
 
 @pytest.mark.reads_own_source
