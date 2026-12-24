@@ -10,6 +10,19 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-24
+
+3.0.0 is a major release: it removes what 2.x deprecated, and makes
+errors of the warnings 2.x said 3.0 refuses. Security notices are on by
+default, `PDF` checks the whole file, uvicorn is an extra, and a commit
+in doubt answers a code of its own. Each **Breaking:** entry below names
+its fix, and [upgrading.md](docs/upgrading.md#217-to-30) says what to
+do: reach 2.17 first, with its deprecations as errors. `makemigrations`
+drops `auth.sca`'s table and ciba's `sca_challenge_id` column. 2.17 gets
+fixes for critical and high severity vulnerabilities until 2027-12-24
+([versioning.md](docs/versioning.md#security-fixes-and-support)). The
+top-level domains are IANA's list of 2026-12-24, unchanged.
+
 ### Changed
 
 - **Breaking:** a `ResourceRouter` route that asks `StepUp(for_=...)`
@@ -10725,7 +10738,8 @@ First version, extracted from a production service template.
 - `domainkit.testing`: a pytest plugin with migrated `database` and `client`
   fixtures, used by the tests `startdomain` generates.
 
-[Unreleased]: https://github.com/karimmattar/domainkit/compare/v2.17.0...HEAD
+[Unreleased]: https://github.com/karimmattar/domainkit/compare/v3.0.0...HEAD
+[3.0.0]: https://github.com/karimmattar/domainkit/compare/v2.17.0...v3.0.0
 [2.17.0]: https://github.com/karimmattar/domainkit/compare/v2.16.0...v2.17.0
 [2.16.0]: https://github.com/karimmattar/domainkit/compare/v2.15.3...v2.16.0
 [2.15.3]: https://github.com/karimmattar/domainkit/compare/v2.15.2...v2.15.3

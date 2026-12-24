@@ -22,9 +22,9 @@ A version number has three parts: `MAJOR.MINOR.PATCH`.
 
 | Release | May contain | May not contain |
 | --- | --- | --- |
-| `2.x.Y` (patch) | Bug and security fixes; documentation. Always safe to take. | A new feature, setting, or deprecation; any change a project relies on, except the security exception below. |
-| `2.X.0` (minor) | New features, settings, commands, routes, and checks; new problem codes; deprecations, each with its replacement; a new optional table or column, with its migration; a raised dependency floor, or a dropped Python or PostgreSQL version that its maintainers stopped fixing. | Removing or renaming anything public; changing a default; changing what a public name, setting, route, or format means; a new error or deployment check that refuses what 2.0 accepted. |
-| `3.0.0` (major) | Removing what 2.x deprecated, and changes to defaults and formats. 2.0.0 was this for 1.x ([upgrading.md](upgrading.md#18-to-20)). | |
+| `3.x.Y` (patch) | Bug and security fixes; documentation. Always safe to take. | A new feature, setting, or deprecation; any change a project relies on, except the security exception below. |
+| `3.X.0` (minor) | New features, settings, commands, routes, and checks; new problem codes; deprecations, each with its replacement; a new optional table or column, with its migration; a raised dependency floor, or a dropped Python or PostgreSQL version that its maintainers stopped fixing. | Removing or renaming anything public; changing a default; changing what a public name, setting, route, or format means; a new error or deployment check that refuses what 3.0 accepted. |
+| `4.0.0` (major) | Removing what 3.x deprecated, and changes to defaults and formats. 3.0.0 was this for 2.x ([upgrading.md](upgrading.md#217-to-30)), and 2.0.0 for 1.x ([upgrading.md](upgrading.md#18-to-20)). | |
 
 Before 1.0, the minor number played the role of the major one: 0.x minor
 releases changed defaults and broke behaviours, each listed in
@@ -32,21 +32,22 @@ releases changed defaults and broke behaviours, each listed in
 
 A project pins a compatible range: from the release it was made with, up
 to the next major release. The `pyproject.toml` that `domainkit init`
-writes with 2.0.0 has:
+writes with 3.0.0 has:
 
 ```toml
 [project]
-dependencies = ["domainkit[postgres,redis,sqlite]>=2.0.0,<3"]
+dependencies = ["domainkit[postgres,redis,sqlite,uvicorn]>=3.0.0,<4"]
 ```
 
-A project made with 1.x pins `<2`: it moves to 2.0 on purpose, with
-[upgrading.md](upgrading.md#18-to-20).
+A project made with 2.x pins `<3`: it moves to 3.0 on purpose, with
+[upgrading.md](upgrading.md#217-to-30), as one made with 1.x moved to 2.0
+([upgrading.md](upgrading.md#18-to-20)).
 
 ## What is public
 
 Public is everything that a project, its clients, or its operators can
 build on, and nothing else. From 1.0, each part below is removed or
-changed only in 2.0:
+changed only in a major release (2.0, 3.0):
 
 - **Names**: those listed in [api.md](api.md), and every name that a
   package or module puts in its `__all__` (`domainkit.ddd.Selection`,
@@ -230,9 +231,9 @@ lines get fixes (INFRA-18):
 
 | Release line | Gets | For how long |
 | --- | --- | --- |
-| The latest minor of the current major (`2.X`) | Every fix, of bugs and of vulnerabilities of every severity, as patch releases (`2.X.Y`) | Until the next minor is released |
+| The latest minor of the current major (`3.X`) | Every fix, of bugs and of vulnerabilities of every severity, as patch releases (`3.X.Y`) | Until the next minor is released |
 | 1.8, the last 1.x minor | Fixes for critical and high severity vulnerabilities, as patch releases (`1.8.Y`) | Until 2027-11-05, 12 months from the release of 2.0.0 |
-| 2.17, the last 2.x minor, once 3.0 is released | Fixes for critical and high severity vulnerabilities, as patch releases (`2.17.Y`) | 12 months from the release of 3.0.0 |
+| 2.17, the last 2.x minor | Fixes for critical and high severity vulnerabilities, as patch releases (`2.17.Y`) | Until 2027-12-24, 12 months from the release of 3.0.0 |
 | Every other 1.x and 2.x minor | Nothing: upgrade to the latest minor of its major, which breaks nothing | |
 | Every 0.x release | Nothing: upgrade to 1.8, then to 2.0 ([upgrading.md](upgrading.md)) | |
 

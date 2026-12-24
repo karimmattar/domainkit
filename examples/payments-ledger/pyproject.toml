@@ -2,7 +2,7 @@
 name = "ledgerAPI"
 version = "0.1.0"
 requires-python = ">=3.13"
-dependencies = ["domainkit[postgres,redis,sqlite]>=2.8.0,<3"]
+dependencies = ["domainkit[postgres,redis,sqlite,uvicorn]>=3.0.0,<4"]
 
 [dependency-groups]
 dev = [
