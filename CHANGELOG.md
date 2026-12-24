@@ -10,6 +10,17 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ## [Unreleased]
 
+## [2.17.0] - 2026-12-24
+
+2.17.0 is the last 2.x minor, released from the new `2.x` maintenance
+branch. It warns about the rest of `auth.sca`: four names 3.0 removes
+with it that 2.16 did not warn about (below). It also adds
+`UNCHECKED_PDF`, so a route can keep reading a PDF's first bytes only
+once 3.0 makes `PDF` check the whole file. Nothing else changes: no
+table, no setting's default, no behaviour.
+[upgrading.md](docs/upgrading.md#216-to-217) says what to do. The
+top-level domains are IANA's list of 2026-12-24, unchanged.
+
 ### Added
 
 - `domainkit.http.uploads.UNCHECKED_PDF`, the same type as `PDF`: 3.0
@@ -10630,7 +10641,8 @@ First version, extracted from a production service template.
 - `domainkit.testing`: a pytest plugin with migrated `database` and `client`
   fixtures, used by the tests `startdomain` generates.
 
-[Unreleased]: https://github.com/karimmattar/domainkit/compare/v2.16.0...HEAD
+[Unreleased]: https://github.com/karimmattar/domainkit/compare/v2.17.0...HEAD
+[2.17.0]: https://github.com/karimmattar/domainkit/compare/v2.16.0...v2.17.0
 [2.16.0]: https://github.com/karimmattar/domainkit/compare/v2.15.3...v2.16.0
 [2.15.3]: https://github.com/karimmattar/domainkit/compare/v2.15.2...v2.15.3
 [2.15.2]: https://github.com/karimmattar/domainkit/compare/v2.14.0...v2.15.2

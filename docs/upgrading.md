@@ -38,6 +38,10 @@ never published), with each section below.
 
 ## 2.16 to 2.17
 
+2.17 is the last 2.x minor. It changes no table, no setting's default,
+and no behaviour: there is no migration to make. It adds warnings and a
+name, so a project can clear what 3.0 removes while still on 2.x.
+
 ### The rest of auth.sca warns too
 
 2.15 deprecated `auth.sca`, and 3.0 removes it. A few names that belong
