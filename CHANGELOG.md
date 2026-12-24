@@ -31,16 +31,6 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   extra where they would start uvicorn and it is missing. Projects that
   `domainkit init` wrote for uvicorn since 2.10 name the extra already
   ([upgrading.md](docs/upgrading.md#uvicorn-is-an-extra)).
-- Releases may also come from `2.x`, the maintenance branch of the last
-  2.x minor, made from `main` before 3.0's first breaking change is merged
-  there: a 2.x patch is tagged on its release commit of `2.x`, under the
-  same ruleset and checks as `main` (CI's run of the push, its
-  attestations, the `pypi` approval). `release.yml` and `docs.yml` refuse
-  a tag on any other branch, and a 3.x tag on `2.x`
-  (`.github/scripts/release_branch.py`); CI and CodeQL run on pushes to
-  `2.x`, `.github/rulesets/main.json` guards it, and Renovate opens its
-  vulnerability fixes there. Nothing a project
-  uses changed. `docs/versioning.md` says how the branch is made.
 - **Breaking:** `AUTH.SECURITY_NOTICES` is on by default: the worker
   tells a user of a reset, a second factor turned on or removed, and a
   replaced address or number, as NIST SP 800-63B-4 and ASVS ask. A project
@@ -48,16 +38,6 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   `auth.E113`, which names both fixes: install them, or set
   `"SECURITY_NOTICES": False`. `domainkit init` writes the second
   ([upgrading.md](docs/upgrading.md#security-notices-are-on)).
-- Releases may also come from `2.x`, the maintenance branch of the last
-  2.x minor, made from `main` before 3.0's first breaking change is merged
-  there: a 2.x patch is tagged on its release commit of `2.x`, under the
-  same ruleset and checks as `main` (CI's run of the push, its
-  attestations, the `pypi` approval). `release.yml` and `docs.yml` refuse
-  a tag on any other branch, and a 3.x tag on `2.x`
-  (`.github/scripts/release_branch.py`); CI and CodeQL run on pushes to
-  `2.x`, `.github/rulesets/main.json` guards it, and Renovate opens its
-  vulnerability fixes there. Nothing a project
-  uses changed. `docs/versioning.md` says how the branch is made.
 
 ### Deprecated
 
