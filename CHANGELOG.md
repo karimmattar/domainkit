@@ -10,6 +10,16 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** a `ResourceRouter` route that asks `StepUp(for_=...)`
+  and runs a service not decorated with `requires_authorization` of that
+  act is refused when declared (`ImproperlyConfigured`, naming the
+  route), as 2.5's warning said: the application stops at startup.
+  Decorate the route's own service
+  ([upgrading.md](docs/upgrading.md#a-route-that-asks-for-an-acts-authorization-runs-a-decorated-service),
+  ADR 0161).
+
 ### Removed
 
 - **Breaking:** the outgoing client's 2.8 paths, `domainkit.http.client`
