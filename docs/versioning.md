@@ -127,7 +127,7 @@ A public API is never removed without warning:
 2. The changelog lists it under **Deprecated**, with the replacement, and
    [upgrading.md](upgrading.md) says what to write instead.
 3. From 1.0, it is removed only in the next major release (2.0 removed
-   what 1.x deprecated; 3.0 removes what 2.x deprecates), and the
+   what 1.x deprecated; 3.0 removed what 2.x deprecated), and the
    changelog lists it under **Removed**. Before
    1.0, the next minor release could remove it.
 
@@ -153,9 +153,10 @@ filterwarnings = ["error::domainkit.deprecation.DomainkitDeprecationWarning"]
 
 ### Deprecated in 2.x
 
-What 2.x deprecates, each still working through 2.x. As the steps above
-say, the next major release, 3.0, removes it.
-[upgrading.md](upgrading.md) says what to write instead.
+What 2.x deprecated, each still working through 2.x (2.17 is its last
+minor). 3.0 removed each of them, as the steps above say:
+[2.17 to 3.0](upgrading.md#217-to-30) says what fails without it, and the
+links below say what to write instead.
 
 | Deprecated | Since | Use instead |
 | --- | --- | --- |
@@ -166,6 +167,15 @@ say, the next major release, 3.0, removes it.
 | `auth.sca`: `domainkit.contrib.auth.sca`, its routes, the phone's `/auth/app-sign-in/transactions/...`, `AUTH["SCA"]`, and `domainkit.testing.confirm_sca` | 2.15 | Action authorizations ([upgrading.md](upgrading.md#move-from-authsca-to-action-authorizations)) |
 | The rest of `auth.sca`: `auth.integration`'s `confirm_transaction_with` and `sca_transaction`, `AuthUnitOfWork.sca`, `ciba.ask_signed_in` asked about a transaction, and ciba's `TransactionClosed` and `TransactionNeedsOtherFactors` | 2.17 | Action authorizations ([upgrading.md](upgrading.md#the-rest-of-authsca-warns-too)) |
 | The outgoing client's 2.8 paths, `domainkit.http.client` and `domainkit.http.guard` | 2.15 | `domainkit.outbound.client` and `domainkit.outbound.guard` ([upgrading.md](upgrading.md#import-the-outgoing-client-from-domainkitoutbound)) |
+
+### Deprecated in 3.x
+
+What 3.x deprecates, each still working through 3.x. The next major
+release, 4.0, removes it.
+
+| Deprecated | Since | Use instead |
+| --- | --- | --- |
+| `domainkit.architecture.layer_warnings`, which returns nothing and warns | 3.0 | `check_domains`, which refuses what it listed ([upgrading.md](upgrading.md#architecturew001-is-an-error)) |
 
 ### Deprecations planned for 0.11
 
@@ -222,7 +232,7 @@ lines get fixes (INFRA-18):
 | --- | --- | --- |
 | The latest minor of the current major (`2.X`) | Every fix, of bugs and of vulnerabilities of every severity, as patch releases (`2.X.Y`) | Until the next minor is released |
 | 1.8, the last 1.x minor | Fixes for critical and high severity vulnerabilities, as patch releases (`1.8.Y`) | Until 2027-11-05, 12 months from the release of 2.0.0 |
-| The last 2.x minor, once 3.0 is released | Fixes for critical and high severity vulnerabilities, as patch releases | 12 months from the release of 3.0.0 |
+| 2.17, the last 2.x minor, once 3.0 is released | Fixes for critical and high severity vulnerabilities, as patch releases (`2.17.Y`) | 12 months from the release of 3.0.0 |
 | Every other 1.x and 2.x minor | Nothing: upgrade to the latest minor of its major, which breaks nothing | |
 | Every 0.x release | Nothing: upgrade to 1.8, then to 2.0 ([upgrading.md](upgrading.md)) | |
 
