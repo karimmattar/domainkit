@@ -24,6 +24,7 @@ from sqlalchemy import text
 from starlette.responses import PlainTextResponse
 from starlette.routing import Route
 
+from domainkit import tasks
 from domainkit.cache import caches
 from domainkit.conf import override_settings, settings
 from domainkit.conf.global_settings import DEPLOYED_ENVIRONMENTS, Settings
@@ -56,14 +57,30 @@ __all__ = ["redis_url"]  # The fixture the tests take.
 pytestmark = pytest.mark.anyio
 
 
+SENDING = "domainkit.live.send"
+"""The name of the task that sends a loop's events to the other processes."""
+
+
 async def stop_listening(*hubs: LiveEvents) -> None:
-    """Cancel the hubs' listeners, as shutdown cancels the loop's tasks."""
+    """Cancel the hubs' listeners, and wait for the sends still under way.
+
+    As shutdown does, before the databases close: a send can still hold
+    its connection when the other process has heard it, as the commit
+    reaches the listeners before its own answer is read and the
+    connection is handed back. Disposed then, the engine would leave that
+    connection open (the leak ``postgresql (16)`` reported).
+    """
     for hub in hubs:
         for listening in list(hub._listeners.values()):
             for task in listening.values():
                 task.cancel()
                 with pytest.raises(asyncio.CancelledError):
                     await task
+    sending = [
+        task for task in tasks.owned() if task.get_name() == "domainkit.live.send"
+    ]
+    async with asyncio.timeout(WAIT):
+        await asyncio.gather(*sending)
 
 
 def processes() -> tuple[EventBus, LiveEvents, EventBus, LiveEvents]:
