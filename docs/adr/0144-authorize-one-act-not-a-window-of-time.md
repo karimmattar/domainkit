@@ -1,6 +1,6 @@
 # 0144. Authorize one act, not a window of time
 
-- Status: Accepted; amended 2026-11-16, 2026-12-22 and 2026-12-23 (at the end); amended by [0162](0162-twins-name-their-method-and-skip-the-acts-own-dependencies.md), [0163](0163-authorize-admin-changes-and-requests-steps-as-acts.md), [0164](0164-let-the-asker-withdraw-a-phone-request-count-sessions-per-user-and-word-each-kind.md), [0173](0173-show-an-act-whole-or-refuse-it.md) and [0174](0174-bind-an-act-to-the-record-it-decides-on-and-keep-a-held-acts-authorization.md)
+- Status: Accepted; amended 2026-11-16, 2026-12-22, 2026-12-23 and 2026-12-24 (at the end); amended by [0162](0162-twins-name-their-method-and-skip-the-acts-own-dependencies.md), [0163](0163-authorize-admin-changes-and-requests-steps-as-acts.md), [0164](0164-let-the-asker-withdraw-a-phone-request-count-sessions-per-user-and-word-each-kind.md), [0173](0173-show-an-act-whole-or-refuse-it.md) and [0174](0174-bind-an-act-to-the-record-it-decides-on-and-keep-a-held-acts-authorization.md)
 - Date: 2026-11-15
 
 ## Context
@@ -512,7 +512,6 @@ a minor deprecated. 2.15 deprecates it, and 3.0 removes it:
   `DeprecationWarning` once a place, or not at all outside tests, and no
   cache joins the module state a test must reset.
 
-
 ## Amendment (2026-12-23): 3.0 removes the free-text step-up
 
 As this record decided in 2.4, 3.0 removes `POST /app-sign-in/step-up`,
@@ -523,3 +522,32 @@ pending count are unchanged, so that a project that asks the phone from
 code of its own keeps working. No migration is needed: a step-up asked
 just before the deploy stays listed until `CIBA.REQUEST_TTL` ends, and
 nothing redeems its approval.
+
+## Amendment (2026-12-24): 3.0 removes `auth.sca`
+
+3.0 does what decision 2 promised. Action authorizations are the one way
+to bind a payment's amount and payee: one table, one encoding.
+
+- Removed: `domainkit.contrib.auth.sca` and its implementation, its
+  routes (`/sca/{id}`, `/sca/{id}/confirm`), the phone's four
+  `/app-sign-in/transactions/...` routes and the `transaction` object of
+  its list, `AUTH["SCA"]`, `domainkit.testing.confirm_sca`,
+  `auth.integration`'s `confirm_transaction_with` and `sca_transaction`,
+  `AuthUnitOfWork.sca`, ciba's `TransactionClosed` and
+  `TransactionNeedsOtherFactors`, `ask_signed_in`'s `sca_challenge_id`,
+  and the encoding `domainkit.sca.v1`. 2.15 warned of the first ones,
+  2.17 of the rest.
+- `AUTH["SCA"]` set is refused when the settings load, naming the fix,
+  as the settings removed in 0.11 and 2.0 are. `account_router` still
+  takes `exclude=["sca"]`, and does nothing with it; `include=["sca"]`
+  is refused, naming `authorizations`.
+- `ask_signed_in(kind="transaction")` is refused. The kind stays known:
+  a request asked before the upgrade is still counted and listed until
+  it expires, and `CIBA["PUSH_TEXTS"]` may still name it.
+- `makemigrations` drops `domainkit_sca_challenges` and ciba's
+  `sca_challenge_id` column. The table goes in the database that keeps
+  auth's tables, wherever `auth` is routed: the migrations name it as
+  auth's (`REMOVED_TABLES`), so the revision of that database drops it,
+  and no other. Its rows last
+  `AUTH.SCA.TTL`, minutes, and the guide says to let them expire first.
+

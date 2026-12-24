@@ -19,7 +19,6 @@ Name                  Routes                         By default
 ``mfa``               ``auth.mfa``                   yes
 ``tokens``            ``auth.personal_tokens``       yes
 ``step-up``           ``auth.stepup``                yes
-``sca``               ``auth.sca``                   yes
 ``authorizations``    ``auth.actions``               yes
 ``recovery``          ``auth.recovery``              with messaging and mail
 ``signup``            ``auth.signup``                no: anyone could sign up
@@ -32,7 +31,9 @@ SAML routes, is off by default (they need its extra). Staff's routes
 their own, under prefixes of their own.
 
 ``account_router(include=["signup"], exclude=["tokens"])`` adds what is
-off by default, and leaves out what a project does not want.
+off by default, and leaves out what a project does not want. ``sca``,
+``auth.sca``'s routes until 3.0 removed them, may still be left out, and
+nothing happens: it is refused only where it is asked for.
 """
 
 from collections.abc import Callable, Iterable
@@ -95,6 +96,16 @@ def account_routes() -> dict[str, AccountRoutes]:
     return found
 
 
+REMOVED: Final = {
+    "sca": (
+        "was auth.sca's routes, removed in 3.0: declare the payment as an "
+        "Action, whose routes are 'authorizations' "
+        '(docs/upgrading.md, "Move from auth.sca to action authorizations")'
+    )
+}
+"""Route names that 3.0 removed: left out, nothing happens; asked for, refused."""
+
+
 def account_router(
     *, include: Iterable[str] = (), exclude: Iterable[str] = ()
 ) -> APIRouter:
@@ -112,7 +123,12 @@ def account_router(
             installed app has.
     """
     known = account_routes()
-    wanted, unwanted = set(include), set(exclude)
+    wanted, unwanted = set(include), set(exclude) - REMOVED.keys()
+    if removed := sorted(wanted & REMOVED.keys()):
+        raise ImproperlyConfigured(
+            "account_router: "
+            + "; ".join(f"{name!r} {REMOVED[name]}" for name in removed)
+        )
     if unknown := sorted((wanted | unwanted) - known.keys()):
         raise ImproperlyConfigured(
             f"account_router: no installed app has routes named "

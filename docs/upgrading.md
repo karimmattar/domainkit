@@ -128,6 +128,31 @@ A project served only by Granian (`SERVE["SERVER"] = "granian"`, and
 `runserver --server granian` or `RUNSERVER_SERVER = "granian"`) needs no
 change, and no longer installs uvicorn.
 
+### auth.sca is gone
+
+`auth.sca`, deprecated in 2.15 (and the rest of it in 2.17), is removed:
+`domainkit.contrib.auth.sca`, its routes (`/sca/{id}`,
+`/sca/{id}/confirm`), the phone's `/app-sign-in/transactions/...` and
+the `transaction` object of its list, `AUTH["SCA"]`,
+`domainkit.testing.confirm_sca`, `auth.integration`'s
+`confirm_transaction_with` and `sca_transaction`, `AuthUnitOfWork.sca`,
+ciba's `TransactionClosed` and `TransactionNeedsOtherFactors`, and
+`ask_signed_in`'s `sca_challenge_id` (ADR 0144's 2026-12-24 amendment).
+Declare each payment as an `Action`, as
+[Move from auth.sca to action authorizations](#move-from-authsca-to-action-authorizations)
+shows; its table names what takes each name's place.
+
+- `AUTH["SCA"]` left in the settings is refused when they load: delete
+  it. `account_router(exclude=["sca"])` still works and does nothing;
+  `include=["sca"]` is refused.
+- `ask_signed_in(kind="transaction")` raises `ValueError`.
+- Let the transactions waiting expire before you deploy: stop asking for
+  new ones on 2.x, and wait `AUTH.SCA.TTL` (5 minutes unless set). A
+  transaction left waiting can no longer be confirmed or spent.
+- Run `python manage.py makemigrations`, review the revision, then
+  `migrate`: it drops `domainkit_sca_challenges`, in the database that
+  keeps auth's tables, and ciba's `sca_challenge_id` column.
+
 ## 2.16 to 2.17
 
 2.17 is the last 2.x minor. It changes no table, no setting's default,

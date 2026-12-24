@@ -244,13 +244,11 @@ def test_an_acts_wait_is_the_asking_sessions_only(acting: App) -> None:
     theirs = wait(web, handle, ACT, **other.headers)
     anonymous = wait(web, handle, ACT)
     as_login = wait(web, handle)
-    as_transaction = wait(web, handle, "transactions/wait", **session.headers)
 
     assert mine.json() == {"status": "pending"}
     assert theirs.json()["code"] == "sign_in_unknown"
     assert anonymous.status_code == 401
     assert as_login.json()["code"] == "sign_in_unknown"
-    assert as_transaction.json()["code"] == "sign_in_unknown"
 
 
 def test_an_act_the_phone_denies_answers_as_a_poll_does(acting: App) -> None:

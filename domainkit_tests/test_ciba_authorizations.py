@@ -41,7 +41,7 @@ from domainkit_tests.support.auth import audited, create_user
 from domainkit_tests.test_action_authorisations import rows
 from domainkit_tests.test_ciba import PHONE, SITE, App, Phone, app, sign_in_pushes
 from domainkit_tests.test_ciba import rows as sign_in_rows
-from domainkit_tests.test_ciba_step_up import redeem, web_of
+from domainkit_tests.test_ciba_step_up import web_of
 
 __all__ = ["app"]  # The fixture the tests take.
 
@@ -170,7 +170,8 @@ def test_the_phone_confirms_one_act_in_the_servers_words_and_it_is_spent_once(
     assert "Change your first name" not in json.dumps(push)
     [row] = rows()
     assert listed["kind"] == "authorization"
-    assert (listed["binding_message"], listed["transaction"]) == (None, None)
+    assert listed["binding_message"] is None
+    assert "transaction" not in listed
     assert listed["authorization"] == {
         "id": asked["id"],
         "purpose": "accounts.rename",
@@ -297,7 +298,7 @@ def test_another_session_can_neither_ask_the_phone_nor_redeem_the_answer(
 ) -> None:
     """Another login of the same user: 404, then ``sign_in_unknown``; the asker's holds.
 
-    The handle redeems as an authorization only: never a transaction, nor a login.
+    The handle redeems as an authorization only, never as a login.
     """
     phone = Phone(acting(PHONE))
     web = acting()
@@ -310,12 +311,11 @@ def test_another_session_can_neither_ask_the_phone_nor_redeem_the_answer(
     [listed] = phone.waiting()
     approve(phone, listed, started)
     redeemed_elsewhere = other.redeem(started["request"])
-    as_transaction = redeem(web, session.headers, started["request"], "transactions")
     as_login = web.post("/auth/app-sign-in/token", json={"request": started["request"]})
     own = session.redeem(started["request"])
 
     assert code_of(asked_elsewhere) == (404, "authorization_not_found")
-    for refused in (redeemed_elsewhere, as_transaction, as_login):
+    for refused in (redeemed_elsewhere, as_login):
         assert refused.json()["code"] == "sign_in_unknown"
     assert own.status_code == 200, own.json()  # None of those spent it.
 

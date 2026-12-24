@@ -1245,7 +1245,6 @@ class; `tests/payments/test_transfers.py` uses it.
 | `enrol_totp(client, password, *, prefix="/auth")` | Turns the app on for the client's user, with the user's password, and returns an `Authenticator`. |
 | `Authenticator.code()` | A code that never repeats a 30-second step: the service refuses a step it has seen, so a second code in one step moves a frozen clock to the next step's start. It refuses without a frozen clock. |
 | `step_up(client, app, *, prefix="/auth")` | Steps the user up with a code. |
-| `confirm_sca(client, challenge, app, *, prefix="/auth")` | Confirms an SCA challenge with a code; returns the authorization. Deprecated in 2.15 with `auth.sca`: `confirm_authorization` ([upgrading.md](upgrading.md#move-from-authsca-to-action-authorizations)). |
 | `authorize_act(client, url, app=None, *, json=None, password=None, prefix="/auth", if_match=None)` | *New in 2.5.* Asks for an authorization of the act at `url` (`POST <url>/authorization`, with the act's body, and `If-Match` if given, since 2.8), confirms it, and returns `<id>.<code>` for its `Action-Authorization` header. |
 | `confirm_authorization(client, authorization_id, app=None, *, password=None, prefix="/auth")` | *New in 2.5.* Confirms an action authorization asked elsewhere; returns `<id>.<code>`. |
 | `approve_request(client, url)` | Reads the approval request's fingerprint, then approves that version; returns the answer. |
@@ -1489,7 +1488,7 @@ use-case tests, and let `create` use the SQL unit of work in API tests.
 | `AssertionError: Expected at most N queries, M ran:` | The block ran more statements. | Read the listed statements; add a join or a cache. |
 | `ImproperlyConfigured: Invalid settings override` | The `settings` fixture got a value the settings refuse. | Fix the value. |
 | `TypeError: 'mappingproxy' object does not support item assignment` | You changed a setting in place. | Assign the whole setting. |
-| `UnexpectedResponse` | A step of `enrol_totp`, `step_up`, `confirm_sca`, `authorize_act`, `confirm_authorization`, or `approve_request` was refused. | Read the status and the body it names. |
+| `UnexpectedResponse` | A step of `enrol_totp`, `step_up`, `authorize_act`, `confirm_authorization`, or `approve_request` was refused. | Read the status and the body it names. |
 | `ImproperlyConfigured` from `browser_session_as` | `CookieAuthentication` is not in `AUTH.AUTHENTICATION_CLASSES`. | Add it, in a fixture before `client`. |
 | "The test held its event loop" | Blocking code in an async test, with `--detect-blocking`. | Await an async call, or move the work to a thread. |
 
@@ -1531,7 +1530,7 @@ Rows marked 0.12 and 1.0 were added for the 0.9.0 audit's TEST-08.
 | DRF's `APIClient.credentials` | `client.another(headers)` |
 | Litestar's `create_test_client`, `AsyncTestClient` | `TestClient(app)`, `AsyncTestClient(app)` for any ASGI application |
 | freezegun, time-machine | `freeze_time`, which the application, tokens, and the outbox follow |
-| pyotp in tests; moto for KMS | `totp_code`, `enrol_totp`, `step_up`, `confirm_sca`, `authorize_act`, `approve_request`; `domainkit.testing.kms` (1.0) |
+| pyotp in tests; moto for KMS | `totp_code`, `enrol_totp`, `step_up`, `authorize_act`, `approve_request`; `domainkit.testing.kms` (1.0) |
 | factory_boy's `Factory`, `Sequence`, `LazyFunction`, `LazyAttribute`, `SubFactory`, `build_batch`, `create_batch` | the same names |
 | factory_boy's `Trait`, `post_generation`, `RelatedFactory`, `SelfAttribute`, `Maybe`, `stub()` | the same names, run through the unit of work before its commit (1.0) |
 

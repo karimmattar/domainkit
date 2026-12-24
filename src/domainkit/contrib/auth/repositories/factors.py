@@ -1,19 +1,17 @@
-"""Second factors, step-ups, and the challenges of confirmed operations."""
+"""Second factors and step-ups."""
 
 import dataclasses
 import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import delete, exists, func, insert, select, update
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from domainkit.money import Money
-
-from ..tables import mfa_devices, recovery_codes, sca_challenges, step_ups
+from ..tables import mfa_devices, recovery_codes, step_ups
 from ..tokens import utc_now
 from ._shared import changed_rows
 
@@ -200,122 +198,5 @@ class StepUpStore:
         """Delete step-ups from before ``before``: no rule takes them; how many."""
         result = await self.session.execute(
             delete(step_ups).where(step_ups.c.auth_time < before)
-        )
-        return changed_rows(result)
-
-
-@dataclass(frozen=True, slots=True)
-class ScaChallenge:
-    """A transaction waiting for its user's authorization, or holding it.
-
-    Its ``repr`` names its id and state alone: the payee may be personal data.
-    """
-
-    id: UUID
-    user_id: UUID
-    amount: Money = dataclasses.field(repr=False)
-    payee: str = dataclasses.field(repr=False)
-    purpose: str
-    created_at: datetime
-    expires_at: datetime
-    confirmed_at: datetime | None = None
-    amr: str | None = None
-    """What confirmed it, RFC 8176's names separated by spaces."""
-    consumed_at: datetime | None = None
-
-    def expired(self, now: datetime | None = None) -> bool:
-        """Whether it no longer works."""
-        return self.expires_at <= (now or utc_now())
-
-
-class ScaStore:
-    """Transactions' authorizations, by id (``auth.sca``)."""
-
-    def __init__(self, session: AsyncSession) -> None:
-        """Work in ``session``."""
-        self.session = session
-
-    async def add(
-        self,
-        user_id: UUID,
-        amount: Money,
-        payee: str,
-        purpose: str,
-        *,
-        ttl: timedelta,
-        now: datetime | None = None,
-    ) -> ScaChallenge:
-        """Store a transaction for ``user_id`` to authorize within ``ttl``."""
-        moment = now or utc_now()
-        challenge = ScaChallenge(
-            id=uuid.uuid4(),
-            user_id=user_id,
-            amount=amount,
-            payee=payee,
-            purpose=purpose,
-            created_at=moment,
-            expires_at=moment + ttl,
-        )
-        await self.session.execute(
-            insert(sca_challenges).values(
-                id=challenge.id,
-                user_id=user_id,
-                amount=amount.amount,
-                amount_currency=amount.currency.code,
-                payee=payee,
-                purpose=purpose,
-                created_at=moment,
-                expires_at=challenge.expires_at,
-            )
-        )
-        return challenge
-
-    async def get(self, challenge_id: UUID) -> ScaChallenge | None:
-        """The transaction ``challenge_id``, in any state."""
-        row = (
-            await self.session.execute(
-                select(sca_challenges).where(sca_challenges.c.id == challenge_id)
-            )
-        ).first()
-        if row is None:
-            return None
-        values = dict(row._mapping)
-        amount = Money(values.pop("amount"), values.pop("amount_currency"))
-        return ScaChallenge(amount=amount, **values)
-
-    async def confirm(
-        self, challenge_id: UUID, when: datetime, methods: Iterable[str]
-    ) -> bool:
-        """Mark it confirmed at ``when``, if it is unconfirmed, unused, and live."""
-        result = await self.session.execute(
-            update(sca_challenges)
-            .where(
-                sca_challenges.c.id == challenge_id,
-                sca_challenges.c.confirmed_at.is_(None),
-                sca_challenges.c.consumed_at.is_(None),
-                sca_challenges.c.expires_at > when,
-            )
-            .values(confirmed_at=when, amr=" ".join(sorted(set(methods))))
-        )
-        return changed_rows(result) == 1
-
-    async def consume(self, challenge_id: UUID, when: datetime) -> bool:
-        """Mark it used at ``when``, if it is unused; one caller wins."""
-        result = await self.session.execute(
-            update(sca_challenges)
-            .where(
-                sca_challenges.c.id == challenge_id,
-                sca_challenges.c.consumed_at.is_(None),
-            )
-            .values(consumed_at=when)
-        )
-        return changed_rows(result) == 1
-
-    async def clear_expired(self, now: datetime | None = None) -> int:
-        """Delete transactions whose authorization no longer works; how many."""
-        result = await self.session.execute(
-            delete(sca_challenges).where(
-                sca_challenges.c.expires_at <= (now or utc_now())
-            )
         )
         return changed_rows(result)

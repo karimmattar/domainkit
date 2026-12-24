@@ -29,7 +29,6 @@ ROUTERS: Final = (
     "auth.mfa",
     "auth.personal_tokens",
     "auth.recovery",
-    "auth._sca",
     "auth.signup",
     "auth.stepup",
     "ciba.api",
@@ -58,10 +57,6 @@ NO_WAY_IN: Final = {
     "POST /app-sign-in/requests/claim": "signed by the device",
     "POST /app-sign-in/requests/{request_id}/approve": "signed by the device",
     "POST /app-sign-in/requests/{request_id}/deny": "signed by the device",
-    "POST /app-sign-in/transactions/{challenge_id}": "asks the phone",
-    "POST /app-sign-in/transactions/token": "redeems what the phone confirmed",
-    "POST /app-sign-in/transactions/wait": "reads whether the phone answered",
-    "POST /app-sign-in/transactions/cancel": "withdraws what this session asked",
     "POST /app-sign-in/authorizations/{authorization_id}": "asks the phone",
     "POST /app-sign-in/authorizations/token": "redeems what the phone confirmed",
     "POST /app-sign-in/authorizations/wait": "reads whether the phone answered",
@@ -75,7 +70,6 @@ NO_WAY_IN: Final = {
     "POST /passkeys/authorizations/{authorization_id}": (
         "a passkey confirms one act, for this session"
     ),
-    "POST /sca/{challenge_id}/confirm": "confirms one transaction, with factors",
     "POST /email-verification/code": (
         "proves the account's own address, or one only the phone could hold"
     ),

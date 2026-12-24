@@ -17,8 +17,7 @@ async def clear_expired_tokens() -> None:
     no longer be resumed, with their hashes,
     codes that no longer work, and the new addresses and numbers held past
     their last code; so do step-ups older than any
-    ``StepUp`` takes, and transactions and acts whose authorization no
-    longer works.
+    ``StepUp`` takes, and acts whose authorization no longer works.
     """
     async with AuthUnitOfWork() as uow:
         await uow.tokens.clear_expired()
@@ -27,6 +26,5 @@ async def clear_expired_tokens() -> None:
         await uow.pending_identifiers.clear_expired()
         await uow.verification_codes.clear_expired()
         await uow.step_ups.clear_older(utc_now() - MAX_STEP_UP_AGE)
-        await uow.sca.clear_expired()
         await uow.authorizations.clear_expired()
         await uow.commit()

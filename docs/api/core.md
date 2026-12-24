@@ -450,7 +450,6 @@ pytest plugin for domainkit projects: test settings, databases, clients.
 - `authorize_act`: Ask for an authorization of the act at `url`, and confirm it; return it.
 - `browser_session_for`: Return the headers of a browser signed in as `user`, a user stored already.
 - `confirm_authorization`: Confirm the action authorization `authorization_id`; return `<id>.<code>`.
-- `confirm_sca`: Confirm SCA `challenge` with a code of `app`; return the authorization.
 - `enrol_totp`: Turn on an authenticator app for `client`'s user; return the app.
 - `freeze_time`: Return a clock frozen at `when` (default: now), for a `with` block.
 - `migrated_database`: Make, migrate, and later drop the test databases; yield the default's URL.

@@ -1,7 +1,7 @@
 """What auth's routes share: the password check's throttle, and small helpers.
 
 Internal to ``domainkit.contrib.auth``: its route modules (``api``,
-``cookies``, ``mfa``, ``stepup``, ``sca``, ``personal_tokens``,
+``cookies``, ``mfa``, ``stepup``, ``personal_tokens``,
 ``recovery``, ``signup``) import these from here, not from one another.
 Other apps use ``auth.integration``.
 """
