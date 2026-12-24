@@ -16,7 +16,6 @@ from .repositories import (
     PendingIdentifierStore,
     PermissionStore,
     PrincipalStore,
-    ScaStore,
     SignupStore,
     StepFlowStore,
     StepUpStore,
@@ -48,7 +47,6 @@ class AuthUnitOfWork(SqlAlchemyUnitOfWork):
     signups: SignupStore
     pending_identifiers: PendingIdentifierStore
     step_ups: StepUpStore
-    sca: ScaStore
     authorizations: AuthorizationStore
     passwords: PasswordHistoryStore
     step_flows: StepFlowStore
@@ -64,7 +62,6 @@ class AuthUnitOfWork(SqlAlchemyUnitOfWork):
         self.signups = SignupStore(session)
         self.pending_identifiers = PendingIdentifierStore(session)
         self.step_ups = StepUpStore(session)
-        self.sca = ScaStore(session)
         self.authorizations = AuthorizationStore(session)
         self.passwords = PasswordHistoryStore(session)
         self.step_flows = StepFlowStore(session)

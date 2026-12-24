@@ -47,7 +47,6 @@ from domainkit.contrib.contenttypes import ContentType
 from domainkit.contrib.contenttypes.tables import content_types
 from domainkit.contrib.contenttypes.tables import start_mappers as start_content_types
 from domainkit.db import (
-    MoneyColumns,
     UTCDateTime,
     ValueObjectType,
     map_imperatively,
@@ -493,32 +492,8 @@ auth_codes = Table(
 )
 """Codes sent to prove someone reads an address or a number (ADR 0126)."""
 
-PAYEE_MAX_LENGTH = 255
-"""The longest payee a transaction authorization names (an IBAN, an account id)."""
 PURPOSE_MAX_LENGTH = 100
-"""The longest purpose a transaction authorization names (``transfer``)."""
-
-sca_challenges = Table(
-    "domainkit_sca_challenges",
-    metadata,
-    # Random: the authorization names it, with its authentication code.
-    Column("id", Uuid, primary_key=True),
-    Column("user_id", Uuid, nullable=False),
-    *MoneyColumns("amount"),
-    Column("payee", String(PAYEE_MAX_LENGTH), nullable=False),
-    Column("purpose", String(PURPOSE_MAX_LENGTH), nullable=False),
-    Column("created_at", UTCDateTime, nullable=False),
-    Column("expires_at", UTCDateTime, nullable=False),
-    Column("confirmed_at", UTCDateTime),
-    Column("amr", String(64)),
-    # Once set, the authorization never works again: used, or voided.
-    Column("consumed_at", UTCDateTime),
-    Index("ix_domainkit_sca_challenges_user_id", "user_id"),
-    Index("ix_domainkit_sca_challenges_expires_at", "expires_at"),
-    # Payees may be personal data, and rows live minutes: never in fixtures.
-    info={"domain": "auth", "guarded": True, "fixtures": False},
-)
-"""Transactions waiting for, or holding, an authorization (``auth.sca``)."""
+"""The longest purpose an action authorization names (``transfer``)."""
 
 SUBJECT_MAX_LENGTH = 200
 """The longest subject an action authorization names (``orders.order:42``)."""

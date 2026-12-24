@@ -57,7 +57,8 @@ OpenTelemetry); `uploads` (multipart forms, and the PDF check since 3.0); `image
 `httpclient` (outgoing HTTP calls); `webhooks`; `push` (push
 notifications); `testing` (the pytest plugin); `tzdata` (time zones
 where the system has none); `uvloop` (a faster event loop); `granian`
-and `uvicorn` (servers: every 2.x install has uvicorn already).
+and `uvicorn` (servers: `serve`, `runserver`, and `live_server` start
+uvicorn unless Granian is chosen, so name the `uvicorn` extra there).
 
 ## Documentation
 

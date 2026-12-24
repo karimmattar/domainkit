@@ -38,7 +38,7 @@ from domainkit.http import get_asgi_application
 from domainkit.http.application import application_problems
 from domainkit.i18n import override
 from domainkit.management.base import run_async
-from domainkit_tests.conftest import IDENTITY_DOMAINS, Api
+from domainkit_tests.conftest import IDENTITY, IDENTITY_DOMAINS, Api
 from domainkit_tests.sample_domains.members.models import Member
 from domainkit_tests.support.auth import audited, bearer, create_user, login
 
@@ -352,7 +352,8 @@ def test_mailing_routes_need_mail_and_an_address(
     identity()
     registry.clear()
     without_mail = [domain for domain in IDENTITY_DOMAINS if domain != MAIL_APP]
-    with override_settings(INSTALLED_DOMAINS=without_mail, MAIL=UNSET):
+    quiet = {**IDENTITY.settings["AUTH"], "SECURITY_NOTICES": False}
+    with override_settings(INSTALLED_DOMAINS=without_mail, MAIL=UNSET, AUTH=quiet):
         setup()
         app = get_asgi_application()
         problems = application_problems(app)

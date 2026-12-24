@@ -1,20 +1,19 @@
-"""A second factor in tests: authenticator codes, step-up, SCA, acts, approvals.
+"""A second factor in tests: authenticator codes, step-up, acts, approvals.
 
 A project that moves money tests flows a person completes with an
 authenticator app: enrolling it, stepping up before a sensitive act,
-confirming a transaction (SCA) or one act, and another person approving
-it. These do each step through the application's own routes, with a sync
-``TestClient``, as a person would (TEST-21)::
+confirming one act, and another person approving it. These do each step
+through the application's own routes, with a sync ``TestClient``, as a
+person would (TEST-21)::
 
-    from domainkit.testing import approve_request, confirm_sca, enrol_totp, step_up
+    from domainkit.testing import approve_request, authorize_act, enrol_totp, step_up
 
     def test_a_large_transfer(client_for, freeze_time):
         freeze_time("2027-01-04T10:00:00Z")  # Codes need a clock that moves on.
         maker = client_for("payments.add_transfer")
         app = enrol_totp(maker, "correct-horse-battery-42")
         step_up(maker, app)
-        challenge = maker.post("/api/transfers/authorize", json=...).json()
-        authorization = confirm_sca(maker, challenge["challenge"], app)
+        authorization = authorize_act(maker, "/api/transfers", app, json=...)
         ...
         approve_request(approver, "/api/approvals/requests/<id>")
 
@@ -39,7 +38,6 @@ import base64
 import hashlib
 import hmac
 import struct
-import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -51,14 +49,13 @@ from starlette.testclient import TestClient
 from domainkit import clock
 from domainkit.apps import registry
 from domainkit.clock import Moment, moment
-from domainkit.deprecation import DomainkitDeprecationWarning
 from domainkit.exceptions import DomainkitError, ImproperlyConfigured
 
 STEP: Final = 30
 """Seconds each code works (RFC 6238's default, and domainkit's)."""
 DIGITS: Final = 6
 AUTH_PREFIX: Final = "/auth"
-"""Where ``domainkit init`` mounts the auth, MFA, step-up and SCA routes."""
+"""Where ``domainkit init`` mounts the auth, MFA, step-up and authorization routes."""
 
 
 class UnexpectedResponse(AssertionError, DomainkitError):
@@ -144,39 +141,6 @@ def step_up(
     stepped = client.post(f"{prefix}/step-up", json={"code": app.code()})
     if stepped.status_code != HTTPStatus.OK:
         raise UnexpectedResponse("Stepping up", stepped)
-
-
-@warnings.deprecated(
-    "confirm_sca is deprecated with auth.sca: declare the payment as an Action, "
-    "and confirm it with domainkit.testing.authorize_act or confirm_authorization; "
-    "see docs/upgrading.md. confirm_sca is removed in domainkit 3.0.",
-    category=DomainkitDeprecationWarning,
-)
-def confirm_sca(
-    client: TestClient,
-    challenge: str,
-    app: Authenticator,
-    *,
-    prefix: str = AUTH_PREFIX,
-) -> str:
-    """Confirm SCA ``challenge`` with a code of ``app``; return the authorization.
-
-    Deprecated in 2.15 with ``auth.sca``, removed in 3.0: ``authorize_act``
-    or ``confirm_authorization``.
-
-    The challenge is what the application's own route answered when the
-    transaction asked for one (``request_authorization``).
-
-    Raises:
-        UnexpectedResponse: The confirm route refused.
-    """
-    confirmed = client.post(
-        f"{prefix}/sca/{challenge}/confirm", json={"code": app.code()}
-    )
-    if confirmed.status_code != HTTPStatus.OK:
-        raise UnexpectedResponse("Confirming the SCA challenge", confirmed)
-    authorization: str = confirmed.json()["authorization"]
-    return authorization
 
 
 def authorize_act(

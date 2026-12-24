@@ -18,8 +18,6 @@ from .authorizations import ActionAuthorization as ActionAuthorization
 from .authorizations import AuthorizationStore as AuthorizationStore
 from .authorizations import Shown as Shown
 from .factors import MfaStore as MfaStore
-from .factors import ScaChallenge as ScaChallenge
-from .factors import ScaStore as ScaStore
 from .factors import StepUpStore as StepUpStore
 from .factors import TotpDevice as TotpDevice
 from .flows import StepFlow as StepFlow

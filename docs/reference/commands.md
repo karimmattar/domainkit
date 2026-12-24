@@ -169,6 +169,12 @@ domainkit init billingAPI .         # into the current directory
 `init` writes a new project: settings for local work, tests, and
 production, its routes and ASGI application, `manage.py`, `.env`, a first
 test, a `Dockerfile`, and a CI workflow (`.github/workflows/ci.yml`).
+Since 3.0 its settings set `AUTH["STEP_FLOWS"]["ENABLED"]`, which the
+library keeps off: once the project mounts signup or password reset
+(`account_router`, which needs messaging, mail and, for numbers,
+notifications), they go in steps
+([Signup and reset in steps](../auth/logging-in.md#signup-and-reset-in-steps)).
+`init` mounts neither.
 
 | Option | What it does |
 | --- | --- |
@@ -523,7 +529,8 @@ python manage.py runserver 0.0.0.0:8000 --server granian
 ```
 
 `runserver` starts a development server for `ASGI_APPLICATION`, on
-uvicorn or Granian (the `granian` extra). It restarts when your code
+uvicorn (the `uvicorn` extra) or Granian (the `granian` extra). Without
+the server's extra it stops and names it. It restarts when your code
 changes. `RUNSERVER_SERVER = "granian"` in the development settings
 serves with Granian without `--server`. In production, run `serve`.
 
@@ -547,7 +554,8 @@ python manage.py serve --uds /run/api.sock
 ```
 
 `serve` starts the production server for `ASGI_APPLICATION`: Granian
-where the `granian` extra is installed, else uvicorn, with the options
+where the `granian` extra is installed, else uvicorn (the `uvicorn`
+extra; without either it stops and names them), with the options
 of [Server limits](servers.md). `SERVE` sets the server, its worker
 processes, and its limits; `WEB_CONCURRENCY` sets the processes unless
 `SERVE["WORKERS"]` does ([The `serve` command](servers.md#the-serve-command)).

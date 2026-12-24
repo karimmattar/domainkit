@@ -1,8 +1,8 @@
 # Public API: HTTP
 
 `domainkit.http` and its modules: the application, access rules,
-middleware, responses, routing, live connections, uploads, and the 2.8
-path of the outgoing client ([outgoing calls](outbound.md)). Part of the
+middleware, responses, routing, live connections, and uploads. The
+outgoing client is in `domainkit.outbound` ([outgoing calls](outbound.md)). Part of the
 [public API](../api.md), under its compatibility policy.
 
 ## `domainkit.http`
@@ -89,25 +89,6 @@ Build the FastAPI application from settings (Django's `get_asgi_application`).
 Find code that blocks the event loop before production does.
 
 - `allow_sync`: Mark a sync route handler or dependency as sync on purpose.
-
-## `domainkit.http.client`
-
-Outgoing HTTP calls: `domainkit.outbound.client`, under its 2.8 path. Each
-name is the same object as the one [`domainkit.outbound.client`](outbound.md#domainkitoutboundclient)
-lists; import it from there (*since 2.9*). Deprecated in 2.15, removed
-in 3.0: each name read here warns, naming its new module
-([upgrading.md](../upgrading.md#import-the-outgoing-client-from-domainkitoutbound)).
-
-- `CallTimeout`: A call took longer than its `timeout`, retries included.
-- `CircuitBreaker`: Circuits per host: open after failures in a row, then one trial at a time.
-- `CircuitOpen`: Calls to a host fail at once while its circuit is open.
-- `HttpClient`: Outgoing calls, pooled, bounded, retried, and broken off per host.
-- `ResponseTooLarge`: An answer was longer than `MAX_RESPONSE_BYTES`, as sent or decompressed.
-- `UnsafeURL`: A URL that may not be called; the message never quotes it.
-- `client`: A client with `HTTP_CLIENT`'s options, for calls that need no others.
-- `close_all`: Close every client's connections on the running event loop.
-- `reset_circuits`: Close every client's circuits, forgetting their failures (New in 2.9).
-- `stub`: Send every call made in the block (and tasks it starts) to `handler`.
 
 ## `domainkit.http.compression`
 

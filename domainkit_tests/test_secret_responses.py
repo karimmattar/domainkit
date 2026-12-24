@@ -40,7 +40,6 @@ from domainkit_tests.conftest import (
 )
 from domainkit_tests.support.auth import PASSWORD, bearer, create_user
 from domainkit_tests.test_auth_mfa import NOW, code_at, secret_of
-from domainkit_tests.test_auth_sca import SCA_DEPRECATED
 
 SITE: Final = "https://testserver"
 ORIGIN: Final = {"Origin": SITE}
@@ -203,16 +202,6 @@ def answers(client: TestClient) -> dict[str, list[Response]]:
     call(
         "POST", "/auth/step-up", json={"code": code_at(secret, clock[0])}, headers=root
     )
-    transfer = {"amount": {"amount": "1.00", "currency": "EUR"}, "payee": "DE89"}
-    asked = client.post("/transfers/authorize", json=transfer, headers=root).json()
-    clock[0] += 30
-    call(
-        "POST",
-        f"/auth/sca/{asked['challenge']}/confirm",
-        "/auth/sca/{challenge_id}/confirm",
-        json={"code": code_at(secret, clock[0])},
-        headers=root,
-    )
 
     customer = create_user("customer")
     call(
@@ -238,7 +227,6 @@ def answers(client: TestClient) -> dict[str, list[Response]]:
     return seen
 
 
-@SCA_DEPRECATED
 def test_answers_with_secrets_are_never_stored(client: TestClient) -> None:
     """Each route whose answer can hold a secret marks it ``no-store``."""
     routes = secret_routes(cast(FastAPI, client.app))

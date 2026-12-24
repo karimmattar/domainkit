@@ -32,7 +32,6 @@ from domainkit.contrib.ciba.stores import SignInRequestStore
 from domainkit.management.base import run_async
 from domainkit_tests.support.auth import audited
 from domainkit_tests.test_action_authorisations import rows as authorization_rows
-from domainkit_tests.test_auth_sca import SCA_DEPRECATED
 from domainkit_tests.test_ciba import (
     PHONE,
     App,
@@ -50,7 +49,6 @@ from domainkit_tests.test_ciba_authorizations import (
     code_of,
     later,
 )
-from domainkit_tests.test_ciba_step_up import transaction_of
 
 __all__ = ["acting", "app"]  # The fixtures the tests take.
 
@@ -258,7 +256,6 @@ def test_only_the_session_that_asked_withdraws_its_act(acting: App) -> None:
     handle = started["request"]
 
     by_other = cancel(web, handle, "authorizations/cancel", other.headers)
-    as_transaction = cancel(web, handle, "transactions/cancel", session.headers)
     as_page = cancel(web, handle)
     unsigned = cancel(web, handle, "authorizations/cancel")
     still = phone.waiting()
@@ -271,7 +268,7 @@ def test_only_the_session_that_asked_withdraws_its_act(acting: App) -> None:
     with later():
         answered = session.redeem(again.json()["request"])
 
-    for refused in (by_other, as_transaction, as_page):
+    for refused in (by_other, as_page):
         assert code_of(refused) == (400, "sign_in_unknown")
     assert unsigned.status_code == 401
     assert len(still) == 1
@@ -428,30 +425,3 @@ def test_an_act_withdrawn_while_the_phone_approves_it_is_not_confirmed(
     [row] = authorization_rows()
     assert (row["confirmed_at"], row["signature"]) == (None, None)
     assert again.status_code == 200, again.json()
-
-
-@SCA_DEPRECATED
-def test_a_session_withdraws_the_transaction_it_asked_the_phone(acting: App) -> None:
-    """Gone from the phone; the transaction still waits to be confirmed."""
-    phone = Phone(acting(PHONE))
-    web = acting(NUMBER_MATCHING=False)
-    session = Session(web)
-    challenge = transaction_of(phone.user_id)
-    started = web.post(
-        f"/auth/app-sign-in/transactions/{challenge}", headers=session.headers
-    )
-    listed = phone.waiting()
-
-    withdrawn = cancel(
-        web, started.json()["request"], "transactions/cancel", session.headers
-    )
-    again = web.post(
-        f"/auth/app-sign-in/transactions/{challenge}", headers=session.headers
-    )
-
-    assert started.status_code == 200, started.json()
-    assert [each["kind"] for each in listed] == ["transaction"]
-    assert withdrawn.status_code == 204, withdrawn.json()
-    assert again.status_code == 200, again.json()  # Still open: asked anew.
-    [anew] = phone.waiting()
-    assert anew["id"] != listed[0]["id"]

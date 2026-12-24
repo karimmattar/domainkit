@@ -145,7 +145,7 @@ def test_the_settings_are_bounded() -> None:
         PROVED_TTL=timedelta(hours=24),
         RESEND_AFTER=timedelta(seconds=60),
     )
-    assert AuthSettings().SECURITY_NOTICES is False
+    assert AuthSettings().SECURITY_NOTICES is True  # Since 3.0.
     for wrong in (
         {"SIGNUP_TTL": timedelta(minutes=59)},
         {"SIGNUP_TTL": timedelta(days=31)},
@@ -564,13 +564,9 @@ def test_a_texted_reset_proves_the_number(texting: App) -> None:
     assert run_async(proved())
 
 
-@pytest.mark.usefixtures("clock")
+@pytest.mark.usefixtures("clock")  # Two flows' whole seconds, compared.
 def test_an_unknown_identifier_gets_the_same_flow(identity: Api) -> None:
-    """No account: the same answers; no code ever holds.
-
-    The clock stands still: ``expires_in`` and ``resend_in`` count whole
-    seconds, and two flows started across a second's edge differ by one.
-    """
+    """No account: the same answers; no code ever holds."""
     client = identity(**STEPS)
     create_user(None, email="dan@example.com", proved=True)
 
