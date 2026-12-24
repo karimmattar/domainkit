@@ -98,8 +98,9 @@ async def relabel(command: Relabel, uow: ShopUnitOfWork) -> None: ...
 
 The imports 2.9 to 2.17 warned of are refused, as `architecture.E001`,
 which `SILENCED_CHECKS` cannot silence: a name the infrastructure layer
-takes from `domainkit.http.uploads` that its `__all__` does not list, such as Starlette's `UploadFile` or
-`StreamingResponse`, and `uploads.serve`. Import the names the module
+takes from `domainkit.http.uploads` that its `__all__` does not list,
+such as Starlette's `UploadFile` or `StreamingResponse`, and
+`uploads.serve`. Import the names the module
 lists (`Upload` in place of `UploadFile`), and let the route call
 `serve` with what the gateway returns
 ([Layer rules](reference/settings.md#layer-rules)). Drop
