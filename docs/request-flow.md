@@ -232,8 +232,8 @@ connection goes back to the pool, whatever cancels the work
 during it, or a connection lost before its answer came, leaves
 the outcome unknown: the change may have been made. The unit of work
 counts such a commit in `uow.in_doubt`, and the request answers 503
-(`deadline_exceeded` or `database_unavailable`) without `Retry-After`,
-with a detail that says to check before sending it again, and
+`commit_in_doubt` (since 3.0; `deadline_exceeded` or
+`database_unavailable` before) without `Retry-After`, with a detail that says to check before sending it again, and
 `"in_doubt": true` in its body (since 2.10,
 [A commit in doubt](reference/problems.md#a-commit-in-doubt)). A request
 cut off by its deadline while a task it started committed (a task

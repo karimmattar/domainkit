@@ -36,6 +36,36 @@ never published), with each section below.
    for the deployment checks this version adds.
 7. Deploy as usual: [operations.md](operations.md#migrations-in-a-rollout).
 
+## 2.16 to 3.0
+
+3.0 removes what 2.x deprecated
+([versioning.md](versioning.md#deprecated-in-2x)), and makes errors of
+the warnings 2.x said 3.0 refuses. Reach 2.16 first, and clear its
+deprecations (step 2 above) and `check --deploy`'s warnings: each one
+names its fix. Each change below says what to do.
+
+### A commit in doubt has a code of its own
+
+A request whose change may have been made, because its deadline passed
+or its connection was lost as it committed, answers `503
+commit_in_doubt` ([A commit in doubt](reference/problems.md#a-commit-in-doubt),
+ADR 0186). 2.10 to 2.x answered `deadline_exceeded` or
+`database_unavailable` with `"in_doubt": true`. This changes a code and
+removes nothing, so 2.x gave no warning of it. The answer is otherwise
+the same: no `Retry-After`, the same detail, and `"in_doubt": true` in
+the body.
+
+- A client that reads `in_doubt` keeps working.
+- A client that switches on the code treats `commit_in_doubt` as it
+  treated `deadline_exceeded` or `database_unavailable` with
+  `in_doubt`: look the change up before sending it again, or send it
+  again with the same `Idempotency-Key`. Ship that client before the
+  server.
+- An alert or a dashboard on 503 `deadline_exceeded` counts the commits
+  in doubt under their own code now; the metric
+  `http_request_deadlines_exceeded_total` still counts both.
+- A batch item in doubt (`BatchError.code`) says `commit_in_doubt` too.
+
 ## 2.15 to 2.16
 
 2.16 adds what identityApp's notes asked for, and changes no table and no

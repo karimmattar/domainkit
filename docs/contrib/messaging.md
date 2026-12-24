@@ -112,7 +112,7 @@ two ways:
   its own transaction, in the home outbox (`MESSAGING.DATABASE`). A
   commit the deadline cuts off, or whose connection is lost, may have
   queued it: its error is in doubt, as a unit of work's, and the request
-  answers 503 without `Retry-After`
+  answers 503 `commit_in_doubt` without `Retry-After`
   ([The request flow](../request-flow.md#8-commit)).
 
 ```python

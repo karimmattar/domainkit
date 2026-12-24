@@ -1,6 +1,6 @@
 # 0186. Answer a commit as committed, a lost database as unavailable, start loudly, and name the probes once
 
-- Status: Accepted; amended 2026-11-18 and 2026-11-23 (at the end)
+- Status: Accepted; amended 2026-11-18, 2026-11-23 and 2026-12-24 (at the end)
 - Date: 2026-11-18
 - Amends: [0048](0048-request-deadlines.md), [0078](0078-deliver-events-in-process-after-commit-or-durably-through-the-outbox.md)
 
@@ -404,3 +404,20 @@ difference.
     <https://apple.github.io/foundationdb/api-error-codes.html>
 11. CockroachDB, *Common Errors and Solutions*, "result is ambiguous":
     <https://www.cockroachlabs.com/docs/stable/common-errors#result-is-ambiguous>
+
+## Amendment (2026-12-24): `commit_in_doubt` in 3.0
+
+The option weighed first, a code of its own, waited for a major because
+a code keeps its meaning in a minor. 3.0 takes it: a commit in doubt
+answers 503 `commit_in_doubt`, so a client tells "try again" from "check
+first" by the code alone, as FoundationDB and CockroachDB do.
+
+- Both places that answer it, the deadline middleware and the database
+  refusal, use the code. The detail, the missing `Retry-After`, and the
+  member `"in_doubt": true` stay, so a client that reads the member
+  keeps working.
+- `deadline_exceeded` and `database_unavailable` keep their meaning: the
+  request kept nothing, try again after `Retry-After`.
+- A batch item in doubt carries the code in `BatchError.code`, which it
+  could not tell before, since a batch result holds no member.
+- The metric of deadlines passed still counts both answers.

@@ -84,9 +84,10 @@ settings. Commands that change data take `--operator NAME` (or read
 
 - requests that use it answer `503 database_unavailable`, with
   `Retry-After: 5`. Requests that do not use it are served. A request
-  whose connection was lost as it committed gets no `Retry-After`, a
-  detail that says its change may have been made, and `"in_doubt": true`
-  in its body;
+  whose connection was lost as it committed answers `503
+  commit_in_doubt` (since 3.0) instead, with no `Retry-After`, a detail
+  that says its change may have been made, and `"in_doubt": true` in its
+  body;
 - one warning per reason every 10 seconds, with a count of the requests
   since:
   `The database is unavailable (ConnectionRefusedError): GET /orders
@@ -120,25 +121,26 @@ settings. Commands that change data take `--operator NAME` (or read
 - Tell client developers that `Retry-After` is safe for reads and for
   writes sent with an `Idempotency-Key`. A 503 without it, for a write
   whose connection was lost as it committed, means the write may have
-  been applied: look it up before sending it again. Its body says so
-  too, `"in_doubt": true`, for a client that reads the body alone
+  been applied: look it up before sending it again. Its code says so,
+  `commit_in_doubt` (since 3.0), and its body, `"in_doubt": true`
   ([A commit in doubt](reference/problems.md#a-commit-in-doubt)).
   Without a key, a retry may apply it twice
   ([idempotency](contrib/idempotency.md)).
 
 ## A write ran past its deadline
 
-**You see** a `503 deadline_exceeded` answer to a `POST`, `PUT`,
-`PATCH`, or `DELETE`, and the warning `POST /payments ran past its
-deadline of 30s`. The client asks whether the change was made:
+**You see** a `503 deadline_exceeded` or `503 commit_in_doubt` answer
+to a `POST`, `PUT`, `PATCH`, or `DELETE`, and the warning `POST
+/payments ran past its deadline of 30s`. The client asks whether the
+change was made:
 
-- with `Retry-After: 1`, and no `in_doubt` in the body, the deadline
-  passed before the `COMMIT`: the work was rolled back, and nothing was
-  saved;
-- without `Retry-After`, with `"in_doubt": true` in the body (since
-  2.10), and a detail that says the change may have been made, the
-  deadline passed while the `COMMIT` was on the way: the database may
-  have applied it ([commit](request-flow.md#8-commit)).
+- `deadline_exceeded`, with `Retry-After: 1`, and no `in_doubt` in the
+  body: the deadline passed before the `COMMIT`; the work was rolled
+  back, and nothing was saved;
+- `commit_in_doubt` (since 3.0; `deadline_exceeded` with
+  `"in_doubt": true` from 2.10), without `Retry-After`: the deadline
+  passed while the `COMMIT` was on the way, and the database may have
+  applied it ([commit](request-flow.md#8-commit)).
 
 **Check:**
 

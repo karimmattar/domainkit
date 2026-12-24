@@ -12,6 +12,13 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ### Changed
 
+- **Breaking:** a request whose change may have been made, its deadline
+  passed or its connection lost as it committed, answers 503
+  `commit_in_doubt` instead of `deadline_exceeded` or
+  `database_unavailable` (ADR 0186). The answer keeps no `Retry-After`,
+  its detail, and `"in_doubt": true`; a batch item in doubt carries the
+  code too
+  ([upgrading.md](docs/upgrading.md#a-commit-in-doubt-has-a-code-of-its-own)).
 - Releases may also come from `2.x`, the maintenance branch of the last
   2.x minor, made from `main` before 3.0's first breaking change is merged
   there: a 2.x patch is tagged on its release commit of `2.x`, under the
