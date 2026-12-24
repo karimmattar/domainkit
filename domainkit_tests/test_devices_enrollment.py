@@ -42,10 +42,16 @@ def ask_code(client: TestClient, identifier: str) -> Any:  # noqa: ANN401 - a re
 
 
 def mailed_code() -> str:
-    """The code in the last mail sent, once the worker ran."""
+    """The code in the last mail sent that holds one, once the worker ran.
+
+    Not merely the last mail: since 3.0 turning a second factor on mails a
+    security notice too, which holds no code, and under the frozen clock
+    the worker may send the two in either order.
+    """
     run_worker()
-    found = CODE.search(mail.outbox[-1].body)
-    assert found is not None
+    [*_, found] = (
+        match for sent in mail.outbox if (match := CODE.search(sent.body)) is not None
+    )
     return found[0]
 
 
