@@ -237,6 +237,7 @@ def test_a_number_signs_up_in_three_steps(texting: App, clock: FrozenClock) -> N
     assert refused["details"] == {"reason": "invalid_verification_code"}
 
 
+@pytest.mark.usefixtures("clock")  # Two flows' whole seconds, compared.
 def test_an_address_taken_gets_the_same_answers(identity: Api) -> None:
     """Before the code, nothing differs: its reader alone learns of the account."""
     client = identity(**BY_MAIL)
