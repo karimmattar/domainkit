@@ -43,7 +43,6 @@ from domainkit.contrib.auth.actions import (
 from domainkit.contrib.auth.apps import action_problems
 from domainkit.contrib.auth.settings import AuthorizationsSettings
 from domainkit.ddd import Command, EventBus, UnitOfWork, UseCase, fingerprint, use_case
-from domainkit.deprecation import DomainkitDeprecationWarning
 from domainkit.exceptions import ImproperlyConfigured
 from domainkit.http.access import AsksAuthorization, Require
 from domainkit.http.errors import APIError
@@ -631,12 +630,13 @@ def test_a_use_case_is_guarded_only_for_its_own_command() -> None:
 
 
 def test_a_route_that_asks_runs_a_service_that_spends_it(use_auth: UseAuth) -> None:
-    """Refused when declared: the use case itself, or another act's service.
+    """Refused when declared: the use case itself, another act's service, or none.
 
-    Either would run the act with whatever arguments it is sent, the
-    confirmed ones or not, and ``check`` cannot tell once another route
-    spends the purpose (A13). A service without the mark may call one that
-    has it, as in 2.4: it warns, and 3.0 refuses it.
+    Either of the first two would run the act with whatever arguments it is
+    sent, the confirmed ones or not, and ``check`` cannot tell once another
+    route spends the purpose (A13). A service without the mark, which 2.x
+    let call one that has it with a warning, is refused since 3.0: the
+    application stops at startup, naming the route.
     """
     use_auth()
 
@@ -671,7 +671,13 @@ def test_a_route_that_asks_runs_a_service_that_spends_it(use_auth: UseAuth) -> N
             path="/b",
             rule=relabelling,
         )
-    with pytest.warns(DomainkitDeprecationWarning, match=r"runs test_a_route.*plain"):
+    with pytest.raises(
+        ImproperlyConfigured,
+        match=r"POST /products/\{product_id\}/c \(c\) asks for an authorization "
+        r"of its act, but runs "
+        r"test_a_route.*plain, which is not decorated with requires_authorization: "
+        r"decorate the route's service itself for 'shop\.relabel_product'\.",
+    ):
         products.command_route(
             shop.RenameProduct,
             service=plain,
@@ -681,9 +687,7 @@ def test_a_route_that_asks_runs_a_service_that_spends_it(use_auth: UseAuth) -> N
             rule=relabelling,
         )
 
-    assert [route.name for route in products.routes][-4:] == [  # type: ignore[attr-defined]
+    assert [route.name for route in products.routes][-2:] == [  # type: ignore[attr-defined]
         "relabel_product",
         "relabel_product_authorization",
-        "c",
-        "c_authorization",
     ]

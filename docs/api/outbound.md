@@ -2,9 +2,9 @@
 
 `domainkit.outbound` and its modules: the outgoing HTTP client, and the
 guard that decides which URLs a server may call. Until 2.9 they were
-`domainkit.http.client` and `domainkit.http.guard`, which still import
-every name they had, the same objects
-([HTTP](http.md#domainkithttpclient),
+`domainkit.http.client` and `domainkit.http.guard`, which imported every
+name they had through 2.x, and which 3.0 removed
+([upgrading.md](../upgrading.md#the-outgoing-clients-28-paths-are-gone),
 [ADR 0195](../adr/0195-move-the-outgoing-client-below-the-adapters-and-hold-module-state-to-its-resets.md)).
 Part of the [public API](../api.md), under its compatibility policy.
 

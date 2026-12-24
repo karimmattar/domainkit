@@ -46,7 +46,6 @@ from ``domainkit.contrib.auth``, in 0.11: import them from
 """
 
 import re
-import warnings
 from collections.abc import Awaitable, Callable, Collection
 from datetime import timedelta
 from typing import TYPE_CHECKING, Annotated, ClassVar, Final, cast
@@ -394,11 +393,12 @@ class ActionStepUp(StepUp):
 
         A ``ResourceRouter`` asks when the route is declared, and refuses
         the route (ADR 0161): one that runs a use case itself, which spends
-        nothing, or a service that spends another act's authorization,
-        would run the act with arguments nobody confirmed. A service
-        without the mark of ``requires_authorization`` may call one that
-        has it, as in 2.4: it warns (``DomainkitDeprecationWarning``), and
-        3.0 refuses it. None: it spends the authorization of this purpose.
+        nothing, a service that spends another act's authorization, which
+        would run the act with arguments nobody confirmed, or a service
+        without the mark of ``requires_authorization``. 2.x let the last
+        through, with a warning, where it called a decorated one; 3.0
+        refuses it, so the application stops at startup and names the
+        route. None: it spends the authorization of this purpose.
         """
         from .actions import SPENDS
 
@@ -414,17 +414,10 @@ class ActionStepUp(StepUp):
         named = getattr(service, "__qualname__", service)
         if spent is not None:
             return f"runs {named}, which spends the authorization of {spent!r}"
-        # Imported here: the module is not otherwise loaded at startup.
-        from domainkit.deprecation import DomainkitDeprecationWarning
-
-        warnings.warn(
-            f"A route that asks StepUp(for_={self.purpose!r}) runs {named}, which "
-            "is not decorated with requires_authorization: decorate the route's "
-            "service itself. domainkit 3.0 refuses such a route.",
-            DomainkitDeprecationWarning,
-            stacklevel=2,
+        return (
+            f"runs {named}, which is not decorated with requires_authorization: "
+            f"decorate the route's service itself for {self.purpose!r}"
         )
-        return None
 
     def _action(self) -> "Action | None":
         """The act's ``Action``: the one given, or the one registered."""

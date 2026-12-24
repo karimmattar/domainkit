@@ -495,10 +495,12 @@ phone_memberships.use_case(controllers.end_membership, method="DELETE")
   refused with `ImproperlyConfigured`.
 - **The route that asks runs the copy.** A `ResourceRouter` refuses,
   when it declares the route, one that asks `StepUp(for_=...)` and runs
-  the use case itself, or a service that spends another act's
-  authorization: it would run the act with arguments nobody confirmed. A
-  service left undecorated warns (`DomainkitDeprecationWarning`): it
-  may call one that is decorated, as in 2.4, and 3.0 refuses it.
+  the use case itself, a service that spends another act's
+  authorization, or a service left undecorated: it would run the act
+  with arguments nobody confirmed, and the application stops at startup,
+  naming the route. Decorate the route's own service. (2.x let an
+  undecorated service through with a warning where it called a decorated
+  one; 3.0 refuses it.)
 - **One command.** A use case is guarded only for its own command, not
   for a class it derives from (`ImproperlyConfigured`).
 - **A `show` of the command alone**, or with parameters of its own
@@ -1135,7 +1137,7 @@ actions too, each off by default. Turned on, each route asks for an
 authorization of its act in place of a step-up window, and has a twin
 that asks for one, so a project needs neither a window on those routes
 nor the phone's free-text step-up
-([deprecated](ciba.md#the-pages-words-and-a-window-deprecated)): the
+([removed in 3.0](ciba.md#the-pages-words-and-a-window-removed-in-30)): the
 phone confirms each act as it confirms any other.
 
 | Setting | Action | The act, and what is shown | Twins |

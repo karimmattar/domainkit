@@ -1,6 +1,10 @@
 # Push a tag "vX.Y.Z" on the release commit of main: the one that set
 # pyproject.toml's version to X.Y.Z, or added CHANGELOG.md's dated section
-# for it, with [Unreleased] emptied (.github/scripts/release_check.py).
+# for it, with [Unreleased] emptied (.github/scripts/release_check.py). A
+# 2.x patch released after 3.0's breaking changes reached main is tagged
+# the same way on the 2.x maintenance branch, which the same ruleset
+# guards; no other branch releases (.github/scripts/release_branch.py).
+# Below, "main" stands for whichever of the two holds the tagged commit.
 # The tagged commit's own CI run, the one its push to main started, must
 # have passed the checks the main branch ruleset requires (lint, types,
 # tests, integration, coverage, benchmarks, build, bill of materials,
@@ -40,6 +44,8 @@ jobs:
   tag:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      branch: ${{ steps.branch.outputs.branch }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -58,17 +64,16 @@ jobs:
             echo "Tag $TAG does not match version $version in pyproject.toml" >&2
             exit 1
           fi
-      # Commits reach main only through pull requests that pass CI
-      # (.github/rulesets/main.json, applied as docs/versioning.md says), so
-      # a tag on any other commit is refused.
-      - name: Check that the tagged commit is on main
+      # Commits reach main, and 2.x, only through pull requests that pass
+      # CI (.github/rulesets/main.json, applied as docs/versioning.md says),
+      # so a tag on any other commit is refused, and so is a 3.0 tag on 2.x.
+      - name: Check that the tagged commit is on a release branch
+        id: branch
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          if ! git merge-base --is-ancestor HEAD origin/main; then
-            echo "Tag $TAG is not on a commit of main" >&2
-            exit 1
-          fi
+          branch="$(python3 .github/scripts/release_branch.py "$TAG")"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
       # Newer than the tags before it, the changelog's dated section, and
       # the commit that made the release (docs/versioning.md, step 1-2).
       - name: Check that the tagged commit is the release of that version
@@ -103,18 +108,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
+          BRANCH: ${{ needs.tag.outputs.branch }}
         run: |
-          id="$(gh run list --repo "$REPO" --workflow ci.yml --branch main \
+          id="$(gh run list --repo "$REPO" --workflow ci.yml --branch "$BRANCH" \
             --event push --commit "$SHA" --limit 1 --json databaseId \
             --jq '.[0].databaseId // empty')"
           if [ -z "$id" ]; then
-            echo "::error::No CI run of a push to main for $SHA; tag a commit main's CI ran on." >&2
+            echo "::error::No CI run of a push to $BRANCH for $SHA; tag a commit $BRANCH's CI ran on." >&2
             exit 1
           fi
           gh run watch "$id" --repo "$REPO" --interval 30 > /dev/null || true
           gh run view "$id" --repo "$REPO" --json status,jobs > run.json
           if ! python3 .github/scripts/required_jobs.py .github/rulesets/main.json < run.json; then
-            echo "::error::CI run $id for $SHA did not pass the checks main.json requires; re-run them or fix main." >&2
+            echo "::error::CI run $id for $SHA did not pass the checks main.json requires; re-run them or fix $BRANCH." >&2
             exit 1
           fi
           echo "id=$id" >> "$GITHUB_OUTPUT"
@@ -168,7 +174,7 @@ jobs:
             --path "$(ls -d .ranges/lib/python3*/site-packages)"
 
   publish:
-    needs: [ci, audit]
+    needs: [tag, ci, audit]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment:
@@ -195,17 +201,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
+          BRANCH: ${{ needs.tag.outputs.branch }}
         run: |
           for file in dist/*; do
             gh attestation verify "$file" --repo "$REPO" \
               --signer-workflow "$REPO/.github/workflows/ci.yml" \
-              --source-ref refs/heads/main --source-digest "$SHA" \
+              --source-ref "refs/heads/$BRANCH" --source-digest "$SHA" \
               --deny-self-hosted-runners
           done
           for wheel in dist/*.whl; do
             gh attestation verify "$wheel" --repo "$REPO" \
               --signer-workflow "$REPO/.github/workflows/ci.yml" \
-              --source-ref refs/heads/main --source-digest "$SHA" \
+              --source-ref "refs/heads/$BRANCH" --source-digest "$SHA" \
               --deny-self-hosted-runners --predicate-type https://cyclonedx.org/bom
           done
       # Uploads with PEP 740 attestations by default.

@@ -1,6 +1,6 @@
 # 0195. Move the outgoing client below the adapters, and hold module state to its resets
 
-- Status: Accepted; amended 2026-12-22 (at the end)
+- Status: Accepted; amended 2026-12-22 and 2026-12-23 (at the end)
 - Date: 2026-11-18
 - Amends: [0003](0003-enforced-layer-rules.md), [0050](0050-outgoing-http-client.md), [0113](0113-reset-module-state-through-public-resets-the-plugin-calls.md), [0188](0188-write-down-the-cores-layering-and-hold-the-boundaries-it-draws.md)
 
@@ -287,3 +287,23 @@ error and no `architecture.W001`. 3.0 removes both views and the
 exception for `domainkit.http.client`; the client's logger keeps its
 name.
 
+
+## Amendment (2026-12-23): 3.0 removes the 2.8 paths
+
+As the amendment above planned, 3.0 removes `domainkit.http.client`,
+`domainkit.http.guard`, and the views behind them (`domainkit.http._moved`),
+with the exception that let the infrastructure layer import the old
+client path. Importing either path fails with `ModuleNotFoundError`; under
+the layer rules, it is `domainkit.http`, which the infrastructure layer
+must not use (`architecture.E001`).
+
+Two things stay. A project's rule that names an old path, or
+`domainkit.http`, which held them, still covers their home in
+`domainkit.outbound` (`MOVED`): a rule keeps holding the code it held,
+and a stricter rule loosened without a word would be the worse failure.
+Where `MOVED` asked whether the old path's exception lifted such a rule,
+it now asks the new home's, `domainkit.outbound.client`, which the
+defaults list in its place: a project's `domainkit.http` rule on the
+infrastructure layer leaves it the client, as in 2.x. And the client's
+logger keeps its name, `domainkit.http.client`, so logging settings need
+no change.
