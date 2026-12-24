@@ -10,6 +10,16 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ## [Unreleased]
 
+### Removed
+
+- **Breaking:** the outgoing client's 2.8 paths, `domainkit.http.client`
+  and `domainkit.http.guard`, deprecated in 2.15, with the views behind
+  them and the layer rules' exception for the old client path. Import
+  from `domainkit.outbound.client` and `domainkit.outbound.guard`
+  ([upgrading.md](docs/upgrading.md#the-outgoing-clients-28-paths-are-gone),
+  ADR 0195). A project's layer rule that names an old path still covers
+  the new one, and the client's logger keeps its name.
+
 ## [2.17.0] - 2026-12-24
 
 2.17.0 is the last 2.x minor, released from the new `2.x` maintenance
