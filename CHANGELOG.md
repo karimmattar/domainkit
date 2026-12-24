@@ -31,6 +31,13 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   extra where they would start uvicorn and it is missing. Projects that
   `domainkit init` wrote for uvicorn since 2.10 name the extra already
   ([upgrading.md](docs/upgrading.md#uvicorn-is-an-extra)).
+- **Breaking:** `AUTH.SECURITY_NOTICES` is on by default: the worker
+  tells a user of a reset, a second factor turned on or removed, and a
+  replaced address or number, as NIST SP 800-63B-4 and ASVS ask. A project
+  without `contrib.mail` and `contrib.messaging` fails `check` with
+  `auth.E113`, which names both fixes: install them, or set
+  `"SECURITY_NOTICES": False`. `domainkit init` writes the second
+  ([upgrading.md](docs/upgrading.md#security-notices-are-on)).
 
 ### Deprecated
 

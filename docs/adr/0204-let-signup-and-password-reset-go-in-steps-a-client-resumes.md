@@ -1,6 +1,6 @@
 # 0204. Let signup and password reset go in steps a client resumes
 
-- Status: Accepted
+- Status: Accepted; amended 2026-12-24 (at the end)
 - Date: 2026-12-21
 
 ## Context
@@ -120,5 +120,21 @@ them (ADR 0153).
   token (Keychain, Keystore), and it ends with its flow.
 - `SECURITY_NOTICES` stays off by default, as new settings do; turning it
   on is what NIST and ASVS ask, and a later minor may change the default.
+
+
+## Amendment (2026-12-24): security notices are on in 3.0
+
+The last consequence left the default to a later release. 3.0 turns
+`SECURITY_NOTICES` on, as NIST SP 800-63B-4 and ASVS 5.0 (6.3.7) ask: a
+user learns of a reset, a factor turned on or removed, or an address or
+number replaced, without the project choosing it.
+
+- `auth.E113` keeps its rule and now names both fixes: install
+  `contrib.messaging` and `contrib.mail`, with a worker, or set
+  `SECURITY_NOTICES` to `False`. A project without mail fails `check`
+  once, clearly, instead of sending nothing.
+- `domainkit init` writes `"SECURITY_NOTICES": False`, with a comment,
+  because its projects install no mail; the line goes once they do.
+- A major changes defaults (versioning.md), so 2.x keeps them off.
 
 [1]: https://docs.rs/crate/ory-client/1.6.2/source/docs/FrontendApi.md

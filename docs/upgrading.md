@@ -153,6 +153,28 @@ shows; its table names what takes each name's place.
   `migrate`: it drops `domainkit_sca_challenges`, in the database that
   keeps auth's tables, and ciba's `sca_challenge_id` column.
 
+### Security notices are on
+
+This changes a default and removes nothing, so 2.x gave no warning of
+it. `AUTH.SECURITY_NOTICES` is on by default
+([Security notices](auth/logging-in.md#security-notices)): after a
+password reset, a second factor turned on or removed, or an address or
+number replaced, the worker tells the user. It needs
+`domainkit.contrib.messaging` and `domainkit.contrib.mail`, so a project
+without them fails `check` with `auth.E113` until it does one of two
+things:
+
+- installs both, with a worker, and sends the notices; or
+- keeps them off, as 2.x did:
+
+```python
+AUTH = {**AUTH, "SECURITY_NOTICES": False}
+```
+
+A project that set `SECURITY_NOTICES` either way needs no change.
+Projects that `init` writes since 3.0 set it to `False`, with a comment,
+since they install no mail.
+
 ## 2.16 to 2.17
 
 2.17 is the last 2.x minor. It changes no table, no setting's default,

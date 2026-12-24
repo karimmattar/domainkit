@@ -1055,6 +1055,11 @@ neither the new address nor the username. NIST SP 800-63B-4 and ASVS 5.0
 (6.3.7) ask for both. `check` refuses the setting without messaging and
 mail (`auth.E113`).
 
+*Changed in 3.0:* the notices are on by default. A project without
+`contrib.mail` either installs it, with `contrib.messaging` and a worker,
+or turns them off with `AUTH = {..., "SECURITY_NOTICES": False}`;
+`domainkit init` writes the second, since its projects install no mail.
+
 ### The mail templates
 
 The worker renders the mail from the templates
@@ -1184,7 +1189,7 @@ async def subscribe() -> None: ...
 | `IDENTIFIERS` | `None` | The fields that identify users. |
 | `SIGNUP_ENABLED` | `False` | Signing up. |
 | `STEP_FLOWS` | see the table | Signup and reset in steps: `ENABLED`, `SIGNUP_TTL`, `PROVED_TTL`, `RESEND_AFTER`. |
-| `SECURITY_NOTICES` | `False` | Notices after a reset, and to a replaced address or number. |
+| `SECURITY_NOTICES` | `True` | Notices after a reset, and to a replaced address or number (on by default since 3.0). |
 | `CAPTCHA` | `None` | The captcha. |
 
 [The settings tables](../auth.md#settings) give

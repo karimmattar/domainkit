@@ -761,7 +761,12 @@ def use_auth() -> Iterator[UseAuth]:
                 override_settings(
                     **{
                         "INSTALLED_DOMAINS": [CONTENTTYPES, AUTH, ALPHA],
-                        "AUTH": {"PASSWORD_HASHERS": [FAST_HASHER], **auth},
+                        # No mail here: the notices, on by default, are off.
+                        "AUTH": {
+                            "PASSWORD_HASHERS": [FAST_HASHER],
+                            "SECURITY_NOTICES": False,
+                            **auth,
+                        },
                         **(settings or {}),
                     }
                 )
@@ -902,7 +907,7 @@ AUTH_PROJECT: Final = Shape(
     "auth",
     {
         "INSTALLED_DOMAINS": [CONTENTTYPES, AUTH, SHOP, ALPHA],
-        "AUTH": {"PASSWORD_HASHERS": [FAST_HASHER]},
+        "AUTH": {"PASSWORD_HASHERS": [FAST_HASHER], "SECURITY_NOTICES": False},
     },
 )
 API: Final = Shape(
@@ -919,7 +924,7 @@ API: Final = Shape(
         ],
         "ROOT_ROUTER": "domainkit_tests.sample_auth_routes.router",
         "MIDDLEWARE": MIDDLEWARE,
-        "AUTH": {"PASSWORD_HASHERS": [FAST_HASHER]},
+        "AUTH": {"PASSWORD_HASHERS": [FAST_HASHER], "SECURITY_NOTICES": False},
     },
 )
 IDENTITY: Final = Shape(

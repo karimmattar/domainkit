@@ -760,11 +760,12 @@ class AuthSettings(BaseModel):
     """Authenticating again for one act (``StepUp``)."""
     STEP_FLOWS: StepFlowSettings = StepFlowSettings()
     """Signup and password reset in steps a client resumes (ADR 0204)."""
-    SECURITY_NOTICES: bool = False
+    SECURITY_NOTICES: bool = True
     """Tell the user when their password is reset, and their old address or
     number when it is replaced (ADR 0204): by mail, or by text message to a
     proved number where no mail can go. Needs ``contrib.messaging`` and
-    ``contrib.mail`` (``auth.E113``)."""
+    ``contrib.mail`` (``auth.E113``), or ``False``. On by default since 3.0
+    (``False`` through 2.x)."""
     AUTHORIZATIONS: AuthorizationsSettings = AuthorizationsSettings()
     """Acts authorized one at a time (``auth.actions``, ADR 0144)."""
     CLIENT_CERT: ClientCertSettings = ClientCertSettings()

@@ -38,6 +38,7 @@ them to `src/config/settings/production.py`:
 
 ```python title="src/config/settings/production.py"
 AUTH = {
+    **AUTH,
     "AUTHENTICATION_CLASSES": [
         "domainkit.contrib.auth.authentication.JWTAuthentication",
         "domainkit.contrib.auth.authentication.TokenAuthentication",
