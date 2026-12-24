@@ -563,8 +563,13 @@ def test_a_texted_reset_proves_the_number(texting: App) -> None:
     assert run_async(proved())
 
 
+@pytest.mark.usefixtures("clock")
 def test_an_unknown_identifier_gets_the_same_flow(identity: Api) -> None:
-    """No account: the same answers; no code ever holds."""
+    """No account: the same answers; no code ever holds.
+
+    The clock stands still: ``expires_in`` and ``resend_in`` count whole
+    seconds, and two flows started across a second's edge differ by one.
+    """
     client = identity(**STEPS)
     create_user(None, email="dan@example.com", proved=True)
 
