@@ -241,8 +241,7 @@ domains' own models keep those keys as secrets.
   `domainkit.outbound` (the outgoing HTTP client and its guard), which is
   no web library, so no rule names it there (*new in 2.9*,
   [ADR 0195](../adr/0195-move-the-outgoing-client-below-the-adapters-and-hold-module-state-to-its-resets.md)).
-  It uses no web library but the client's path until 2.9
-  (`domainkit.http.client`, the same objects), and the uploads' checks
+  It uses no web library but the uploads' checks
   and storing (`domainkit.http.uploads`), which a file gateway runs on
   the bytes its route hands it (*New in 2.5*),
   typed as `domainkit.http.uploads.Upload` rather than Starlette's
@@ -269,17 +268,16 @@ layers may not import it, and it may not import the api layer.
 `ARCHITECTURE` adds to these rules, and only adds: a rule the framework
 states always holds. A broken rule is `architecture.E001`.
 
-From the two 2.x modules, `domainkit.http.client` and
-`domainkit.http.uploads`, the infrastructure layer imports the names
-their `__all__` lists, but `uploads.serve`, which answers a request:
-another name they hold, such as Starlette's `UploadFile` or
+From `domainkit.http.uploads`, the 2.x module, the infrastructure layer
+imports the names its `__all__` lists, but `serve`, which answers a
+request: another name it holds, such as Starlette's `UploadFile` or
 `StreamingResponse`, or `serve`, is `architecture.E001` since 3.0 (2.9
 to 2.x warned of it, `architecture.W001`; ADR 0188).
 
 | `ARCHITECTURE` key | Default | Meaning |
 | --- | --- | --- |
 | `DOMAIN_ALLOWED` | `()` | More packages a domain layer may import, such as a shared kernel (`"myproject.kernel"`). Up to 64 dotted names. |
-| `FORBIDDEN_LIBRARIES` | `{}` | More libraries a layer must not import, by layer: `{"application": ("httpx",)}`. Not the domain layer, which is an allowlist: use `DOMAIN_ALLOWED`. Up to 12 layers, each with up to 64 names. A name of 2.8's paths, `domainkit.http.client` or `domainkit.http.guard`, or `domainkit.http`, which held them, covers their home in `domainkit.outbound` too, wherever it covered the old path, unless the defaults hold the entry already (*new in 2.9*). |
+| `FORBIDDEN_LIBRARIES` | `{}` | More libraries a layer must not import, by layer: `{"application": ("httpx",)}`. Not the domain layer, which is an allowlist: use `DOMAIN_ALLOWED`. Up to 12 layers, each with up to 64 names. A name of 2.8's paths, `domainkit.http.client` or `domainkit.http.guard`, or `domainkit.http`, which held them, covers their home in `domainkit.outbound` too, wherever it covered the old path, unless the defaults hold the entry already (*new in 2.9*; the paths themselves are gone in 3.0). |
 | `EXTRA_LAYERS` | `()` | Layer packages of the project's own, such as `ports`, so the two tables here can name them. Up to 8, none a built-in layer. |
 | `FORBIDDEN_LAYERS` | `{}` | More layers of the same domain a layer must not import: `{"ports": ("infrastructure", "api")}`. Every layer named must be built in or in `EXTRA_LAYERS`, and none may forbid itself. Up to 12 layers, each forbidding up to 12. |
 | `PUBLIC_SURFACE` | `()` | More parts of a domain that other domains may import, each starting with a layer, or a module of `LAYER_MODULES`: `("domain.values",)`. |

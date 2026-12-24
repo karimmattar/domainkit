@@ -264,9 +264,11 @@ def test_ci_and_make_cov_hold_a_change_to_every_line_it_adds() -> None:
     makefile = (ROOT / "Makefile").read_text()
 
     assert checkout["with"]["fetch-depth"] == 2  # The merge commit and its base.
-    # Pull requests to main, where every change goes.
+    # Pull requests to main, where every change goes, and to 2.x, the
+    # maintenance branch of the last 2.x minor.
     assert gate["if"] == (
-        "github.event_name == 'pull_request' && github.base_ref == 'main'"
+        "github.event_name == 'pull_request' "
+        "&& (github.base_ref == 'main' || github.base_ref == '2.x')"
     )
     assert "changed_coverage.py HEAD^1 coverage.json" in gate["run"]
     assert "coverage json -q -o coverage.json --fail-under=0" in gate["run"]

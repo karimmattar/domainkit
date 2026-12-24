@@ -560,7 +560,6 @@ def gateways(make_package: MakePackage) -> str:
             "models.py": "Phone = None\n",
             "gateways.py": """
                 from domainkit.outbound.client import CircuitOpen, HttpClient
-                from domainkit.http.client import HttpClient as Old
                 from domainkit.http.uploads import CHECKED_PDF, UploadFile, save_upload
                 from domainkit.http.problems import APIError, HTTPException
                 from domainkit.http.errors import install_exception_handlers
@@ -581,7 +580,7 @@ def test_a_project_module_is_held_to_the_built_in_layer_it_names(
     """``LAYER_MODULES`` makes ``gateways.py`` the infrastructure layer.
 
     It is held to that layer's libraries, with its exceptions: the client,
-    at its 2.9 home and its 2.8 path, the uploads' checks, and the
+    the uploads' checks, and the
     problems' ``__all__``. The application layer may not import it, and it
     may not import the api layer. Unnamed, it is held to nothing (user
     report D2). A name the uploads' ``__all__`` does not list, which 2.x
@@ -619,10 +618,6 @@ def test_a_project_module_is_held_to_the_built_in_layer_it_names(
     }
 
 
-@pytest.mark.filterwarnings(  # ``gateways`` reads the client's 2.8 path too.
-    r"ignore:domainkit\.http\.client\.\w+ moved to"
-    ":domainkit.deprecation.DomainkitDeprecationWarning"
-)
 def test_check_holds_a_project_module_to_the_layer_it_names(
     gateways: str, make_package: MakePackage
 ) -> None:
@@ -676,10 +671,11 @@ def test_check_holds_a_project_module_to_the_layer_it_names(
 def test_a_project_rule_holds_a_named_module_as_it_holds_its_layer(
     gateways: str,
 ) -> None:
-    """A rule on the 2.8 path of the client reaches its 2.9 home in ``gateways.py``.
+    """A rule on the 2.8 path of the client reaches its home in ``gateways.py``.
 
-    A rule on all of ``domainkit`` leaves it the client on either path,
-    through the exception, as it leaves ``models.py`` (ADR 0195).
+    3.0 removed that path; a rule that names it still holds the client. A
+    rule on all of ``domainkit`` leaves it the client, through the
+    exception, as it leaves ``models.py`` (ADR 0195).
     """
     by_name = {
         **GATEWAYS,
@@ -694,7 +690,6 @@ def test_a_project_rule_holds_a_named_module_as_it_holds_its_layer(
     assert {
         "domainkit.outbound.client.HttpClient",
         "domainkit.outbound.client.CircuitOpen",
-        "domainkit.http.client.HttpClient",
     } <= named
     assert not any(".client" in name for name in whole)
     assert "domainkit.http.uploads.save_upload" not in whole
@@ -769,20 +764,21 @@ def gateway(make_package: MakePackage) -> str:
         "arch.billing",
         {
             "infrastructure/rates.py": """
-                import domainkit.http.client
-                from domainkit.http.client import CircuitOpen, HttpClient
+                import domainkit.outbound.client
+                from domainkit.outbound.client import CircuitOpen, HttpClient
+                from domainkit.http.client import HttpClient as Old
                 from domainkit.http.errors import APIError
                 import domainkit.http.routing
             """,
             "application/services.py": """
-                from domainkit.http.client import HttpClient
+                from domainkit.outbound.client import HttpClient
             """,
-            "api/routes.py": "from domainkit.http.client import HttpClient\n",
+            "api/routes.py": "from domainkit.outbound.client import HttpClient\n",
         },
     )
     make_package(
         "arch.flat",
-        {"models.py": "from domainkit.http.client import HttpClient\n"},
+        {"models.py": "from domainkit.outbound.client import HttpClient\n"},
     )
     return "arch.billing"
 
@@ -792,8 +788,9 @@ def test_infrastructure_may_call_other_services_through_the_http_client(
 ) -> None:
     """The outgoing client is an adapter's; the rest of ``domainkit.http`` is not.
 
-    Every other ``domainkit.http`` import stays forbidden where it was, and
-    the application layer still may not call out (user report D2).
+    Every other ``domainkit.http`` import stays forbidden where it was, the
+    client's 2.8 path too, which 3.0 removed, and the application layer
+    still may not call out (user report D2).
     """
     found = {
         (v.module.removeprefix("arch.billing."), v.imported, v.rule)
@@ -802,17 +799,19 @@ def test_infrastructure_may_call_other_services_through_the_http_client(
     refused = "the infrastructure layer must not use domainkit"
 
     assert found == {
+        ("infrastructure.rates", "domainkit.http.client", refused),
+        ("infrastructure.rates", "domainkit.http.client.HttpClient", refused),
         ("infrastructure.rates", "domainkit.http.errors", refused),
         ("infrastructure.rates", "domainkit.http.errors.APIError", refused),
         ("infrastructure.rates", "domainkit.http.routing", refused),
         (
             "application.services",
-            "domainkit.http.client",
+            "domainkit.outbound.client",
             "the application layer must not use domainkit",
         ),
         (
             "application.services",
-            "domainkit.http.client.HttpClient",
+            "domainkit.outbound.client.HttpClient",
             "the application layer must not use domainkit",
         ),
     }
@@ -947,21 +946,20 @@ def test_a_rule_on_the_http_package_leaves_a_layer_the_client_its_exception_lift
     )
 
 
-def test_a_rule_on_all_of_domainkit_leaves_infrastructure_the_client_on_either_path(
+def test_a_rule_on_all_of_domainkit_leaves_infrastructure_the_client(
     make_package: MakePackage,
 ) -> None:
     """The exception that lifted ``domainkit.http.client`` lifts its new home.
 
     A project that keeps all of ``domainkit`` out of its infrastructure
     layer kept the client there in 2.8, through the exception; it keeps it
-    on either path, and the guard and the rest stay out (review).
+    at its home, and the guard and the rest stay out (review).
     """
     make_package(
         "arch.proj3.billing",
         {
             "infrastructure/callbacks.py": """
-                from domainkit.http.client import HttpClient
-                from domainkit.outbound.client import CircuitOpen
+                from domainkit.outbound.client import CircuitOpen, HttpClient
                 from domainkit.outbound.guard import checked_url
             """
         },
@@ -1166,7 +1164,7 @@ def web_gateway(make_package: MakePackage) -> str:
                 )
                 from domainkit.http.uploads import UploadFile, StreamingResponse
                 from domainkit.http.uploads import serve, StoredUpload
-                from domainkit.http.client import HttpClient, httpx2
+                from domainkit.outbound.client import HttpClient, httpx2
                 from domainkit.http.problems import APIError
                 import domainkit.http.uploads
             """,
@@ -1181,15 +1179,16 @@ def web_gateway(make_package: MakePackage) -> str:
     return "arch.filing"
 
 
-def test_names_outside_client_and_uploads_all_are_refused(
+def test_names_outside_the_uploads_all_are_refused(
     web_gateway: str,
 ) -> None:
     """2.x let them through with a warning, which 3.0 makes a refusal (ADR 0188).
 
     A name of the module's ``__all__`` passes, but ``serve``, which builds a
-    route's response; one the module only imports (Starlette's types, the
-    client's ``httpx2``, ``StoredUpload``) is refused (``architecture.E001``),
-    as the application layer's imports are.
+    route's response; one the module only imports (Starlette's types,
+    ``StoredUpload``) is refused (``architecture.E001``), as the application
+    layer's imports are. The client's home is not held to its ``__all__``,
+    as no rule forbids it there.
     """
     installed = ["arch.filing", "arch.flatfiles"]
     found = {
@@ -1212,11 +1211,6 @@ def test_names_outside_client_and_uploads_all_are_refused(
             ),
         ),
         ("infrastructure.files", "domainkit.http.uploads.StoredUpload", uploads),
-        (
-            "infrastructure.files",
-            "domainkit.http.client.httpx2",
-            public + "domainkit.http.client",
-        ),
         ("application.commands", "domainkit.http.uploads", application),
         ("application.commands", "domainkit.http.uploads.UploadFile", application),
         (
@@ -1399,13 +1393,13 @@ def test_a_project_that_forbids_the_client_by_name_forbids_it(gateway: str) -> N
     Neither ``ARCHITECTURE`` nor ``extend`` adds exceptions; ``extend``
     keeps the framework's.
     """
-    extra = {"FORBIDDEN_LIBRARIES": {"infrastructure": ["domainkit.http.client"]}}
+    extra = {"FORBIDDEN_LIBRARIES": {"infrastructure": ["domainkit.outbound.client"]}}
     with override_settings(ARCHITECTURE=extra):
         found = {v.imported for v in check_domain(gateway)}
     extended = LayerRules().extend(forbidden_libraries={"application": ["httpx"]})
+    client = "domainkit.outbound.client"
 
-    assert {"domainkit.http.client", "domainkit.http.client.HttpClient"} <= found
-    assert "domainkit.http.client.CircuitOpen" in found
+    assert {client, f"{client}.HttpClient", f"{client}.CircuitOpen"} <= found
     assert extended.allowed_modules == LayerRules().allowed_modules
     with pytest.raises(ValidationError, match="Extra inputs"):
         Settings(ARCHITECTURE={"ALLOWED_MODULES": {"application": ["httpx"]}})
