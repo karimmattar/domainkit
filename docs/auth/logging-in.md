@@ -1002,8 +1002,10 @@ closed, turns on `AUTH["STEP_FLOWS"]`:
 AUTH = {"SIGNUP_ENABLED": True, "STEP_FLOWS": {"ENABLED": True}}
 ```
 
-Projects that `domainkit init` writes since 3.0 turn it on; the library
-keeps it off, so a project that sets nothing answers as in 2.x.
+Projects that `domainkit init` writes since 3.0 set it, so their signup
+and reset go in steps once they mount those routes, which `init` does
+not. The library keeps it off: a project that sets nothing answers as
+in 2.x.
 
 `POST /signup` and `POST /password-reset` then answer a `flow_token`
 beside their `detail`. Keep it, as you keep a refresh token, and send it

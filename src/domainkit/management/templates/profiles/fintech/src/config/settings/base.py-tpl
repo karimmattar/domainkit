@@ -72,8 +72,9 @@ AUTH = {
     "MFA": {"ISSUER": "{{ project }}"},
     "STEP_UP": {"METHODS": ["otp"]},
     "AUTHORIZATIONS": {"METHODS": ["otp"], "TTL": timedelta(minutes=5)},
-    # Signup and password reset go in steps that an app resumes after it
-    # was closed (docs/auth/logging-in.md#signup-and-reset-in-steps).
+    # Signup and password reset, once mounted (account_router, with mail),
+    # go in steps that an app resumes after it was closed
+    # (docs/auth/logging-in.md#signup-and-reset-in-steps).
     "STEP_FLOWS": {"ENABLED": True},
 }
 # Maker-checker (docs/contrib/approvals.md): approving asks for a step-up

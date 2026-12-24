@@ -26,8 +26,9 @@ INSTALLED_DOMAINS = [
 # before the first migrate. Other settings files extend this: AUTH = {**AUTH, ...}.
 AUTH: dict[str, object] = {
     "IDENTIFIERS": ("email", "mobile_number"),
-    # Signup and password reset go in steps that an app resumes after it
-    # was closed (docs/auth/logging-in.md#signup-and-reset-in-steps).
+    # Signup and password reset, once mounted (account_router, with mail),
+    # go in steps that an app resumes after it was closed
+    # (docs/auth/logging-in.md#signup-and-reset-in-steps).
     "STEP_FLOWS": {"ENABLED": True},
 }
 ROOT_ROUTER = "config.urls.router"
