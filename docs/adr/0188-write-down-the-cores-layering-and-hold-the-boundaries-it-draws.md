@@ -1,6 +1,6 @@
 # 0188. Write down the core's layering, and hold the boundaries it draws
 
-- Status: Accepted; amended by [0195](0195-move-the-outgoing-client-below-the-adapters-and-hold-module-state-to-its-resets.md) on 2026-11-18 (at the end)
+- Status: Accepted; amended by [0195](0195-move-the-outgoing-client-below-the-adapters-and-hold-module-state-to-its-resets.md) on 2026-11-18, and 2026-12-23 (at the end)
 - Date: 2026-11-18
 - Amends: [0003](0003-enforced-layer-rules.md), [0140](0140-auth-asks-other-apps-through-hooks.md), [0182](0182-let-a-gateway-raise-a-routes-problems-and-name-users-by-the-fields-a-project-chooses.md)
 
@@ -283,3 +283,13 @@ Options weighed:
   `domainkit.context`), and its eight entries for the guard's names:
   `domainkit.outbound.guard` publishes ten names (ADR 0195), and webhooks
   no longer imports the bare lookup.
+
+## Amendment (2026-12-23): 3.0 refuses what `architecture.W001` warned of
+
+As decided above, 3.0 makes a refusal of the warning: `domainkit.http.client`
+and `domainkit.http.uploads` join `domainkit.http.problems` among the
+modules the infrastructure layer imports only the `__all__` of, and
+`uploads.serve` is refused there. Each is `architecture.E001`, the layer
+rules' one error, which `SILENCED_CHECKS` cannot silence; `architecture.W001`
+is retired. `layer_warnings`, which listed the warnings, is public: it is
+deprecated in 3.0, warns and returns nothing, and goes in 4.0.

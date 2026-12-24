@@ -104,8 +104,9 @@ class CibaSettings(BaseModel):
     defaults in Arabic, and a project's catalogs may translate its own."""
     PUSH_TEXTS: dict[PushKind, PushText] = Field(default_factory=dict)
     """The notification's text per kind of request (``sign_in``,
-    ``step_up``, ``transaction``, ``authorization``), before
-    ``PUSH_TITLE`` and ``PUSH_BODY``."""
+    ``step_up``, ``authorization``), before ``PUSH_TITLE`` and
+    ``PUSH_BODY``. ``transaction``, auth.sca's until 3.0, is still read,
+    so that settings that name it load; nothing asks it now."""
 
     @field_validator("QR_FORMAT")
     @classmethod

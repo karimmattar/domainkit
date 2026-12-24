@@ -36,7 +36,7 @@ On this page you find which tool to use:
 | You need | Use | Not |
 | --- | --- | --- |
 | The user proves again, for a while, that it is them, for any act: adding a payee, changing an address. | [A step-up](auth/step-up.md#stepping-up): `StepUp(max_age=...)`. | An action authorization, when the act's arguments do not matter. |
-| The user confirms one payment, of one amount to one payee, once. | [An action authorization](auth/actions.md): an `Action` with the amount and the payee in its command, and `StepUp(for_=...)`. | A step-up: it opens every guarded act, with any arguments. `auth.sca`'s transactions, deprecated in 2.15 ([upgrading.md](upgrading.md#move-from-authsca-to-action-authorizations)). |
+| The user confirms one payment, of one amount to one payee, once. | [An action authorization](auth/actions.md): an `Action` with the amount and the payee in its command, and `StepUp(for_=...)`. | A step-up: it opens every guarded act, with any arguments. `auth.sca`'s transactions, removed in 3.0 ([upgrading.md](upgrading.md#authsca-is-gone)). |
 | The user confirms one act with the arguments shown ("End Alice's membership of Acme"), once. | [An action authorization](auth/actions.md): `StepUp(for_=...)`. | A step-up, for the same reason. |
 | Other people must agree before a command runs (maker-checker). | [Approvals](contrib/approvals.md): `@requires_approval`. | A step-up or an authorization: the maker gives those alone. |
 | The confirmation comes from the user's bound phone, not from the page that asks. | [Sign-in approvals](auth/ciba.md) (CIBA), for a sign-in or for one act. | A code typed into the page that asks. |

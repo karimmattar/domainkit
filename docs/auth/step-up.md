@@ -1,24 +1,18 @@
-# Stepping up, and transactions authorized for one amount and payee
+# Stepping up
 
 Some acts ask more of a user than a login: adding a payee, changing the
-address that mail goes to, approving a payment. Two tools answer them.
-Both use the second factor of [Two-factor logins](logging-in.md#two-factor-logins)
-(`auth.mfa`):
-
-- **Stepping up**: the rule `StepUp(max_age=...)` asks that the
-  credentials authenticated again, with a code, within `max_age`. It
-  guards any route, action, or WebSocket.
-- **Transactions authorized for one amount and payee** (PSD2's dynamic
-  linking, `auth.sca`): the user confirms one transaction, and the
-  authorization holds for that amount and that payee, once. Deprecated
-  in 2.15: declare a payment as an [`Action`](actions.md), which binds
-  its amount and payee the same way
-  ([upgrading.md](../upgrading.md#move-from-authsca-to-action-authorizations)).
+address that mail goes to, approving a payment. Stepping up answers them
+with the second factor of [Two-factor logins](logging-in.md#two-factor-logins)
+(`auth.mfa`): the rule `StepUp(max_age=...)` asks that the credentials
+authenticated again, with a code, within `max_age`. It guards any route,
+action, or WebSocket.
 
 A step-up opens every guarded act for a while, with any arguments. For an
-act whose arguments matter, ask for an authorization of that act instead:
-[Authorizing one act](actions.md) (`StepUp(for_=...)`, ADR 0144), which
-binds any command as transactions bind an amount and a payee.
+act whose arguments matter, such as a payment's amount and payee, ask for
+an authorization of that act instead: [Authorizing one act](actions.md)
+(`StepUp(for_=...)`, ADR 0144), which binds its command, once. It takes
+the place of `auth.sca`'s transactions, removed in 3.0
+([below](#transactions-authorized-for-one-amount-and-payee)).
 
 The design, and the proof of concept that chose it, are in
 [ADR 0122](../adr/0122-step-up-in-a-rule-and-bind-authorizations-with-a-stored-row-and-a-code.md).
@@ -27,8 +21,6 @@ On this page you learn how to:
 
 - guard a route with `StepUp`, and step up from a client;
 - choose what a step-up proves: a code, or the password and a code;
-- request, confirm, and spend an authorization for one transaction
-  (deprecated in 2.15);
 - build a domain of your own on auth's step-ups and re-authentication.
 
 ## When to use it, and when not to
@@ -39,8 +31,8 @@ On this page you learn how to:
 - **Use an [action authorization](actions.md) when** the user confirms
   one payment, of one amount to one payee, once, or any act whose
   arguments matter: declare it as an `Action`, with the amount and the
-  payee in its command. The transaction authorization below did this
-  before 2.15, and is deprecated.
+  payee in its command. `auth.sca`'s transactions did this until 3.0
+  removed them.
 - **Do not use a step-up when** the act's arguments matter: it opens
   every guarded act, with any arguments. When other people must agree, use [approvals](../contrib/approvals.md). When the user
   confirms from a bound phone, see [sign-in approvals](ciba.md).
@@ -206,137 +198,15 @@ to do ([Protecting routes](routes.md#protecting-routes)).
 
 ## Transactions authorized for one amount and payee
 
-*Deprecated in 2.15; 3.0 removes `auth.sca`.* Declare a payment as an
-`Action` instead: its amount, currency and payee in the command and in
-what the user is shown, which the act binds the same way
-([Authorizing one act](actions.md);
-[upgrading.md](../upgrading.md#move-from-authsca-to-action-authorizations)).
-Through 2.x what follows works as before: each name of
-`domainkit.contrib.auth.sca` warns when it is read
-(`DomainkitDeprecationWarning`), its routes answer with `Deprecation` and
-`Link` headers and warn, and `AUTH["SCA"]` warns when it is set.
-
-PSD2's regulatory technical standards (Article 5) ask that the
-authentication of a payment be bound to its amount and its payee. The
-user is shown both, the code their authentication produces is specific
-to both, and any change to either makes it fail. In domainkit:
-
-1. a use case asks for an authorization (`request_authorization`);
-2. the user sees the amount and the payee, and confirms with a second
-   factor (`GET /auth/sca/{id}`, `POST /auth/sca/{id}/confirm`);
-3. the use case spends the authorization on that very transaction
-   (`consume_authorization`).
-
-```python
-from typing import Annotated
-
-from fastapi import APIRouter, Header
-from pydantic import BaseModel
-
-from domainkit.contrib.auth import AuthenticatedUser
-from domainkit.contrib.auth.sca import consume_authorization, request_authorization
-from domainkit.contrib.auth.sca import router as sca_router
-from domainkit.money import Money
-
-router = APIRouter()
-router.include_router(sca_router, prefix="/auth")
-
-
-class TransferIn(BaseModel):
-    amount: Money
-    payee: str
-
-
-@router.post("/transfers/authorize")
-async def authorize_transfer(
-    body: TransferIn, user: AuthenticatedUser
-) -> dict[str, str]:
-    challenge = await request_authorization(
-        user.id, body.amount, body.payee, purpose="transfer"
-    )
-    return {"challenge": str(challenge.id)}
-
-
-@router.post("/transfers")
-async def transfer(
-    body: TransferIn,
-    user: AuthenticatedUser,
-    authorization: Annotated[str, Header(alias="X-Authorization")],
-) -> dict[str, str]:
-    await consume_authorization(  # 403 transaction_not_authorized otherwise
-        authorization,
-        user_id=user.id,
-        amount=body.amount,
-        payee=body.payee,
-        purpose="transfer",
-    )
-    return await send_transfer(body.amount, body.payee)  # The use case acts once spent.
-```
-
-Between the two, the client shows the user what they confirm, and sends
-the code:
-
-```http
-GET /auth/sca/9f0c...        200 {"id": "9f0c...", "amount": {"amount": "250.00", "currency": "EUR"},
-                                  "payee": "DE89370400440532013000", "purpose": "transfer",
-                                  "expires_at": "...", "confirmed": false}
-POST /auth/sca/9f0c.../confirm {"code": "123456"}
-                             200 {"authorization": "9f0c....mYd3...", "expires_at": "..."}
-```
-
-| Name | What it does |
-| --- | --- |
-| `request_authorization(user_id, amount, payee, *, purpose)` | Stores a transaction for the user to confirm, for `AUTH.SCA.TTL`; returns a `ScaChallenge`. |
-| `consume_authorization(authorization, *, user_id, amount, payee, purpose)` | Spends the authorization on this transaction, once; returns the `ScaChallenge`. Raises `TransactionNotAuthorized` (403). |
-| `ScaChallenge` | The stored request: its `id`, the user, `amount`, `payee`, `purpose`, and when it expires, was confirmed, and was used. |
-| `router` | `GET /sca/{id}` and `POST /sca/{id}/confirm`, for credentials without scopes. |
-| `sca_transaction(challenge_id, user_id)` | The user's transaction, to show it; `TransactionNotFound` (404) for none or another's. |
-| `confirm_transaction_with(challenge, methods)` | Confirms it with `methods` another app proved, such as the phone's `hwk`; returns the authorization. |
-| `InvalidTransaction` | The amount, payee, or purpose cannot be authorized as given (422). |
-
-With [sign-in approvals](ciba.md#asking-the-phone-from-a-signed-in-session),
-the user's phone confirms the transaction instead of a code: it is shown
-the amount and payee from this row, and its approval proves `hwk`.
-
-How it holds:
-
-- **The binding.** The request is a row of `domainkit_sca_challenges`:
-  the user, the amount and its currency (`Money`, two columns), the
-  payee, the purpose, and the expiry. Confirming it returns `<id>.<code>`.
-  The code is an HMAC-SHA256, under a key derived from `SECRET_KEY` (its
-  fallbacks verify), of one canonical encoding of the row's id (a random
-  nonce), the user, the currency's code, the amount in fixed point with
-  the currency's places, the payee exactly as given, and the purpose.
-  `consume_authorization` computes the code again from the values it is
-  given, and marks the row used in one statement.
-- **What fails.** Another amount (`100.01`), the same number in another
-  currency, another payee (one more space, another case), another
-  purpose, another user, an unconfirmed or expired request, and a second
-  use. Each is `403 transaction_not_authorized`, which says nothing of
-  why. A substituted amount or payee also voids the authorization, so the
-  attempt costs the attacker the authorization. Of twenty uses at once,
-  one wins. A row edited after its confirmation fails too: the code
-  covers what was confirmed, not what is stored.
-- **Spend it first.** Call `consume_authorization` before the
-  transaction acts, in a transaction of its own (the auth database may be
-  another). A transfer that then fails needs a new authorization, never a
-  second use of the old one: at most once, never twice.
-- **Settings.** `AUTH.SCA.TTL` (5 minutes, 30 at most) bounds the whole
-  flow, from the request to its use. `AUTH.SCA.METHODS` is what
-  confirming proves, as `STEP_UP.METHODS`. Codes count against
-  `AUTH.MFA.RATE`.
-- **Amounts.** More than zero, in a currency of four places or fewer
-  (the column's scale: every ISO 4217 currency). A payee of 1 to 255
-  printable characters. A purpose that is a lower-case name (`transfer`,
-  `payments.payout`). Anything else is `InvalidTransaction` (422).
-- **The trail.** `auth.transaction_authorized` and
-  `auth.transaction_authorization_used` (the events
-  `TransactionAuthorized` and `TransactionAuthorizationUsed`) name the
-  user, the request, and the purpose, not the payee, which may be
-  personal data. Refusals are `auth.sca` with `invalid_code`,
-  `invalid_authorization`, `changed`, or `used`. Requests past their
-  expiry are purged hourly and by `cleartokens`. Deleting or erasing a
-  user deletes theirs.
+*Removed in 3.0.* `auth.sca`, deprecated in 2.15, is gone: its module
+`domainkit.contrib.auth.sca`, its routes (`/sca/{id}`), the phone's
+`/app-sign-in/transactions/...`, `AUTH["SCA"]`, `confirm_sca`, and its
+table, `domainkit_sca_challenges`. Declare a payment as an `Action`
+instead: its amount, currency and payee in the command and in what the
+user is shown, which the act binds as PSD2's regulatory technical
+standards ask (Article 5): shown, specific to both, and void if either
+changes ([Authorizing one act](actions.md);
+[upgrading.md](../upgrading.md#authsca-is-gone)).
 
 ## For other domains: `auth.integration`
 
@@ -397,9 +267,7 @@ async def logged_in(user: AbstractBaseUser) -> TokenOut | MfaChallengeOut:
 | `AUTH` key | Default | What it does |
 | --- | --- | --- |
 | `STEP_UP.METHODS` | `["otp"]` | What a step-up proves; it must hold `otp`. |
-| `SCA.METHODS` | `["otp"]` | What confirming a transaction proves. |
-| `SCA.TTL` | 5 minutes | How long a transaction's authorization request works, from the request to its use; 30 minutes at most. |
-| `MFA.RATE` | `"10/hour"` | Wrong codes per user, step-ups and transactions included. |
+| `MFA.RATE` | `"10/hour"` | Wrong codes per user, step-ups and acts' authorizations included. |
 
 [The settings tables](../auth.md#settings) give the full rows.
 
@@ -414,18 +282,10 @@ async def logged_in(user: AbstractBaseUser) -> TokenOut | MfaChallengeOut:
 | `403` | Credentials limited to scopes. |
 | `400 password_required`, `400 wrong_password` | The password, where `METHODS` asks for it. |
 | `429` | A count is full. |
-| `403 transaction_not_authorized` | Any authorization that does not hold for this transaction. |
-| `409 transaction_confirmed`, `409 transaction_expired` | Confirming twice; confirming too late. |
-| `404` | Another user's transaction request. |
-| `422` (`InvalidTransaction`) | An amount, payee, or purpose that cannot be authorized. |
 | `auth.E106` | A route asks for methods that no step-up proves. |
 
 ## Common mistakes
 
-- **Spending the authorization after the transfer.** A failure in
-  between would let it be used again. Spend it first.
-- **Passing a payee you normalized differently.** The payee must be the
-  same text, exactly, at request and at use.
 - **Asking `StepUp` for `pwd` while `STEP_UP.METHODS` leaves it out.**
   Nobody passes; `auth.E106` names the route.
 - **Keeping an old JSON Web Token after a step-up.** The new access token

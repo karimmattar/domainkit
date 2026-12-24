@@ -2,7 +2,6 @@
 
 import json
 import re
-import warnings
 from collections.abc import Mapping
 from datetime import timedelta
 from typing import Annotated, Any, Final, Literal, Self
@@ -19,7 +18,6 @@ from pydantic import (
 )
 
 from domainkit.apps import registry
-from domainkit.deprecation import DomainkitDeprecationWarning
 from domainkit.exceptions import ImproperlyConfigured
 from domainkit.utils.rates import parse_rate
 
@@ -317,22 +315,6 @@ class StepFlowSettings(BaseModel):
     ``AUTH.EMAIL_RATE`` counts them too."""
 
 
-class ScaSettings(BaseModel):
-    """``AUTH["SCA"]``: transactions authorized for one amount and payee."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
-
-    METHODS: tuple[Factor, ...] = ("otp",)
-    """What confirming a transaction proves, as ``STEP_UP.METHODS``."""
-    TTL: timedelta = Field(
-        default=timedelta(minutes=5), gt=timedelta(0), le=timedelta(minutes=30)
-    )
-    """How long a transaction's authorization request works, from when it
-    is made, confirming and using it included; 30 minutes at most."""
-
-    _check_methods = field_validator("METHODS")(with_a_factor)
-
-
 def with_a_second_factor(
     value: tuple[AuthorizationMethod, ...],
 ) -> tuple[AuthorizationMethod, ...]:
@@ -558,7 +540,7 @@ class AuthSettings(BaseModel):
 
         A ``PRESET`` then sets each key of its own left unset.
         """
-        return _with_preset(_deprecated_keys_warned(_removed_keys_refused(data)))
+        return _with_preset(_removed_keys_refused(data))
 
     USER_MODEL: str = "domainkit.contrib.auth.models.User"
     """Dotted path to the user class (``AUTH_USER_MODEL``)."""
@@ -784,12 +766,6 @@ class AuthSettings(BaseModel):
     proved number where no mail can go. Needs ``contrib.messaging`` and
     ``contrib.mail`` (``auth.E113``), or ``False``. On by default since 3.0
     (``False`` through 2.x)."""
-    SCA: ScaSettings = ScaSettings()
-    """Transactions authorized for one amount and payee (``auth.sca``).
-
-    Deprecated in 2.15 with ``auth.sca``, removed in 3.0: set, it warns
-    (``AUTHORIZATIONS``, or an ``Action``'s ``ttl`` and ``methods``, take
-    its place)."""
     AUTHORIZATIONS: AuthorizationsSettings = AuthorizationsSettings()
     """Acts authorized one at a time (``auth.actions``, ADR 0144)."""
     CLIENT_CERT: ClientCertSettings = ClientCertSettings()
@@ -842,12 +818,21 @@ def _removed_keys_refused(data: object) -> object:
     """Return ``AUTH``'s raw ``data``, unless it sets a removed key.
 
     Raises:
-        ValueError: It sets ``REQUIRE_ROUTE_RULES`` (removed in 0.11), or a
-            key of 1.x's links (``LINK_KEYS``, removed in 2.0): the message
-            says what to do instead.
+        ValueError: It sets ``REQUIRE_ROUTE_RULES`` (removed in 0.11), a
+            key of 1.x's links (``LINK_KEYS``, removed in 2.0), or ``SCA``
+            (removed in 3.0 with ``auth.sca``): the message says what to do
+            instead.
     """
     if not isinstance(data, Mapping):
         return data
+    if "SCA" in data:
+        raise ValueError(
+            "AUTH.SCA was removed in 3.0 with auth.sca: declare the payment as "
+            "an Action, and give it a ttl and methods of its own, or set them in "
+            'AUTH["AUTHORIZATIONS"]["ACTIONS"][<its purpose>]; see '
+            'docs/upgrading.md, "Move from auth.sca to action authorizations". '
+            "Delete AUTH.SCA"
+        )
     if ROUTE_RULES in data:
         raise ValueError(
             f"AUTH.{ROUTE_RULES} was removed in 0.11: set {ROUTE_RULES}, "
@@ -860,22 +845,6 @@ def _removed_keys_refused(data: object) -> object:
             "codes are the only way (AUTH.CODE_TTL, AUTH.CODE_ATTEMPTS). "
             f"Delete {', '.join(f'AUTH.{key}' for key in removed)}."
         )
-    return data
-
-
-SCA_WARNING: Final = (
-    'AUTH["SCA"] is deprecated with auth.sca: declare the payment as an Action, '
-    'and give it a ttl and methods of its own, or set them in AUTH["AUTHORIZATIONS"]'
-    '["ACTIONS"][<its purpose>]; '
-    'see docs/upgrading.md, "Move from auth.sca to action authorizations". '
-    "The setting is removed in domainkit 3.0."
-)
-
-
-def _deprecated_keys_warned(data: object) -> object:
-    """Return ``AUTH``'s raw ``data``; warn of the keys 3.0 removes (``SCA``)."""
-    if isinstance(data, Mapping) and "SCA" in data:
-        warnings.warn(SCA_WARNING, DomainkitDeprecationWarning, stacklevel=2)
     return data
 
 

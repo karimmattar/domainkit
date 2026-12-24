@@ -1,6 +1,6 @@
 """The test plugin's tools for money-moving projects, and its per-test resets.
 
-TEST-21: authenticator codes, step-up, SCA, approvals, the audit trail as
+TEST-21: authenticator codes, step-up, approvals, the audit trail as
 records, and fake key services; acts authorized one at a time (user report
 A17). TEST-14: hooks a test adds are dropped. TEST-19: the ``settings``
 fixture reads settings read-only. TEST-13: the application's own role on
@@ -14,7 +14,7 @@ from contextlib import ExitStack
 from datetime import UTC, datetime
 from types import MappingProxyType
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx2
 import pytest
@@ -27,7 +27,7 @@ from domainkit.apps.hooks import hooks_kept, on_deployment_warnings
 from domainkit.clock import FrozenClock, freeze_time
 from domainkit.conf import DatabaseConfig, override_settings
 from domainkit.contrib.audit.testing import RecordedEntry, audit_entries
-from domainkit.contrib.auth import totp
+from domainkit.contrib.auth import AuthUnitOfWork, totp
 from domainkit.exceptions import ImproperlyConfigured
 from domainkit.keys.aws import sign
 from domainkit.management.base import run_async
@@ -38,7 +38,6 @@ from domainkit.testing import (
     approve_request,
     authorize_act,
     confirm_authorization,
-    confirm_sca,
     enrol_totp,
     step_up,
     totp_code,
@@ -50,8 +49,6 @@ from domainkit.testing.databases import application_role, grant_application_role
 from domainkit.testing.kms import SECRETS, FakeKms, FakeVault
 from domainkit_tests.conftest import Api, UseAuth
 from domainkit_tests.support.auth import PASSWORD, bearer, create_user, login
-from domainkit_tests.test_auth_sca import SCA_DEPRECATED
-from domainkit_tests.test_auth_sca import _user_id as user_id
 
 START = "2027-01-04T10:00:00Z"
 RFC_SECRET = b"12345678901234567890"
@@ -120,31 +117,26 @@ def test_a_second_code_of_a_step_needs_a_frozen_clock() -> None:
 
 @pytest.fixture
 def alice(identity: Api, frozen: FrozenClock) -> TestClient:
-    """Alice, logged in, at the identity routes (MFA, step-up, SCA)."""
+    """Alice, logged in, at the identity routes (MFA, step-up)."""
     create_user("alice")
     client = identity()
     client.headers.update(bearer(login(client, "alice")["access_token"]))
     return client
 
 
-@SCA_DEPRECATED
-def test_a_person_enrols_steps_up_and_confirms_a_transfer(alice: TestClient) -> None:
+async def user_id(username: str) -> UUID:
+    """The id of ``username``."""
+    async with AuthUnitOfWork() as uow:
+        user = await uow.users.get_by_natural_key(username)
+        assert user is not None
+        return user.id
+
+
+def test_a_person_enrols_and_steps_up(alice: TestClient) -> None:
     """Each helper does its step through the application's own routes."""
     app = enrol_totp(alice, PASSWORD)
     step_up(alice, app)
-    asked = alice.post(
-        "/transfers/authorize",
-        json={"amount": {"amount": "5.00", "currency": "EUR"}, "payee": "DE89"},
-    )
-    authorization = confirm_sca(alice, asked.json()["challenge"], app)
 
-    made = alice.post(
-        "/transfers",
-        json={"amount": {"amount": "5.00", "currency": "EUR"}, "payee": "DE89"},
-        headers={"X-Authorization": authorization},
-    )
-
-    assert made.status_code == 200, made.json()
     assert alice.get("/auth/mfa").json()["enabled"] is True
 
 
@@ -173,7 +165,7 @@ def test_the_trail_is_read_as_records(alice: TestClient) -> None:
 def answering(**statuses: int) -> TestClient:
     """A client of an application answering each route with its status.
 
-    ``enrol``, ``confirm``, ``step_up``, ``sca``, ``read``, ``approve``,
+    ``enrol``, ``confirm``, ``step_up``, ``read``, ``approve``,
     ``ask``, ``confirm_act``, and ``read_act``; 200 (201 to ask) unless
     given. The enrolment answers ``RFC_SECRET``.
     """
@@ -189,9 +181,6 @@ def answering(**statuses: int) -> TestClient:
     app.post("/auth/mfa/totp")(lambda: answer("enrol", {"secret": secret}))
     app.post("/auth/mfa/totp/confirm")(lambda: answer("confirm", {}))
     app.post("/auth/step-up")(lambda: answer("step_up", {}))
-    app.post("/auth/sca/{challenge}/confirm")(
-        lambda challenge: answer("sca", {"authorization": f"{challenge}.ok"})
-    )
     app.get("/requests/1")(lambda: answer("read", {"fingerprint": "f-1"}))
 
     @app.post("/requests/1/approve")
@@ -220,14 +209,12 @@ def test_an_approval_reads_the_fingerprint_first(frozen: FrozenClock) -> None:
     assert approved == {"status": "approved", "fingerprint": "f-1"}
 
 
-@SCA_DEPRECATED
 @pytest.mark.parametrize(
     ("refused", "step"),
     [
         ("enrol", "Starting TOTP enrolment"),
         ("confirm", "Confirming TOTP enrolment"),
         ("step_up", "Stepping up"),
-        ("sca", "Confirming the SCA challenge"),
         ("read", "Reading the approval request"),
         ("approve", "Approving the request"),
         ("ask", "Asking for an authorization of the act"),
@@ -246,7 +233,6 @@ def test_a_refused_step_names_itself_and_the_answer(
         "enrol": lambda: enrol_totp(client, PASSWORD),
         "confirm": lambda: enrol_totp(client, PASSWORD),
         "step_up": lambda: step_up(client, app),
-        "sca": lambda: confirm_sca(client, "c-1", app),
         "read": lambda: approve_request(client, "/requests/1"),
         "approve": lambda: approve_request(client, "/requests/1"),
         "ask": lambda: authorize_act(client, "/act", app, json={}),
@@ -316,7 +302,6 @@ def test_auth_confirms_acts_in_tests_only(use_auth: UseAuth) -> None:
         run_async(confirmer.confirm_test_authorization(uuid4(), ["otp"]))
 
 
-@SCA_DEPRECATED
 def test_the_routes_may_be_elsewhere(frozen: FrozenClock) -> None:
     """``prefix`` names where the project mounts them."""
     app = FastAPI()
@@ -327,12 +312,9 @@ def test_the_routes_may_be_elsewhere(frozen: FrozenClock) -> None:
         seen.append("step-up")
         return {}
 
-    app.post("/id/sca/c/confirm")(lambda: {"authorization": "c.ok"})
-
     client = TestClient(app)
     step_up(client, Authenticator(RFC_SECRET), prefix="/id")
 
-    assert confirm_sca(client, "c", Authenticator(RFC_SECRET), prefix="/id") == "c.ok"
     assert seen == ["step-up"]
 
 

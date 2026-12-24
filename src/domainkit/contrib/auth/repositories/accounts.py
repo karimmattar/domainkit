@@ -57,7 +57,6 @@ from ..tables import (
     password_history,
     pending_identifiers,
     permissions,
-    sca_challenges,
     step_ups,
     user_link_tables,
 )
@@ -287,7 +286,7 @@ class UserRepository(SqlAlchemyRepository[AbstractBaseUser, UserId]):
 
         Its sessions, personal tokens, refresh tokens, and client
         certificates, its authenticator's secret and recovery codes, its
-        step-ups, its transactions' and acts' authorizations, and the hashes
+        step-ups, its acts' authorizations, and the hashes
         of its last passwords, and its codes: secrets of an account nobody may
         use. The new address or number it held unproved goes too
         (ADR 0153), and its password resets in steps (ADR 0204). Every
@@ -298,7 +297,6 @@ class UserRepository(SqlAlchemyRepository[AbstractBaseUser, UserId]):
         await MfaStore(self.session).remove(user_id)
         for table in (
             step_ups,
-            sca_challenges,
             authorizations,
             password_history,
             auth_codes,

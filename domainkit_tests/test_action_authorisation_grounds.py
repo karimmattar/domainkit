@@ -1,8 +1,9 @@
 """What ADR 0144's open questions turn on, shown on today's code (user report A6).
 
 Each test pins one fact a question of the ADR rests on: how a rule is
-asked, what a phone's step-up lets a session do, what the methods of a
-step-up can tell apart, and what is kept of a phone's approval. They
+asked, what a phone's step-up let a session do (until 3.0 removed it),
+what the methods of a step-up can tell apart, and what is kept of a
+phone's approval. They
 describe the framework as it is; once action authorisations are built,
 the tests of questions 3 to 5 change with it.
 """
@@ -38,13 +39,6 @@ from domainkit_tests.conftest import UseAuth
 from domainkit_tests.gadgets import InMemoryGadgets, make_gadget
 from domainkit_tests.test_auth_stepup import KNOWN, SteppedUpWhen, connection
 from domainkit_tests.test_ciba import PHONE, App, Phone, app, start_push
-from domainkit_tests.test_ciba_step_up import (
-    FREE_TEXT_STEP_UP,
-    approve_last,
-    ask,
-    redeem,
-    web_of,
-)
 from domainkit_tests.test_resources import (
     LOCATION,
     RenameGadget,
@@ -261,32 +255,9 @@ def test_a_rule_that_spends_loses_the_approval_to_a_later_rules_refusal(
 # Question 3: one approval of the page's words opens a window ----------------------
 
 
-@FREE_TEXT_STEP_UP  # Deprecated in 2.4 for what this test shows.
-def test_one_phone_approval_of_the_pages_words_opens_every_guarded_act(
-    app: App,
-) -> None:
-    """The phone shows what the page wrote; the session then acts as it likes.
-
-    ``/payees`` (``StepUp(max_age=5 minutes)``) passes again and again,
-    from another machine with the same token too, until the window ends.
-    """
-    phone = Phone(app(PHONE))
-    web = app()
-    headers = web_of(web)
-
-    started = ask(web, headers, "Show my balance").json()
-    shown = approve_last(phone, started["match_code"])
-    stepped = redeem(web, headers, started["request"])
-    acts = [web.post("/payees", headers=headers).status_code for _ in range(3)]
-    copied = app(("192.0.2.50", 40000)).post("/payees", headers=headers)
-    with clock.freeze_time(clock.now() + timedelta(minutes=5, seconds=1)):
-        later = web.post("/payees", headers=headers)
-
-    assert shown["binding_message"] == "Show my balance"  # All the phone showed.
-    assert stepped.status_code == 200, stepped.json()
-    assert acts == [204, 204, 204]  # An act the phone never named, three times.
-    assert copied.status_code == 204  # The token alone, from elsewhere.
-    assert (later.status_code, later.json()["code"]) == (401, "step_up_required")
+# 2.4 deprecated the phone's approval of the page's words for this, and 3.0
+# removed it (``/app-sign-in/step-up``): one approval opened every guarded
+# act until its window ended, from wherever the token went.
 
 
 # Question 4: a step-up's methods cannot tell the phone apart ----------------------
