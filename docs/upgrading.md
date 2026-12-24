@@ -46,7 +46,8 @@ names its fix. Each change below says what to do.
 
 ### Security notices are on
 
-`AUTH.SECURITY_NOTICES` is on by default
+This changes a default and removes nothing, so 2.x gave no warning of
+it. `AUTH.SECURITY_NOTICES` is on by default
 ([Security notices](auth/logging-in.md#security-notices)): after a
 password reset, a second factor turned on or removed, or an address or
 number replaced, the worker tells the user. It needs

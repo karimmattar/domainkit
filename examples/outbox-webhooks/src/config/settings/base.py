@@ -32,8 +32,9 @@ INSTALLED_DOMAINS = [
 # before the first migrate. Other settings files extend this: AUTH = {**AUTH, ...}.
 AUTH: dict[str, object] = {
     "IDENTIFIERS": ("email", "mobile_number"),
-    # Mail after a password reset or a second factor's change needs
-    # domainkit.contrib.mail installed and a worker: then delete this line
+    # Notices after a password reset, a second factor's change, or to a
+    # replaced address or number need domainkit.contrib.mail installed
+    # and a worker: then delete this line
     # (docs/auth/logging-in.md#security-notices).
     "SECURITY_NOTICES": False,
 }

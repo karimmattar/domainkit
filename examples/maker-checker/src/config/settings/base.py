@@ -36,8 +36,9 @@ AUTH: dict[str, object] = {
     # Makers and approvers confirm each act with a code of their
     # authenticator app (docs/auth/actions.md).
     "MFA": {"ISSUER": "payoutsAPI"},
-    # Mail after a password reset or a second factor's change needs
-    # domainkit.contrib.mail installed and a worker: then delete this line
+    # Notices after a password reset, a second factor's change, or to a
+    # replaced address or number need domainkit.contrib.mail installed
+    # and a worker: then delete this line
     # (docs/auth/logging-in.md#security-notices).
     "SECURITY_NOTICES": False,
 }
