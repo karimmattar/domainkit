@@ -169,6 +169,10 @@ domainkit init billingAPI .         # into the current directory
 `init` writes a new project: settings for local work, tests, and
 production, its routes and ASGI application, `manage.py`, `.env`, a first
 test, a `Dockerfile`, and a CI workflow (`.github/workflows/ci.yml`).
+Since 3.0 its settings turn on signup and password reset in steps
+(`AUTH["STEP_FLOWS"]`,
+[Signup and reset in steps](../auth/logging-in.md#signup-and-reset-in-steps)),
+which the library keeps off.
 
 | Option | What it does |
 | --- | --- |

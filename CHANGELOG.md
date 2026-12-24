@@ -12,6 +12,9 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ### Changed
 
+- Projects that `domainkit init` writes, fintech ones too, turn on
+  signup and password reset in steps (`AUTH["STEP_FLOWS"]`, ADR 0204);
+  the library's default stays off, so existing projects answer as before.
 - Releases may also come from `2.x`, the maintenance branch of the last
   2.x minor, made from `main` before 3.0's first breaking change is merged
   there: a 2.x patch is tagged on its release commit of `2.x`, under the

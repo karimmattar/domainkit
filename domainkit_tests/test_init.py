@@ -20,6 +20,7 @@ from packaging.requirements import Requirement
 from packaging.specifiers import SpecifierSet
 
 import domainkit
+from domainkit.contrib.auth.settings import AuthSettings
 from domainkit.management import (
     CommandError,
     call_command,
@@ -278,6 +279,26 @@ def test_production_settings_come_from_the_environment(tmp_path: Path) -> None:
     assert "domainkit-insecure-" not in with_weak_key.stderr
     # httpx2's own lines name whole URLs, query strings included.
     assert quiet.stdout.split() == ["WARNING", "WARNING"], quiet.stderr
+
+
+@pytest.mark.parametrize("profile", [[], ["--profile", "fintech"]])
+def test_a_new_project_runs_signup_and_reset_in_steps(
+    profile: list[str], tmp_path: Path
+) -> None:
+    """``init`` turns step flows on; the library keeps them off (since 3.0)."""
+    project = tmp_path / "billing"
+    init("billingAPI", str(project), *profile)
+
+    flows = run(
+        project / "src",
+        "-c",
+        "from config.settings.base import AUTH; "
+        "from domainkit.contrib.auth.settings import AuthSettings; "
+        "print(AuthSettings.model_validate(AUTH).STEP_FLOWS.ENABLED)",
+    )
+
+    assert flows.stdout.split() == ["True"], flows.stderr
+    assert AuthSettings().STEP_FLOWS.ENABLED is False
 
 
 def test_production_hardening_can_be_relaxed_from_the_environment(

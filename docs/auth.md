@@ -199,7 +199,7 @@ Each is made once for the settings: `override_settings` makes them again.
 
 | `AUTH["STEP_FLOWS"]` key | Default | Meaning |
 | --- | --- | --- |
-| `ENABLED` | `False` | `/signup` and `/password-reset` also answer a `flow_token` and the `next_step`, and the step routes (`/signup/verify`, `/signup/password`, `/password-reset/verify`, ...) take the token in `X-Flow-Token`. Off: they answer 404, and the one-step routes answer as before. |
+| `ENABLED` | `False` | `/signup` and `/password-reset` also answer a `flow_token` and the `next_step`, and the step routes (`/signup/verify`, `/signup/password`, `/password-reset/verify`, ...) take the token in `X-Flow-Token`. Off: they answer 404, and the one-step routes answer as before. Projects that `domainkit init` writes turn it on (since 3.0). |
 | `SIGNUP_TTL` | 7 days | How long a signup flow, and its pending signup, can be resumed, from 1 hour to 30 days. |
 | `PROVED_TTL` | 24 hours | How long a signup whose code came back waits for its password, from 10 minutes to 7 days, and never past `SIGNUP_TTL`. |
 | `RESEND_AFTER` | 60 seconds | How long a flow waits between two codes it sends, up to 10 minutes; `EMAIL_RATE` counts them too. |
