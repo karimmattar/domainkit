@@ -169,6 +169,12 @@ domainkit init billingAPI .         # into the current directory
 `init` writes a new project: settings for local work, tests, and
 production, its routes and ASGI application, `manage.py`, `.env`, a first
 test, a `Dockerfile`, and a CI workflow (`.github/workflows/ci.yml`).
+Since 3.0 its settings set `AUTH["STEP_FLOWS"]["ENABLED"]`, which the
+library keeps off: once the project mounts signup or password reset
+(`account_router`, which needs messaging, mail and, for numbers,
+notifications), they go in steps
+([Signup and reset in steps](../auth/logging-in.md#signup-and-reset-in-steps)).
+`init` mounts neither.
 
 | Option | What it does |
 | --- | --- |

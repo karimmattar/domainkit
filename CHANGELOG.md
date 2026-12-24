@@ -38,6 +38,11 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   `auth.E113`, which names both fixes: install them, or set
   `"SECURITY_NOTICES": False`. `domainkit init` writes the second
   ([upgrading.md](docs/upgrading.md#security-notices-are-on)).
+- Projects that `domainkit init` writes, fintech ones too, set
+  `AUTH["STEP_FLOWS"]["ENABLED"]` (ADR 0204): once such a project mounts
+  `account_router`'s signup or password reset routes, they answer in
+  steps. `init` mounts neither, and installs no mail. The library's
+  default stays off, so existing projects answer as before.
 
 ### Deprecated
 
