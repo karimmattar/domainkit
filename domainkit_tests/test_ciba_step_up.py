@@ -1,8 +1,8 @@
-"""A signed-in web session asks the phone: a step-up, or a transaction (ADR 0129).
+"""A signed-in web session asks the phone: a transaction (ADR 0129).
 
-The step-up of the page's own words is deprecated in 2.4 (ADR 0144, user
-report A6): it warns once a process. The tests that ask it ignore that
-warning (``FREE_TEXT_STEP_UP``); ``test_ciba_authorizations`` tests it.
+The step-up of the page's own words, deprecated in 2.4 (ADR 0144, user
+report A6), is gone in 3.0: its routes answer 404. A session asks the
+phone to confirm one act (``test_ciba_authorizations``).
 """
 
 from datetime import timedelta
@@ -36,12 +36,6 @@ from domainkit_tests.test_devices_edges import http
 __all__ = ["app"]  # The fixture the tests take.
 
 IBAN = "DE89370400440532013000"
-MESSAGE = "Add payee DE89 3704 0044"
-FREE_TEXT_STEP_UP = pytest.mark.filterwarnings(
-    "ignore:POST /app-sign-in/step-up is deprecated"
-    ":domainkit.deprecation.DomainkitDeprecationWarning"
-)
-"""Ask the deprecated step-up without its warning failing the test."""
 
 
 def web_of(client: TestClient, username: str = "alice") -> dict[str, str]:
@@ -49,16 +43,7 @@ def web_of(client: TestClient, username: str = "alice") -> dict[str, str]:
     return bearer(login(client, username)["access_token"])
 
 
-def ask(client: TestClient, headers: dict[str, str], message: str = MESSAGE) -> Any:  # noqa: ANN401
-    """``POST /app-sign-in/step-up``: the response."""
-    return client.post(
-        "/auth/app-sign-in/step-up", json={"message": message}, headers=headers
-    )
-
-
-def redeem(
-    client: TestClient, headers: dict[str, str], handle: str, what: str = "step-up"
-) -> Any:  # noqa: ANN401 - a response.
+def redeem(client: TestClient, headers: dict[str, str], handle: str, what: str) -> Any:  # noqa: ANN401 - a response.
     """``POST /app-sign-in/{what}/token``: the response."""
     return client.post(
         f"/auth/app-sign-in/{what}/token", json={"request": handle}, headers=headers
@@ -100,72 +85,17 @@ def change_transaction(challenge_id: UUID, *, gone: bool = False) -> None:
     run_async(change())
 
 
-@FREE_TEXT_STEP_UP
-def test_the_phone_steps_the_web_session_up(app: App) -> None:
-    """Asked, shown the message, approved with the number: the session holds hwk."""
-    phone = Phone(app(PHONE))
+def test_the_free_text_step_up_is_gone(app: App) -> None:
+    """3.0 removed ``/app-sign-in/step-up``, its token and its wait: 404."""
+    Phone(app(PHONE))
     web = app()
     headers = web_of(web)
-    before = web.post("/payees", headers=headers)
 
-    unanswered = ask(web, headers).json()["request"]
-    pending = redeem(web, headers, unanswered)
-    started = ask(web, headers)
-    shown = approve_last(phone, started.json()["match_code"])
-    stepped = redeem(web, headers, started.json()["request"])
-    after = web.post("/payees", headers=headers)
-    again = redeem(web, headers, started.json()["request"])
-
-    assert before.status_code == 401
-    assert started.status_code == 200, started.json()
-    assert started.headers["Cache-Control"] == "no-store"
-    assert pending.json()["code"] == "authorization_pending"
-    assert (shown["kind"], shown["binding_message"]) == ("step_up", MESSAGE)
-    assert shown["transaction"] is None
-    assert stepped.status_code == 200, stepped.json()
-    assert stepped.json()["amr"] == ["hwk"]
-    assert after.status_code == 204
-    assert again.json()["code"] == "sign_in_unknown"  # Once.
-
-
-@FREE_TEXT_STEP_UP
-def test_a_step_up_is_only_its_sessions_and_never_a_login(app: App) -> None:
-    """Another session, the sign-in routes, and the transaction route: unknown."""
-    phone = Phone(app(PHONE))
-    web = app()
-    headers = web_of(web)
-    started = ask(web, headers).json()
-    approve_last(phone, started["match_code"])
-
-    other = redeem(web, web_of(web), started["request"])
-    as_login = web.post("/auth/app-sign-in/token", json={"request": started["request"]})
-    as_transaction = redeem(web, headers, started["request"], "transactions")
-    still = redeem(web, headers, started["request"])
-
-    for refused in (other, as_login, as_transaction):
-        assert refused.json()["code"] == "sign_in_unknown"
-    assert still.status_code == 200, still.json()  # None of those spent it.
-
-
-@FREE_TEXT_STEP_UP
-def test_a_step_up_needs_a_phone_to_ask(app: App) -> None:
-    """No bound device: 409; a message the phone cannot show whole: 422."""
-    web = app()
-    create_user("bob")
-    headers = web_of(web, "bob")
-
-    unbound = ask(web, headers)
-    long = ask(web, headers, "x" * 65)
-    control = ask(web, headers, "Pay‮evil")
-    blank = ask(web, headers, "   ")
-    anonymous = web.post("/auth/app-sign-in/step-up", json={"message": MESSAGE})
-
-    assert (unbound.status_code, unbound.json()["code"]) == (409, "phone_unavailable")
-    assert unbound.json()["reason"] == "unbound"  # Since 2.16 (user report A29).
-    assert "retry_at" not in unbound.json()
-    for refused in (long, control, blank):
-        assert refused.status_code == 422
-    assert anonymous.status_code == 401
+    for route in ("step-up", "step-up/token", "step-up/wait"):
+        answer = web.post(
+            f"/auth/app-sign-in/{route}", json={"message": "Pay"}, headers=headers
+        )
+        assert answer.status_code == 404, route
 
 
 def test_staff_acting_as_the_user_ask_no_phone() -> None:

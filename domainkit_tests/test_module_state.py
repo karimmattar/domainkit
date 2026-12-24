@@ -206,7 +206,6 @@ CACHED: Final = frozenset(
         "domainkit.contrib.auth.screens._confusable_letters",
         "domainkit.contrib.auth.screens._top_level_domains",
         "domainkit.contrib.auth.validators._password_list",
-        "domainkit.contrib.ciba.api._warn_free_text_step_up",
         "domainkit.contrib.idempotency.statements._bury",
         "domainkit.contrib.idempotency.statements._sweep",
         "domainkit.contrib.limits.usage._lock_statement",

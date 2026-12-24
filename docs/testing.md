@@ -1353,9 +1353,9 @@ without them. `stub(handler)` sends every call made in its block (and in
 tasks it starts) to `handler`, a function of an `httpx2.Request` that
 returns an `httpx2.Response` ([runtime.md](runtime.md#outgoing-http-calls)).
 A test patches one of the client's names in `domainkit.outbound.client`,
-the module that reads it. A 2.8 test that patches `domainkit.http.client`,
-the client's path until 2.9, still reaches it: a name set there is set
-on the new module ([upgrading.md](upgrading.md#28-to-29)):
+the module that reads it. `domainkit.http.client`, the client's path
+until 2.9, is gone in 3.0: a test that patches it patches the new path
+instead ([upgrading.md](upgrading.md#the-outgoing-clients-28-paths-are-gone)):
 
 ```python
 import httpx2

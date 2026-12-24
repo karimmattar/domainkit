@@ -2,8 +2,8 @@
 
 Internal: ``UnsafeTarget`` is public, from ``domainkit.contrib.webhooks``.
 The shared guard's own names, which 1.x also imported from here, come
-from ``domainkit.http.guard`` since 2.0, and ``domainkit.outbound.guard``
-since 2.9.
+from ``domainkit.outbound.guard`` (``domainkit.http.guard`` from 2.0 to
+2.x).
 
 A subscription's URL is checked when it is saved and again before every
 attempt, by the shared guard (``domainkit.outbound.guard``):
