@@ -20,7 +20,7 @@ An upload is a file a stranger chose. Kept as it came, it can hurt:
 domainkit's uploads take each in turn ([files and uploads](../uploads.md)):
 `save_upload` stores a file under a name it makes up, decides its type
 from its first bytes, stops reading at the size limit, and, for a
-checked type such as `CHECKED_PDF`, reads the whole document, in a
+checked type such as `PDF`, reads the whole document, in a
 process of its own, before anything is kept.
 
 You need a project with `domainkit[sqlite,testing,uploads,documents]`
@@ -69,7 +69,7 @@ Make the new file `src/config/receipts.py`:
 
 from domainkit.http.access import Require
 from domainkit.http.middleware import body_limit
-from domainkit.http.uploads import CHECKED_PDF, IMAGES, save_upload
+from domainkit.http.uploads import IMAGES, PDF, save_upload
 from fastapi import APIRouter, Depends, UploadFile, status
 from pydantic import BaseModel
 
@@ -97,7 +97,7 @@ class ReceiptOut(BaseModel):
 async def upload_receipt(file: UploadFile) -> ReceiptOut:
     """Keep a receipt that is a harmless PDF or a picture, of 2 MB at most."""
     stored = await save_upload(
-        file, types=(CHECKED_PDF, *IMAGES), max_size=MAX_SIZE, directory="receipts"
+        file, types=(PDF, *IMAGES), max_size=MAX_SIZE, directory="receipts"
     )
     return ReceiptOut(
         name=stored.name,
@@ -114,7 +114,7 @@ async def upload_receipt(file: UploadFile) -> ReceiptOut:
 - `types` lists what the route takes. The type comes from the file's
   first bytes. A file of another type is refused with `415
   unsupported_file_type`, whatever its name or its claimed type.
-- `CHECKED_PDF` reads the whole PDF before it is kept, and refuses
+- `PDF` reads the whole PDF before it is kept, and refuses
   JavaScript, actions run on opening, embedded files, and the like, with
   `422 unsafe_file`. A file it cannot read is `422 unreadable_file`.
 - `max_size` stops reading the file at 2 MB: `413 file_too_large`, and
@@ -207,7 +207,7 @@ pytest
 2. `save_upload` reads the first bytes and matches them against the
    types the route takes. The client's `Content-Type` and file name
    choose nothing.
-3. For `CHECKED_PDF`, the file is held in a temporary file, and a new
+3. For `PDF`, the file is held in a temporary file, and a new
    Python process reads it, bounded in memory and CPU time
    (`UPLOAD_CHECKS`). Only a file that passes is stored.
 4. The storage stores the file under a random name in `receipts/`, and

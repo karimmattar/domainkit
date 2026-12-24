@@ -4412,7 +4412,7 @@ description = "A pure-python PDF library capable of splitting, merging, cropping
 optional = true
 python-versions = ">=3.10"
 groups = ["main"]
-markers = "extra == \"documents\""
+markers = "extra == \"uploads\" or extra == \"documents\""
 files = [
     {file = "pypdf-7.2.0-py3-none-any.whl", hash = "sha256:5edb9b033dd55cecead9303370e6854c1a3b979669bde1c46024cde0228405b1"},
     {file = "pypdf-7.2.0.tar.gz", hash = "sha256:b2c637b6f0be3def1f762fd8be20118736bafdffc75badab80db003d7a9ed110"},
@@ -5905,7 +5905,7 @@ sqlite = ["aiosqlite"]
 testing = ["anyio", "httpx2", "pytest"]
 tracing = ["opentelemetry-api"]
 tzdata = ["tzdata"]
-uploads = ["python-multipart"]
+uploads = ["pypdf", "python-multipart"]
 uvicorn = ["uvicorn"]
 uvloop = ["uvloop"]
 webhooks = ["cryptography", "httpx2"]
@@ -5913,4 +5913,4 @@ webhooks = ["cryptography", "httpx2"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.13,<4"
-content-hash = "6164153dd6f38f5f6b5f05fa6a2b43f7816eba4bc61a4df3b4b9bf034167dd35"
+content-hash = "9d3c587b1e46185068e090446a13dac634a0e1bf94470eb7ac765430175b2349"

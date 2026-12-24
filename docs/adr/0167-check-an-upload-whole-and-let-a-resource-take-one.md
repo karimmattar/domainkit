@@ -1,6 +1,6 @@
 # 0167. Check an upload whole before it is kept, and let a resource take one
 
-- Status: Accepted; amended 2026-11-17 (at the end)
+- Status: Accepted; amended 2026-11-17 and 2026-12-24 (at the end)
 - Date: 2026-11-16
 - Amends: [0003](0003-enforced-layer-rules.md), [0040](0040-store-files-under-random-names.md)
 
@@ -428,3 +428,18 @@ project that wrote its checks' refusals the same way got a 500.
 A check refuses with a lazy string as a domain layer does: the answer
 is in the caller's language, its plural form the language's, its
 context kept.
+
+## Amendment (2026-12-24): `PDF` checks in 3.0
+
+The second option above said 3.0 may make the checked type the default.
+3.0 does: a route that takes a PDF should not take one with a script
+unless it says so.
+
+- `PDF` is the checked type; `CHECKED_PDF` stays as the same object, so
+  routes that opted in need no change.
+- The first-bytes type is `UNCHECKED_PDF`. 2.17 adds it, so a project
+  can keep 2.x's behaviour for a route before it upgrades.
+- pypdf joins the `uploads` extra, since `PDF` needs it; a check without
+  it names that extra, and `UNCHECKED_PDF`. lxml stays in `documents`.
+- A major changes defaults (versioning.md); the guide lists what the
+  check refuses.

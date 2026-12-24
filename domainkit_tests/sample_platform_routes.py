@@ -25,7 +25,7 @@ from domainkit.contrib.auth.authentication import BaseAuthentication, Credential
 from domainkit.contrib.auth.models import AbstractBaseUser
 from domainkit.ddd import NotFound
 from domainkit.http.ratelimit import Throttle
-from domainkit.http.uploads import IMAGES, PDF, save_upload, serve
+from domainkit.http.uploads import IMAGES, UNCHECKED_PDF, save_upload, serve
 from domainkit.i18n import get_language
 
 ACTOR_HEADER: Final = "X-Test-Actor"
@@ -301,7 +301,7 @@ async def upload(file: UploadFile) -> dict[str, object]:
     """Keep an image or a PDF of up to 1,024 bytes."""
     stored = await save_upload(
         file,
-        types=(*IMAGES, PDF),
+        types=(*IMAGES, UNCHECKED_PDF),
         max_size=1024,
         storage="uploads",
         directory="avatars",

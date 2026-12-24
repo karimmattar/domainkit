@@ -12,6 +12,13 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ### Changed
 
+- **Breaking:** `domainkit.http.uploads.PDF` checks the whole file, as
+  `CHECKED_PDF` did (ADR 0167): a route that lists it refuses encrypted
+  PDFs, scripts, actions, embedded files, XFA forms, and PDFs a strict
+  reader cannot read, before anything is stored. `CHECKED_PDF` stays, the
+  same object. `UNCHECKED_PDF` reads the first bytes only, as `PDF` did.
+  pypdf joins the `uploads` extra, which `PDF` needs
+  ([upgrading.md](docs/upgrading.md#pdf-checks-the-whole-file)).
 - Releases may also come from `2.x`, the maintenance branch of the last
   2.x minor, made from `main` before 3.0's first breaking change is merged
   there: a 2.x patch is tagged on its release commit of `2.x`, under the
