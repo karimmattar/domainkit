@@ -21,6 +21,17 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   them. The domains' source is read for the names, as the layer rules
   read imports: nothing is imported.
 
+### Fixed
+
+- `fill_docx(isolate=True)` and `afill_docx(isolate=True)` balance a
+  value's own isolates before isolating it: a POP DIRECTIONAL ISOLATE
+  the value does not open is left out, where it closed the value's
+  isolate early and an override after it turned the rest of the
+  paragraph around, so an Arabic contract showed words in an order the
+  file does not hold; an isolate the value leaves open is closed at its
+  end; and a paragraph separator in a value isolates each part alone.
+  The value's other marks are kept (user report U13).
+
 ### Security
 
 - An application built with `get_asgi_application` serves the routes of
@@ -34,6 +45,16 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   does, and a route whose state it cannot tell leaves its router
   included, as FastAPI serves it. Until upgraded, pin
   `fastapi<0.168.5`.
+
+- `holds_link`, `shows_link` and `check_typed` read a text that holds a
+  right-to-left letter or a mark of direction as a screen lays it out
+  too, left to right and right to left, by the Unicode bidirectional
+  algorithm (UAX #9, which domainkit now implements, conformance tests
+  passed whole): `"\u202emoc.elpmaxe"`, stored reversed behind an
+  override, is shown `example.com` and passed, and invisible
+  right-to-left marks laid `evil.com` out of `com . evil`. Text without
+  such a character is read as before, and a number to call is read as
+  stored (user report A30).
 
 ## [3.0.1] - 2026-12-25
 

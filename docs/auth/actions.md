@@ -321,7 +321,14 @@ AUTH = {"ADMIN_ACTION": True, "AUTHORIZATIONS": {"TYPED_LINKS": "refused"}}
   letters, is one with white space on either side too (`evil ٠ com`),
   but where it touches a digit (`٢٠٢٦`). A cut of
   the text, which the screen may show, is read without these: `i.e.
-  company` cut to `i.e. com…` holds none. It
+  company` cut to `i.e. com…` holds none. *Since 3.1*, text that holds a
+  right-to-left letter or a mark of direction is read as a screen lays it
+  out too, left to right and right to left (the Unicode bidirectional
+  algorithm, UAX #9): an override stored before `moc.elpmaxe` shows
+  `example.com`, and invisible right-to-left marks between `com`, `.` and
+  `evil` show `evil.com` on a right-to-left line; both hold a link. A
+  number to call is read as stored, as a line moves its groups of digits
+  but keeps each one's digits. It
   finds a scheme (`https://`, `tel:`, `mailto:`), an at sign before a
   letter or a digit, an IP address, a name with a top-level domain
   IANA lists or one kept for special use (`evil.example`, also with

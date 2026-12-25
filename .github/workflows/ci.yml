@@ -1245,6 +1245,7 @@ jobs:
               domainkit.contrib.auth.flows.* domainkit.contrib.auth.notices.*
               domainkit.contrib.auth.captcha.* domainkit.contrib.auth.admin_actions.*
               domainkit.contrib.auth.screens.* domainkit.contrib.auth._shown.*
+              domainkit.contrib.auth._bidi.*
           - name: auth-2
             mutants: >-
               domainkit.contrib.auth.devices.*

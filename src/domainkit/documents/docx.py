@@ -266,7 +266,10 @@ def fill_docx(
     POP DIRECTIONAL ISOLATE), as HTML's ``<bdi>`` does: an Arabic name in
     an English sentence, or a Latin one in an Arabic sentence, is laid out
     alone, and never moves the words around it; a direction mark a value
-    holds ends with it. Word and LibreOffice read both marks.
+    holds ends with it. Word and LibreOffice read both marks. Since 3.1 a
+    value's own isolates are balanced first, so that its isolate holds it
+    whole: a ``PDI`` it does not open is left out, and one it leaves open
+    is closed at its end (user report U13).
 
     The work is CPU-bound: in async code, await ``afill_docx``, which
     holds the calls at once to ``DOCUMENTS["DOCX_AT_ONCE"]``.
@@ -540,10 +543,55 @@ PDI: Final = "\u2069"
 
 
 def _isolated(value: str) -> str:
-    """Each line of ``value`` that holds text between ``FSI`` and ``PDI``."""
+    """Each line of ``value`` that holds text between ``FSI`` and ``PDI``.
+
+    A paragraph separator (U+2029, or NEXT LINE) a line holds ends every
+    isolate for UAX #9, as a new paragraph: each piece of the line it
+    splits is isolated alone (since 3.1). Each piece's own isolates are
+    balanced first (``_balanced``), so that the ``PDI`` written after it
+    closes the ``FSI`` written before it.
+    """
     return "\n".join(
-        f"{FSI}{line}{PDI}" if line else line for line in value.split("\n")
+        "".join(
+            f"{FSI}{_balanced(piece)}{PDI}"
+            if piece and piece not in PARAGRAPH_ENDS
+            else piece
+            for piece in PARAGRAPH_END.split(line)
+        )
+        for line in value.split("\n")
     )
+
+
+ISOLATES: Final = frozenset("\u2066\u2067\u2068")
+"""LEFT-TO-RIGHT, RIGHT-TO-LEFT and FIRST STRONG ISOLATE: each opens an isolate."""
+PARAGRAPH_ENDS: Final = frozenset("\u2029\x85")
+"""What ends a paragraph for UAX #9 in a value's line and XML can hold."""
+PARAGRAPH_END: Final = re.compile("([\u2029\x85])")
+
+
+def _balanced(piece: str) -> str:
+    """``piece`` with each ``PDI`` it does not open left out, and its isolates closed.
+
+    A ``PDI`` closes the isolate opened last and not closed yet (UAX #9,
+    BD9): one the piece has not opened would close the ``FSI`` that
+    ``_isolated`` writes before it, and the rest of the piece, its
+    overrides too, would hold for the rest of the paragraph (since 3.1,
+    user report U13). An isolate the piece opens and leaves open is closed
+    at its end, before the ``PDI`` that closes the ``FSI``. Embeddings and
+    overrides need nothing: an isolate's ``PDI`` closes those opened in it.
+    The piece's other marks are kept, as its author wrote them.
+    """
+    kept: list[str] = []
+    opened = 0
+    for char in piece:
+        if char in ISOLATES:
+            opened += 1
+        elif char == PDI:
+            if not opened:
+                continue
+            opened -= 1
+        kept.append(char)
+    return "".join(kept) + PDI * opened
 
 
 @contextmanager
