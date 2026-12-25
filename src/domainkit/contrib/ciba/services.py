@@ -518,7 +518,7 @@ async def _notify(
     domainkit's catalogs translate the defaults, a project's its own.
     The ``on_push`` hooks are told of it (since 3.1).
     """
-    from domainkit.contrib.devices.push import Push, pushed
+    from domainkit.contrib.devices.push import Push, on_push
     from domainkit.contrib.notifications import PushMessage
 
     title, body = _push_text(kind, config)
@@ -534,7 +534,9 @@ async def _notify(
             data=data,
             platform=token.platform,
         ).send(uow)
-    await pushed(Push(user.id, title, body, data, len(tokens), uow))
+    push = Push(user.id, title, body, data, len(tokens), uow)
+    for hook in on_push:
+        await hook.call(push)
 
 
 async def start_qr(

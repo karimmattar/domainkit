@@ -63,7 +63,7 @@ own errors.
 """
 
 
-async def pushed(push: Push) -> None:
+async def _pushed(push: Push) -> None:
     """Tell each ``on_push`` hook of ``push``."""
     for hook in on_push:
         await hook.call(push)
@@ -104,5 +104,5 @@ async def notify_user(
             data=dict(data or {}),
             platform=each.platform,
         ).send(uow)
-    await pushed(Push(user_id, title, body, dict(data or {}), len(held), uow))
+    await _pushed(Push(user_id, title, body, dict(data or {}), len(held), uow))
     return len(held)
