@@ -748,7 +748,13 @@ document, rendered by Gotenberg:
   value between U+2068 FIRST STRONG ISOLATE and U+2069 POP DIRECTIONAL
   ISOLATE, as HTML's `<bdi>` does: the value is laid out alone, in the
   direction of its first strong letter, and a direction mark it holds
-  ends with it. Word and LibreOffice read both marks.
+  ends with it. Word and LibreOffice read both marks. *Since 3.1* a
+  value's own isolates are balanced first: a POP DIRECTIONAL ISOLATE it
+  does not open is left out, as it would close the value's isolate early
+  and let an override after it turn the rest of the paragraph around, and
+  an isolate it leaves open is closed at its end. Its other marks are
+  kept. A paragraph separator in a value ends every isolate, so each part
+  it splits is isolated alone.
 - Over a PDF, render the Arabic text as the overlay, as above.
 
 ## Errors and refusals

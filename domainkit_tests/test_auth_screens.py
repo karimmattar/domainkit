@@ -602,6 +602,74 @@ def test_text_a_reader_takes_for_a_link_is_read_as_one(text: str) -> None:
     assert holds_link(text)
 
 
+SHOWN_AS_LINKS: Final = (
+    "\u202emoc.elpmaxe",
+    "pay at \u202emoc\u202c.evil",
+    "\u202emoc[.]elpmaxe",
+    "\u202bcom\u200f.\u200fevil\u202c",
+    "\u200fcom\u200f.\u200fevil",
+    "\u061ccom\u061c.\u061cevil",
+    "\u2067com\u200f.\u200fevil\u2069 to renew",
+)
+"""Text stored in one order and shown in another: an override reverses what it
+holds, and a right-to-left line moves the runs its invisible marks of
+direction part (user report A30)."""
+MIXED_PROSE: Final = (
+    "\u0634\u0631\u0643\u0629 Acme Co. \u0627\u0644\u0642\u0627\u0647\u0631\u0629",
+    "\u0628\u0646\u0643 \u0645\u0635\u0631 Banque Misr S.A.E. \u0641\u0631\u0639",
+    "\u062f. \u0623\u062d\u0645\u062f Dr. Ahmed \u0645\u062f\u064a\u0631",
+    (
+        "\u0627\u0644\u0645\u0644\u0641 report.docx \u0625\u0644\u0649 "
+        "\u0627\u0644\u0639\u0645\u064a\u0644"
+    ),
+    (
+        "\u0646\u0633\u062e\u0629 v1.2 \u0645\u0646 "
+        "\u0627\u0644\u0628\u0631\u0646\u0627\u0645\u062c"
+    ),
+    "Banque Misr S.A.E.-branch \u0641\u0631\u0639",
+    "\u202bMr. Smith \u0648 Ltd. \u0627\u0644\u0642\u0627\u0647\u0631\u0629\u202c",
+    "\u2067\u0633\u0644\u0645\u0649\u2069 signed No. 12",
+)
+"""Arabic notes holding Latin names, abbreviations and files, and names
+isolated or embedded as a screen lays them out: no line shows a link."""
+
+
+@pytest.mark.parametrize("text", SHOWN_AS_LINKS)
+def test_a_link_is_read_as_a_screen_shows_it_not_as_stored(
+    use_auth: UseAuth, text: str
+) -> None:
+    """Laid out left to right and right to left, as UAX #9 lays out a line.
+
+    Where it is typed, shown, or read off a group's name (since 3.1, user
+    report A30).
+    """
+    use_auth(AUTHORIZATIONS={"TYPED_LINKS": "refused"})
+
+    assert holds_link(text)
+    assert shows_link(text)
+    with pytest.raises(LinkNotShown):
+        check_typed(text)
+
+
+@pytest.mark.parametrize("text", MIXED_PROSE)
+def test_right_to_left_prose_shows_no_link_it_does_not_hold(text: str) -> None:
+    """Its layout moves whole words and their stops, and makes no name of them."""
+    assert not holds_link(text)
+    assert not shows_link(text)
+
+
+def test_a_number_to_call_is_read_as_stored() -> None:
+    """A right-to-left line moves groups of digits, never the digits of one.
+
+    So the digits a number holds are read as typed, and an amount in an
+    Arabic note is no number to call.
+    """
+    assert holds_link("\u0627\u062a\u0635\u0644 +20 100 123 4567")
+    assert not holds_link(
+        "\u0627\u0644\u0645\u0628\u0644\u063a 12 500 000 EGP \u0641\u0642\u0637"
+    )
+
+
 def test_typed_text_with_a_link_is_refused_as_the_setting_says(
     use_auth: UseAuth,
 ) -> None:
@@ -1114,13 +1182,14 @@ def test_a_short_name_is_checked_as_a_screen_prints_it(
     Read as a person reads it, ``evil.com`` and the mark make one word;
     printed, a backslash and the mark's code follow ``evil.com``, which a
     phone links. Shorter than a cut, it is read whole as printed (review
-    of user report A17).
+    of user report A17). Since 3.1 an isolate is read as a right-to-left
+    line lays it out too, ``loginevil.com``, which holds a link (A30).
     """
     use_auth(AUTHORIZATIONS={"TYPED_LINKS": "refused"})
     name = f"evil.com{mark}login"
     item = group_item(name, GROUP_ID, 1)
 
-    assert not holds_link(name)
+    assert holds_link(name) is (mark == "\u2066")
     with pytest.raises(LinkNotShown):
         check_typed(name)
     with pytest.raises(LinkNotShown):

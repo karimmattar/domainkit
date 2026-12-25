@@ -47,6 +47,7 @@ from domainkit.ddd import BusinessRuleViolation
 from domainkit.i18n import ngettext, pgettext
 from domainkit.utils.text import IGNORABLE
 
+from . import _bidi
 from .repositories.authorizations import DETAIL_MAX_LENGTH, MAX_DETAILS
 from .settings import auth_settings
 
@@ -354,7 +355,11 @@ def holds_link(text: str, *, numbers: bool = True) -> bool:
     top-level domain only at its end: ``page 2 . co-signer`` holds none,
     where ``2.co-signer`` and ``evil . com`` hold one. Since 2.11, an
     address ends at a middle dot (``10.0.0.1\u00b75``), as a phone's linker
-    ends it, and a heavy plus sign (``\u2795``) reads as a plus.
+    ends it, and a heavy plus sign (``\u2795``) reads as a plus. Since 3.1,
+    a text that holds a right-to-left letter or a mark of direction is read
+    as a line lays it out too, left to right and right to left (UAX #9,
+    user report A30): ``"\u202emoc.elpmaxe"`` is shown, and read,
+    ``example.com``. A number to call is read as stored.
 
     ``numbers=False`` (since 2.10), for text whose digits are a licence's
     or a file's number (``No. 123 456 789``): seven digits or more are
@@ -419,6 +424,24 @@ def _holds_link(text: str, *, spaced: bool, numbers: bool = True) -> bool:
     seen = _as_read(text)
     if len(seen) > READ_AT_MOST:
         return True
+    if _links_in(text, seen, spaced=spaced) or _calls(seen, numbers=numbers):
+        return True
+    return _bidi.moves(text) and any(
+        _links_in(each, _as_read(each), spaced=spaced)
+        for each in dict.fromkeys(_bidi.shown(text, rtl=rtl) for rtl in (False, True))
+        if each != text
+    )
+
+
+def _links_in(text: str, seen: str, *, spaced: bool) -> bool:
+    """Whether ``text``, read as ``seen``, holds a link or an address.
+
+    Read as stored, then, for a text a direction may lay out otherwise, as
+    a left-to-right line and a right-to-left one show it (since 3.1, user
+    report A30): ``"\u202emoc.elpmaxe"`` is shown ``example.com``. A number
+    to call is read as stored alone: a right-to-left line moves groups of
+    digits, never the digits of one, so it shows the digits it stores.
+    """
     plain = _plain(seen)
     joined = _plain(seen, spaced=True) if spaced else plain
     readings = dict.fromkeys((plain, joined))
@@ -429,7 +452,6 @@ def _holds_link(text: str, *, spaced: bool, numbers: bool = True) -> bool:
         or any(_is_ipv4(found[1]) for each in readings for found in IPV4.finditer(each))
         or any(_is_domain(labels) for labels in _names(plain))
         or any(_is_domain(labels, hyphen=False) for labels in _names(joined))
-        or _calls(seen, numbers=numbers)
     )
 
 

@@ -28,6 +28,7 @@ import pytest
 from lxml import etree
 
 from domainkit.conf import override_settings
+from domainkit.contrib.auth._bidi import Layout
 from domainkit.documents import (
     ArchiveLimits,
     DocumentError,
@@ -282,6 +283,38 @@ def test_values_may_be_isolated_in_their_direction() -> None:
         "Dear \u2068سلمى\u202e\u2069, of \u206812 Nile St.\u2069\n\n\u2068Cairo\u2069."
     ]
     assert paragraphs(plain) == ["Dear سلمى."]
+
+
+def test_a_value_s_own_pdi_never_closes_the_isolate_around_it() -> None:
+    """Its isolates are balanced first: the isolate holds it all (user report U13).
+
+    A ``PDI`` the value does not open is left out, so its override ends
+    with it; an isolate it leaves open is closed before the value ends;
+    its matched isolates and other marks are kept; a paragraph separator
+    a line holds ends every isolate, so each piece is isolated alone. Laid
+    out as UAX #9 lays out the paragraph, the words after the value keep
+    their place.
+    """
+    filled = fill_docx(
+        docx(runs("Dear {{name}}, welcome. {{open}}{{kept}}{{pieces}}")),
+        {
+            "name": "\u0633\u0644\u0645\u0649\u2069\u202eevil",
+            "open": "a\u2067b",
+            "kept": "a\u2067b\u2069c\u200f",
+            "pieces": "x\u2029\u2069y",
+        },
+        isolate=True,
+    )
+    (paragraph,) = paragraphs(filled)
+
+    assert paragraph == (
+        "Dear \u2068\u0633\u0644\u0645\u0649\u202eevil\u2069, welcome. "
+        "\u2068a\u2067b\u2069\u2069\u2068a\u2067b\u2069c\u200f\u2069"
+        "\u2068x\u2069\u2029\u2068y\u2069"
+    )
+    layout = Layout(paragraph, 0)
+    after = paragraph.index(", welcome.")
+    assert layout.levels[after : after + len(", welcome.")] == [0] * 10
 
 
 def test_values_are_text_never_markup() -> None:
