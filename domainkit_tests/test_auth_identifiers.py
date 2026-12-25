@@ -287,9 +287,9 @@ def test_an_update_keeps_an_identifier_a_user_logs_in_with(
     ended nor refused. Without ``AUTH.IDENTIFIERS``, or for a user who held
     none of them, any one of the three is kept, as before.
     """
+    use_auth()  # First: a user made before the models are set up is not mapped.
     user = User.create(password=HASH, mobile_number="+33612345678", email="a@b.example")
     legacy = User.create(password=HASH, email="e@f.example")
-    use_auth()
     user.update(mobile_number=None)
     assert user.mobile_number is None
 
