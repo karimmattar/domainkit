@@ -21,6 +21,20 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   them. The domains' source is read for the names, as the layer rules
   read imports: nothing is imported.
 
+### Security
+
+- An application built with `get_asgi_application` serves the routes of
+  included routers at their full paths, with the dependencies of every
+  router they are included through, on FastAPI 0.168.5 (released
+  2026-12-25). That release works out a route's prefixes and
+  dependencies only when a request matches it, and flattening (ADR 0060)
+  served the route as its router declared it: a route included at
+  `/admin` with a staff check answered at its own path, without the
+  check. Flattening asks FastAPI for the route's state, as matching
+  does, and a route whose state it cannot tell leaves its router
+  included, as FastAPI serves it. Until upgraded, pin
+  `fastapi<0.168.5`.
+
 ## [3.0.1] - 2026-12-25
 
 A patch with nothing to change: `check` names the new path of an import
