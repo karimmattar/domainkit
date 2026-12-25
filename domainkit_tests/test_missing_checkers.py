@@ -13,7 +13,7 @@ import pytest
 from domainkit.architecture import iter_names
 from domainkit.conf import UNSET, override_settings
 from domainkit.management import call_command
-from domainkit.management.commands.check import missing_checkers
+from domainkit.management.commands.check import _installed, missing_checkers
 from domainkit_tests.conftest import MakePackage
 
 
@@ -184,3 +184,39 @@ def test_check_warns_and_the_warning_can_be_silenced(
         "System check identified no issues (1 silenced). "
         "Domains: claims, contenttypes.\n"
     )
+
+
+@pytest.mark.usefixtures("no_pypdf")
+def test_a_module_is_named_once_and_only_domainkits_names_count(
+    make_package: MakePackage,
+) -> None:
+    """A module naming ``PDF`` twice is listed once; another library's is not."""
+    make_package(
+        "mixed",
+        {
+            "twice.py": (
+                "from domainkit.http import uploads\n"
+                "from domainkit.http.uploads import PDF\n"
+                "TYPES = (PDF, uploads.PDF)\n"
+            ),
+            "other.py": (
+                "import reportlab\nfrom fpdf import PDF\nKIND = reportlab.PDF\n"
+            ),
+        },
+    )
+
+    (pdf,) = missing_checkers(["mixed"])
+
+    assert "every one that mixed.twice accepts" in pdf.message
+
+
+def test_a_library_whose_package_is_missing_is_not_installed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``lxml.etree`` with no ``lxml`` at all: looking for it raises, which means no."""
+    monkeypatch.setitem(sys.modules, "lxml", None)
+    monkeypatch.delitem(sys.modules, "lxml.etree", raising=False)
+
+    assert not _installed("lxml.etree")
+    assert not _installed("domainkit_no_such_library")
+    assert _installed("pypdf")
