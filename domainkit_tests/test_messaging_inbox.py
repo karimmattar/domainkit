@@ -35,6 +35,7 @@ from domainkit.contrib.messaging import (
 )
 from domainkit.contrib.messaging.outbox import message_row
 from domainkit.contrib.messaging.registry import CHAIN, dump_event, qualified_name
+from domainkit.contrib.messaging.retry import RunLater
 from domainkit.contrib.messaging.runs import (
     Run,
     prune_statement,
@@ -43,7 +44,7 @@ from domainkit.contrib.messaging.runs import (
 )
 from domainkit.contrib.messaging.tables import CANCELLED, DEAD, DONE, PENDING, messages
 from domainkit.contrib.messaging.tables import inbox as inbox_table
-from domainkit.contrib.messaging.worker import Claimed
+from domainkit.contrib.messaging.worker import Claimed, UnknownTarget
 from domainkit.db import connections
 from domainkit.ddd import DuplicateValue, event_bus
 from domainkit.exceptions import ImproperlyConfigured
@@ -719,6 +720,58 @@ async def test_a_run_that_fails_after_losing_its_lease_neither_retries_nor_repor
             "ran: another worker took it over and runs it"
         )
     ]
+
+
+@pytest.mark.usefixtures("tables")
+async def test_a_message_given_back_after_losing_its_lease_is_superseded(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Held back by its rate, waiting for a deploy, or run later: not this run's.
+
+    Its release finds the message taken over, so the outcome is the
+    lease's, and nothing says it runs again (DK-01).
+    """
+    worker = slow_worker()
+
+    async def taken_over(*args: object, **kwargs: object) -> bool:
+        return False
+
+    async def held_back(*args: object) -> float:
+        return 5.0
+
+    worker._finish = taken_over  # type: ignore[method-assign]
+    worker._throttle = held_back  # type: ignore[method-assign]
+    message = Claimed(
+        id=uuid.uuid4(),
+        kind="task",
+        target="tests.inbox.rated_credit",
+        payload={"number": 1},
+        headers={},
+        attempts=1,
+        max_attempts=5,
+        lock_id=uuid.uuid4(),
+    )
+
+    with caplog.at_level(logging.INFO, "domainkit.contrib.messaging.worker"):
+        outcomes = [
+            await worker._run(message, 0.0),
+            await worker._later(message, RunLater(1)),
+            await worker._wait_for_target(
+                message, UnknownTarget("not here"), datetime.now(UTC)
+            ),
+        ]
+
+    assert outcomes == ["superseded"] * 3
+    assert (
+        caplog.messages
+        == [
+            (
+                f"task tests.inbox.rated_credit (message {message.id}) lost its lease "
+                "while it ran: another worker took it over and runs it"
+            )
+        ]
+        * 3
+    )
 
 
 @pytest.mark.usefixtures("tables")
