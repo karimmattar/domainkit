@@ -1707,3 +1707,36 @@ msgstr "احتفظ باسم مستخدم أو عنوان بريد إلكترون
 
 msgid "Keep one of these, which the user logs in with: {fields}."
 msgstr "احتفظ بواحد مما يلي، فبه يسجّل المستخدم دخوله: {fields}."
+
+msgid "Use at most {length} characters."
+msgstr "يجب ألا يزيد عدد الأحرف على {length}."
+
+msgid "Use at least {length} characters."
+msgstr "يجب ألا يقل عدد الأحرف عن {length}."
+
+msgid "Enter a value in the expected format."
+msgstr "أدخل قيمة بالصيغة المطلوبة."
+
+msgid "Use {min} or more."
+msgstr "استخدم {min} أو أكثر."
+
+msgid "Use {max} or less."
+msgstr "استخدم {max} أو أقل."
+
+msgid "Enter a valid IP address."
+msgstr "أدخل عنوان IP صالحًا."
+
+msgid "Enter a valid IPv{version} address."
+msgstr "أدخل عنوان IPv{version} صالحًا."
+
+msgid "Enter a date that has passed."
+msgstr "أدخل تاريخًا قد مضى."
+
+msgid "Enter a date at least {years} years ago."
+msgstr "أدخل تاريخًا مضى عليه {years} سنة على الأقل."
+
+msgid "Enter a date at most {years} years ago."
+msgstr "أدخل تاريخًا مضى عليه {years} سنة على الأكثر."
+
+msgid "Choose one of the values offered."
+msgstr "اختر إحدى القيم المعروضة."

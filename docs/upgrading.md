@@ -42,7 +42,7 @@ published), with each section below.
 
 3.1 changes no table and no setting's default: there is no migration to
 make. A few checks read more than they did, so they may refuse what 3.0
-took:
+took, and what a client reads may differ:
 
 - **A placeholder in a Word field is unseen.** `Placeholders.unseen`
   names a placeholder in a field's code or shown result, which a reader
@@ -52,6 +52,12 @@ took:
 - **A PDF page with null resources is taken.** `PdfCheck` and
   `overlay_pdf` read a null `/Resources` as none, and take the page,
   where 2.16 and 3.0 refused it.
+- **A marker's refusal is in the caller's language, and its field error
+  says the problem alone.** `errors[].msg` of a 422 `invalid_field`
+  answer is `Use 0 or more.`, where it was `stock: Use 0 or more.`, and
+  both it and the detail follow `Accept-Language`. A client that read
+  the field's name out of the message reads `errors[].loc` instead
+  ([What a refusal looks like](validation.md#what-a-refusal-looks-like)).
 
 ## 2.17 to 3.0
 

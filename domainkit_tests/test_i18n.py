@@ -575,7 +575,7 @@ def test_a_domain_refuses_with_a_lazy_string() -> None:
 
     @app.get("/field")
     async def field() -> None:
-        raise InvalidField(invalid, field="sku")  # type: ignore[arg-type]
+        raise InvalidField(invalid, field="sku")
 
     client = TestClient(app)
     english = client.get("/refused")

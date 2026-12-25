@@ -70,6 +70,18 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   seen. A project that refuses a template with `unseen` names refuses
   these too, where each had to parse the parts again (user report U14).
 
+### Changed
+
+- A built-in marker's refusal (`MaxLength`, `MinLength`, `Pattern`,
+  `Range`, `IPAddressFormat`, `Age`, `OneOf`) is in the caller's
+  language, as every other refusal is: its words are in domainkit's
+  catalogs, Arabic included, and made when the answer is. The error
+  under the field (`errors[].msg`) says the problem alone, as
+  pydantic's do: `Use 0 or more.`, where it was `stock: Use 0 or
+  more.`; the detail still names the field first. `InvalidField` has
+  a `problem`, the message without the field's name, and takes one
+  (user report A28).
+
 ### Security
 
 - An application built with `get_asgi_application` serves the routes of
