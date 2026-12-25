@@ -10,6 +10,28 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- `check` names the new path when code still imports one 3.0 removed:
+  an import of `domainkit.http.client` (or `domainkit.http.guard`) is
+  refused with "domainkit.http.client was removed in domainkit 3.0:
+  import domainkit.outbound.client instead", or, in a layer that may not
+  call out, says the new path is refused there too, where
+  `architecture.E001` said only that the layer "must not use domainkit".
+- `architecture.E001` no longer refuses the package a `from` import takes
+  a module from when the module itself is allowed: `from domainkit import
+  clock` in a domain layer, `from domainkit.i18n import lazy`, or `from
+  domainkit.http import uploads` in an infrastructure layer. The package
+  is still listed with a name taken from it that breaks a rule, and
+  `from domainkit import *` still counts as all of it (DK-02).
+- A worker whose run lost its lease, and then failed, logs that it lost
+  its lease (outcome `superseded`) instead of "retrying" or
+  "Dead-lettered", and reports no error: the worker that took the message
+  over decides what becomes of it, and may have finished it. The same
+  holds for a run held back by its task's `rate`, waiting for a deploy
+  (`UNKNOWN_TARGET_GRACE`), or giving its message back with `RunLater`
+  (DK-01).
+
 ## [3.0.0] - 2026-12-24
 
 3.0.0 is a major release: it removes what 2.x deprecated, and makes

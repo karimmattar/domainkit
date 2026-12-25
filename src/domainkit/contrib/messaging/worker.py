@@ -1017,13 +1017,14 @@ class Worker:
         if spec is not None and spec.rate is not None:
             delay = await self._throttle(spec, spec.rate)
             if delay is not None:
-                await self._release(
+                if not await self._release(
                     message,
                     status=PENDING,
                     attempts=messages.c.attempts - 1,
                     available_at=dbclock.at(self.dialect, delay),
                     started_at=None,
-                )
+                ):
+                    return self._superseded(message)
                 return THROTTLED
         timeout = self.config.TASK_TIMEOUT
         if spec is not None and spec.timeout is not None:
@@ -1084,13 +1085,14 @@ class Worker:
         Not a failure: logged at INFO, without a traceback, and not
         reported. Its last error stays as it was.
         """
-        await self._release(
+        if not await self._release(
             message,
             status=PENDING,
             attempts=messages.c.attempts - 1,
             available_at=dbclock.at(self.dialect, later.after),
             started_at=None,
-        )
+        ):
+            return self._superseded(message)
         logger.info(
             "%s %s runs again in %gs: %s",
             message.kind.capitalize(),
@@ -1150,7 +1152,7 @@ class Worker:
             self.config.RETRY_MAX_SECONDS,
             left,
         )
-        await self._release(
+        if not await self._release(
             message,
             status=PENDING,
             attempts=messages.c.attempts - 1,
@@ -1158,7 +1160,8 @@ class Worker:
             started_at=None,
             last_error=f"{type(exc).__name__}: {exc}"[:_ERROR_LENGTH],
             headers={**message.headers, UNKNOWN_SINCE: since.isoformat()},
-        )
+        ):
+            return self._superseded(message)
         logger.warning(
             "%s %s (message %s): %s Waiting for a worker that knows it (a deploy "
             "rolling out?); trying again in %.1fs, dead-lettered after %s",
@@ -1347,6 +1350,9 @@ class Worker:
     ) -> str:
         """Schedule a retry, or dead-letter and report; return the outcome.
 
+        Neither when this run lost its lease meanwhile: the worker that took
+        the message over runs it, and may have finished it (DK-01).
+
         The delay comes from the task's ``backoff``, or ``MESSAGING``'s. A
         ``sensitive`` task's arguments are blanked when it dies, and so are
         those of a chain's step after one (``SENSITIVE``), with its error
@@ -1359,13 +1365,14 @@ class Worker:
             if _sensitive(message, spec):
                 headers = _without_sighting(message.headers)
                 blanked = {"payload": {}, "headers": {**headers, BLANKED: True}}
-            await self._release(
+            if not await self._release(
                 message,
                 status=DEAD,
                 finished_at=dbclock.now(self.dialect),
                 last_error=error,
                 **blanked,
-            )
+            ):
+                return self._superseded(message)
             logger.error(
                 "Dead-lettered %s %s (message %s) after %d attempts",
                 message.kind,
@@ -1380,13 +1387,14 @@ class Worker:
             delay = spec.backoff.delay(message.attempts)
         else:
             delay = backoff(message.attempts, self.config)
-        await self._release(
+        if not await self._release(
             message,
             status=PENDING,
             available_at=dbclock.at(self.dialect, delay),
             last_error=error,
             started_at=None,
-        )
+        ):
+            return self._superseded(message)
         logger.warning(
             "%s %s (message %s) failed (attempt %d of %d); retrying in %.1fs",
             message.kind,
@@ -1424,12 +1432,14 @@ class Worker:
                 exc_info=exc,
             )
 
-    async def _release(self, message: Claimed, **values: object) -> None:
+    async def _release(self, message: Claimed, **values: object) -> bool:
         """Update ``message`` unless another worker reclaimed it meanwhile.
 
-        A message dead-lettered lets the next message of its key run.
+        A message dead-lettered lets the next message of its key run. Return
+        whether this run still held it: if not, the worker that took it over
+        decides what becomes of it, and this run's outcome is ``SUPERSEDED``.
         """
-        await self._finish(message, values)
+        return await self._finish(message, values)
 
     async def _schedule(self) -> None:
         """Queue the periodic tasks (``schedule_periodic``); never raise.

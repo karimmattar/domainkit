@@ -660,6 +660,67 @@ async def test_a_run_that_finishes_after_losing_its_lease_changes_nothing(
     assert (await events_rows())[0]["status"] == DONE
 
 
+@pytest.mark.parametrize("attempts", [5, 1], ids=["retry", "dead-letter"])
+@pytest.mark.usefixtures("tables")
+async def test_a_run_that_fails_after_losing_its_lease_neither_retries_nor_reports(
+    subscribed: Callable[[Callable[..., Any]], None],
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    attempts: int,
+) -> None:
+    """Another worker finished the message: the stale run's failure is no outcome.
+
+    3.0.0 logged "retrying" or "Dead-lettered", and reported the error, for
+    a run whose release found the message taken over (DK-01).
+    """
+    reported: list[BaseException] = []
+    monkeypatch.setattr(
+        "domainkit.contrib.messaging.worker.report_error",
+        lambda exc, **context: reported.append(exc),
+    )
+
+    entered, release = asyncio.Event(), asyncio.Event()
+    calls: list[int] = []
+
+    async def slow(event: NoteWritten) -> None:
+        calls.append(len(calls) + 1)
+        if len(calls) == 1:  # The stale run: blocked, then it fails.
+            # Its claim has its attempts; the run that takes it over has more.
+            async with connections.engine().begin() as connection:
+                await connection.execute(update(messages).values(max_attempts=5))
+            entered.set()
+            await release.wait()
+            raise RuntimeError("the stale run fails")
+
+    subscribed(slow)
+    await publish_note_written()
+    async with connections.engine().begin() as connection:
+        await connection.execute(update(messages).values(max_attempts=attempts))
+    superseded = outcomes("superseded")
+
+    with caplog.at_level(logging.INFO, "domainkit.contrib.messaging.worker"):
+        stale = asyncio.create_task(slow_worker().run_once())
+        try:
+            await within(entered.wait())
+            await expire_locks()
+            assert await slow_worker().run_once() == 1  # Taken over and done.
+        finally:
+            release.set()
+            await within(stale)
+
+    assert calls == [1, 2]
+    (row,) = await events_rows()
+    assert (row["status"], row["last_error"]) == (DONE, None)
+    assert outcomes("superseded") == superseded + 1
+    assert reported == []
+    assert [r.getMessage() for r in caplog.records if r.levelno >= logging.INFO] == [
+        (
+            f"event {row['target']} (message {row['id']}) lost its lease while it "
+            "ran: another worker took it over and runs it"
+        )
+    ]
+
+
 @pytest.mark.usefixtures("tables")
 async def test_a_commit_renews_the_lease(
     subscribed: Callable[[Callable[..., Any]], None],
