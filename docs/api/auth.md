@@ -585,7 +585,10 @@ Passkeys, their challenges, and bound devices.
 
 Push notifications to a user: to every app of theirs that gave a token.
 
+- `Push`: A push to a user, queued to each of their apps that gave a token.
+- `PushHook`: What is told of a push as it is queued.
 - `notify_user`: Queue a notification to each of the user's tokens; how many.
+- `on_push`: Register what hears a push to a user as it is queued (since 3.1).
 
 ## `domainkit.contrib.auth.integration`
 

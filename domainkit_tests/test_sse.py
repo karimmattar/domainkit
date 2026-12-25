@@ -22,6 +22,7 @@ from domainkit.http import get_asgi_application, sse
 from domainkit.http.live import GONE, LIFETIME, LONG_LIVED, REAUTHENTICATE, Slots
 from domainkit.http.middleware import RequestBodyTooLarge
 from domainkit.http.sse import (
+    Comment,
     EventSourceResponse,
     ServerSentEvent,
     comment,
@@ -294,6 +295,21 @@ async def test_a_full_process_refuses_streams_with_503(
     assert json.loads(client.body())["code"] == "too_many_connections"
     assert (slots.open, slots.callers) == (1, {holder: 1})
     assert f"Refused a live connection: {cap} is reached" in caplog.messages
+
+
+@pytest.mark.anyio
+async def test_a_source_sends_comments_among_its_events() -> None:
+    """A ``Comment`` goes out where the source yields it (since 3.1)."""
+
+    async def source() -> AsyncIterator[Comment | ServerSentEvent | str]:
+        yield Comment("one\ntwo")
+        yield ServerSentEvent("a", event="e")
+        yield "b"
+
+    client = Client()
+    await client.serve(EventSourceResponse(source()))
+
+    assert client.body() == b": one\n: two\n\nevent: e\ndata: a\n\ndata: b\n\n"
 
 
 @pytest.mark.anyio

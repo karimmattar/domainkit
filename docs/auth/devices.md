@@ -585,6 +585,32 @@ connection is taken, so a use case may notify under a lock it holds
 ([locks](../databases.md#locks)). A token that its service no longer knows is
 forgotten when the worker learns so (`PushTokenExpired`).
 
+New in 3.1: each push to a user, `notify_user`'s and the framework's own
+(a CIBA request's), is told to the `on_push` hooks as it is queued, with
+the user, the title, the body, the data, how many apps it reached
+(`tokens`, 0 when none gave a token), and the unit of work it goes out
+with. A project that keeps what a user can read again (an inbox) keeps
+it there, from one place, with no wrapper at every call site:
+
+```python
+from domainkit.apps import DomainConfig
+from domainkit.contrib.devices.push import Push, on_push
+
+
+async def keep_in_inbox(push: Push) -> None:
+    await inbox.add(push.user_id, push.title, push.body, push.data)
+
+
+class AlertsConfig(DomainConfig):
+    def ready(self) -> None:
+        on_push(keep_in_inbox)
+```
+
+A hook runs in the push's transaction, before it commits: what it raises
+fails the push's work, and nothing is sent. A row of another domain's
+goes through its own unit of work, or the outbox, as any write of
+another domain's does.
+
 ## What is audited
 
 With `domainkit.contrib.audit` installed: `devices.passkey_added`,

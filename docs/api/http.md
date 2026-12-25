@@ -223,7 +223,8 @@ Load shedding: a cap on the HTTP requests an event loop works on at once.
 
 Server-Sent Events: a response that streams events to a browser's `EventSource`.
 
-- `Event`: What a stream yields: an event, or text sent as one event's data.
+- `Comment`: A comment a stream yields: `EventSource` ignores it (since 3.1).
+- `Event`: What a stream yields: an event, a comment, or text sent as one event's data.
 - `EventSourceResponse`: Stream `events` as Server-Sent Events (`text/event-stream`).
 - `ServerSentEvent`: One event of a stream: its data, and optionally a type, id, and retry.
 - `comment`: `text` as a comment, which `EventSource` ignores.

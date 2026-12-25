@@ -557,19 +557,39 @@ async def test_live_events_as_server_sent_events() -> None:
         tasks.start_soon(response, request.scope, receive, send)
         await hub.subscribed.wait()
         await hub.bus.publish(event)
-        while len(sent) < 3:
+        while len(sent) < 4:
             await arrived.wait()
         leave.set()
 
     assert sent[1]["body"] == b"retry: 1000\n\n"
+    assert sent[2]["body"] == b": subscribed\n\n"  # Since 3.1: heard from now on.
     assert (
-        sent[2]["body"]
+        sent[3]["body"]
         == (
             f"event: UserPermissionGranted\nid: {event.event_id}\n"
             'data: {"permission":"shop.view_product"}\n\n'
         ).encode()
     )
     assert hub._subscribers == set()
+
+
+@pytest.mark.anyio
+async def test_the_subscriptions_that_hear_now_are_counted() -> None:
+    """All of them, or those that hear a type: its own, or a base's (N3)."""
+    hub = Hub()
+    me = Someone()
+    assert hub.subscribers() == 0
+
+    async with (
+        hub.subscribe(connection(me), UserPermissionGranted, rule=AllowAny()),
+        hub.subscribe(connection(me), DomainEvent, rule=AllowAny()),
+    ):
+        assert hub.subscribers() == 2
+        assert hub.subscribers(UserPermissionGranted) == 2
+        assert hub.subscribers(UserCreated) == 1  # The one to every event.
+        assert hub.subscribers(UserCreated, UserPermissionGranted) == 2
+
+    assert hub.subscribers() == 0
 
 
 # Forwarding to a WebSocket, raw ------------------------------------------------------

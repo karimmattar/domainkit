@@ -37,6 +37,22 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   project gave its storage a purpose can move onto it, where each had to
   be read and saved again, and a subject erased in between got a new key
   no erasure destroyed (user report U11).
+- `live_events.stream` sends a comment, `: subscribed`, once it hears
+  events, before any event: a client that reads its data again as the
+  stream opens does it then and misses nothing, and a proxy that held
+  the headers until the first bytes sends them at once. `EventSource`
+  ignores it. A stream's source may yield a `Comment` of its own
+  (`domainkit.http.sse`), and `live_events.subscribers(*types)` counts
+  the subscriptions that hear now, for tests that wait for a client to
+  listen (user report N3).
+- `on_push` (`domainkit.contrib.devices.push`): a hook told of each push
+  to a user as it is queued, `notify_user`'s and CIBA's own, with the
+  user, its texts and data, how many apps it reached, and its unit of
+  work, so a project keeps an inbox from one place (user report N1).
+- `Retention(due=...)`: what else a row must hold to be purged, a SQL
+  condition on the table, which a purge that keeps the row makes false
+  (a blanked address), so the row is never selected again (user report
+  U15).
 
 ### Fixed
 
@@ -69,9 +85,6 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   updates the field shows its own result there, so the value was never
   seen. A project that refuses a template with `unseen` names refuses
   these too, where each had to parse the parts again (user report U14).
-
-### Changed
-
 - A built-in marker's refusal (`MaxLength`, `MinLength`, `Pattern`,
   `Range`, `IPAddressFormat`, `Age`, `OneOf`) is in the caller's
   language, as every other refusal is: its words are in domainkit's
