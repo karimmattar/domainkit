@@ -244,12 +244,16 @@ Receiving uploaded files, and serving stored ones, safely.
 - `GIF`: A type of file a route accepts, and how to recognize its first bytes.
 - `IMAGES`: Images browsers show; SVG is not one of them, as it can carry scripts.
 - `JPEG`: A type of file a route accepts, and how to recognize its first bytes.
+- `MP4`: An MP4 video, by its ``ftyp`` box's major brand only (New in 3.1).
 - `OFFICE`: Word, Excel and PowerPoint documents, each checked (New in 2.5).
 - `PDF`: A PDF without scripts, actions, embedded files, XFA or a password.
 - `PNG`: A type of file a route accepts, and how to recognize its first bytes.
 - `PPTX`: A PowerPoint presentation without macros, objects or outside links (New in 2.5).
+- `QUICKTIME`: A QuickTime movie, by its ``ftyp`` box's major brand (``qt  ``) only (New in 3.1).
 - `TEXT`: UTF-8 text, CSV included; it cannot be told apart by its bytes.
 - `UNCHECKED_PDF`: Any PDF, by its first bytes only: what ``PDF`` was through 2.x (New in 2.17).
+- `VIDEOS`: Videos every browser plays (New in 3.1); QuickTime is Safari's alone.
+- `WEBM`: A WebM video, by its EBML header's document type only (New in 3.1).
 - `WEBP`: A type of file a route accepts, and how to recognize its first bytes.
 - `XLSX`: An Excel workbook without macros, objects or outside links (New in 2.5).
 - `ZIP`: Any zip file, Office documents included, by its first bytes only.

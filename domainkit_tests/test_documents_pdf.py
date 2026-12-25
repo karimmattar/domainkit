@@ -21,6 +21,7 @@ import pytest
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import (
     ArrayObject,
+    ContentStream,
     DecodedStreamObject,
     DictionaryObject,
     EncodedStreamObject,
@@ -103,25 +104,91 @@ def text(at: tuple[float, float], words: str = "MARK") -> bytes:
     return f"BT /F1 12 Tf {at[0]} {at[1]} Td ({words}) Tj ET".encode()
 
 
+type Matrix = tuple[float, float, float, float, float, float]
+IDENTITY: Final = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+
+
 def shown(
     document: bytes, index: int = 0, words: str = "MARK"
 ) -> list[tuple[float, float]]:
-    """Where ``words`` start on page ``index`` as it is shown, from its corner."""
+    """Where ``words`` start on page ``index`` as it is shown, from its corner.
+
+    The page's own text, then the text of each form XObject it draws (an
+    overlay is one since 3.1), placed by the CTM its ``Do`` runs under:
+    pypdf gives a form's text in the form's own space.
+    """
     page = PdfWriter(clone_from=PdfReader(io.BytesIO(document))).pages[index]
     page.transfer_rotation_to_content()
     crop, media = [float(v) for v in page.cropbox], [float(v) for v in page.mediabox]
     left = max(min(crop[0], crop[2]), min(media[0], media[2]))
     bottom = max(min(crop[1], crop[3]), min(media[1], media[3]))
-    found = []
+    found: list[tuple[float, float]] = []
 
-    def visit(found_text: str, cm: Any, tm: Any, *_: Any) -> None:  # noqa: ANN401 - pypdf's.
-        if words in found_text:
-            x = tm[4] * cm[0] + tm[5] * cm[2] + cm[4]
-            y = tm[4] * cm[1] + tm[5] * cm[3] + cm[5]
-            found.append((round(x - left, 3), round(y - bottom, 3)))
+    def visitor(outer: Matrix) -> Any:  # noqa: ANN401 - pypdf's visitor.
+        def visit(found_text: str, cm: Any, tm: Any, *_: Any) -> None:  # noqa: ANN401
+            if words in found_text:
+                x = tm[4] * cm[0] + tm[5] * cm[2] + cm[4]
+                y = tm[4] * cm[1] + tm[5] * cm[3] + cm[5]
+                x, y = (
+                    x * outer[0] + y * outer[2] + outer[4],
+                    x * outer[1] + y * outer[3] + outer[5],
+                )
+                found.append((round(x - left, 3), round(y - bottom, 3)))
 
-    page.extract_text(visitor_text=visit)
+        return visit
+
+    forms = _forms_drawn(page)
+    page.extract_text(visitor_text=visitor(IDENTITY))
+    for form, ctm in forms:
+        alone = PdfWriter().add_blank_page(1, 1)
+        alone[NameObject("/Resources")] = form.get("/Resources", DictionaryObject())
+        content = DecodedStreamObject()
+        content.set_data(form.get_data())
+        alone.replace_contents(content)
+        alone.extract_text(visitor_text=visitor(ctm))
     return found
+
+
+def _times(first: Matrix, then: Matrix) -> Matrix:
+    """``first`` then ``then``, as PDF composes them (``first`` times ``then``)."""
+    a, b, c, d, e, f = first
+    p, q, r, s, t, u = then
+    return (
+        a * p + b * r,
+        a * q + b * s,
+        c * p + d * r,
+        c * q + d * s,
+        e * p + f * r + t,
+        e * q + f * s + u,
+    )
+
+
+def _forms_drawn(page: Any) -> list[tuple[Any, Matrix]]:  # noqa: ANN401 - pypdf's.
+    """Each form ``page`` draws, with its CTM; their ``Do`` taken out of the page."""
+    xobjects = page.get("/Resources", {}).get("/XObject", {})
+    operations = ContentStream(page.get_contents(), page.pdf).operations
+    stack: list[Matrix] = []
+    ctm: Matrix = IDENTITY
+    forms: list[tuple[Any, Matrix]] = []
+    kept = []
+    for operands, operator in operations:
+        if operator == b"q":
+            stack.append(ctm)
+        elif operator == b"Q":
+            ctm = stack.pop()
+        elif operator == b"cm":
+            ctm = _times(tuple(float(v) for v in operands), ctm)  # type: ignore[arg-type]
+        elif operator == b"Do" and operands[0] in xobjects:
+            form = xobjects[operands[0]].get_object()
+            if form.get("/Subtype") == "/Form":
+                matrix = tuple(float(v) for v in form.get("/Matrix", IDENTITY))
+                forms.append((form, _times(matrix, ctm)))  # type: ignore[arg-type]
+                continue
+        kept.append((operands, operator))
+    stream = ContentStream(None, page.pdf)
+    stream.operations = kept
+    page.replace_contents(stream)
+    return forms
 
 
 def inflating(size: int, at: tuple[float, float] = (10, 10)) -> bytes:
@@ -570,6 +637,87 @@ def test_a_page_whose_content_or_resources_are_malformed_is_refused(
     for laid in ((broken, overlay_for(document)), (document, broken)):
         with pytest.raises(DocumentError, match="content is not a stream, or its"):
             overlay_pdf(*laid)
+
+
+def page_font(document: bytes) -> Any:  # noqa: ANN401 - pypdf's.
+    """The font the first page's own resources name ``/F1``, or None."""
+    page = PdfReader(io.BytesIO(document)).pages[0]
+    resources = page.get("/Resources")
+    fonts = {} if resources is None else resources.get_object().get("/Font", {})
+    return fonts.get("/F1")
+
+
+def test_null_resources_are_inherited_as_left_out_resources_are() -> None:
+    """ISO 32000-1 reads a null entry as none (7.3.9): the page inherits its tree's.
+
+    The page keeps the font its tree gives it, which pypdf would have
+    replaced with the overlay's alone (since 3.1, user report U12).
+    """
+    document = pdf(Page(content=text((72, 700), "OWN")))
+    writer = PdfWriter(clone_from=PdfReader(io.BytesIO(document)))
+    page = writer.pages[0]
+    tree = page["/Parent"].get_object()
+    tree[NameObject("/Resources")] = page.raw_get("/Resources")
+    page[NameObject("/Resources")] = NullObject()
+    inherited = io.BytesIO()
+    writer.write(inherited)
+    alone = malformed(document, "/Resources", NullObject())
+
+    laid = overlay_pdf(inherited.getvalue(), overlay_for(document))
+
+    assert page_font(laid)["/BaseFont"] == "/Helvetica"
+    assert shown(laid, words="OWN") == [(72.0, 700.0)]
+    assert shown(laid) == [(30.0, 40.0)]
+    assert page_font(overlay_pdf(alone, overlay_for(document))) is None
+    assert overlay_pdf(document, alone)
+
+
+def test_an_overlay_s_resources_never_reach_the_page_s_content() -> None:
+    """It is drawn as a form XObject of its own, under a name no one can guess.
+
+    A page whose content names a font it never defines (no ``/Resources``)
+    drew it in the overlay's ``/F1`` once merged: the contract showed the
+    template's text in the values' font, where a reader showed it in a
+    fallback or not at all. Its font stays undefined, as uploaded (since
+    3.1, user report U12).
+    """
+    document = malformed(
+        pdf(Page(content=text((72, 700), "OWN"))), "/Resources", DictionaryObject()
+    )
+
+    laid = overlay_pdf(document, overlay_for(document))
+    again = overlay_pdf(document, overlay_for(document))
+
+    assert page_font(laid) is None
+    xobjects = PdfReader(io.BytesIO(laid)).pages[0]["/Resources"]["/XObject"]
+    (name,) = xobjects
+    assert name.startswith("/DkOverlay")
+    assert xobjects[name]["/Resources"]["/Font"]["/F1"]["/BaseFont"] == "/Helvetica"
+    assert PdfReader(io.BytesIO(again)).pages[0]["/Resources"]["/XObject"] != name
+    assert shown(laid) == [(30.0, 40.0)]
+
+
+def test_an_overlay_s_links_are_kept_where_it_lays_them() -> None:
+    """A link the overlay's HTML made stays on the page, moved as its drawing is."""
+    document = pdf(Page(crop=(50, 60, 400, 500)))
+    writer = PdfWriter(clone_from=PdfReader(io.BytesIO(overlay_for(document))))
+    link = writer._add_object(
+        DictionaryObject(
+            {
+                NameObject("/Type"): NameObject("/Annot"),
+                NameObject("/Subtype"): NameObject("/Link"),
+                NameObject("/Rect"): ArrayObject(map(NumberObject, (10, 20, 30, 40))),
+            }
+        )
+    )
+    writer.pages[0][NameObject("/Annots")] = ArrayObject([link])
+    overlay = io.BytesIO()
+    writer.write(overlay)
+
+    laid = PdfReader(io.BytesIO(overlay_pdf(document, overlay.getvalue()))).pages[0]
+
+    (annotation,) = laid["/Annots"]
+    assert [float(v) for v in annotation.get_object()["/Rect"]] == [60, 80, 80, 100]
 
 
 def test_a_page_whose_content_is_an_array_of_streams_is_laid_over() -> None:

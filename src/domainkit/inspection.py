@@ -1594,11 +1594,13 @@ def _refuse_malformed_page(
 
     ``/Contents`` is a stream, an array of streams (a null among them is
     none), or absent (a blank page); ``/Resources`` a dictionary or absent
-    (ISO 32000-1, 7.7.3.3). An array's items are looked at as
-    ``_count_content`` walks it, once for the pages that share it. pypdf 6
-    refused to lay over another one; pypdf 7 lays it over without what it
-    cannot read, so a contract made from it lost the page's own text, or
-    drew it in the overlay's font (user report U12).
+    (ISO 32000-1, 7.7.3.3), a null one being absent (7.3.9; since 3.1,
+    user report U12: it was refused, a page without one taken). An
+    array's items are looked at as ``_count_content`` walks it, once for
+    the pages that share it. pypdf 6 refused to lay over another one;
+    pypdf 7 lays it over without what it cannot read, so a contract made
+    from it lost the page's own text, or drew it in the overlay's font
+    (user report U12).
 
     Raises:
         FileRefused: It is malformed (``unreadable_file``).
@@ -1606,7 +1608,7 @@ def _refuse_malformed_page(
     if not isinstance(contents, array):
         _refuse_unless_stream(contents)
     resources = _resolved(dict.get(page, "/Resources"))
-    if resources is not None and not isinstance(resources, dictionary):
+    if not _absent(resources) and not isinstance(resources, dictionary):
         raise FileRefused(DAMAGED, code=UNREADABLE)
 
 
@@ -1618,12 +1620,17 @@ def _refuse_unless_stream(content: object) -> None:
     Raises:
         FileRefused: It is something else (``unreadable_file``).
     """
-    from pypdf.generic import NullObject
-
-    if content is None or isinstance(content, NullObject):
+    if _absent(content):
         return
     if not hasattr(content, "get_data"):
         raise FileRefused(DAMAGED, code=UNREADABLE)
+
+
+def _absent(value: object) -> bool:
+    """Whether a page's entry is none: left out, or null (ISO 32000-1, 7.3.9)."""
+    from pypdf.generic import NullObject
+
+    return value is None or isinstance(value, NullObject)
 
 
 def _resolved(value: object) -> object:

@@ -9,7 +9,9 @@ the overlay's drawing onto the page. ``overlay_pdf`` turns and moves
 each overlay into its page's own coordinates, so a rotated page, or a
 crop box away from the origin, shifts nothing. The page's own content is
 left as it was, in its own graphics state, and the overlay drawn over it,
-clipped to the overlay's box. The page's content is written back deflated.
+clipped to the overlay's box, as a form XObject with its own resources
+(since 3.1), so that the page's content never draws with them. The
+page's content is written back deflated.
 
 What a PDF decodes is bounded by ``max_decoded``: its object streams
 (where its objects are kept compressed), and the content of the pages
@@ -51,6 +53,7 @@ which ``PdfCheck`` reads uploads with too (ADR 0175, ADR 0176).
 """
 
 import io
+import secrets
 from collections.abc import Mapping
 from typing import Any, Final, Literal
 
@@ -185,9 +188,9 @@ def overlay_pdf(
                         )
                 budget.spend_contents(page)
                 budget.spend_contents(layer)
-                page.merge_transformed_page(
-                    layer, pypdf.Transformation(_placement(page, layer, index))
-                )
+                _inherit_null_resources(pypdf, page)
+                placement = pypdf.Transformation(_placement(page, layer, index))
+                page.merge_transformed_page(_as_form(pypdf, writer, layer), placement)
                 page.compress_content_streams()
                 if annotations == "drop":
                     page.pop("/Annots", None)
@@ -206,11 +209,86 @@ def overlay_pdf(
         return out.getvalue()
 
 
+def _as_form(pypdf: Any, writer: Any, layer: Any) -> Any:  # noqa: ANN401 - pypdf's.
+    """``layer`` as a page that draws one form XObject: its own drawing.
+
+    The form holds the overlay's content with its own resources, under a
+    name no one can guess (``DkOverlay`` and 16 random hex digits), so the
+    page laid over never takes them for its own: a page whose content
+    names a font it never defines (``/F1``, without ``/Resources``) drew
+    its text in the overlay's ``/F1`` when the two were merged (since 3.1,
+    user report U12). The page keeps the layer's boxes, by which it is
+    placed and clipped, and its annotations.
+    """
+    generic = pypdf.generic
+    name = generic.NameObject(f"/DkOverlay{secrets.token_hex(8)}")
+    contents = layer.get_contents()
+    drawing = generic.DecodedStreamObject()
+    drawing.set_data(b"" if contents is None else contents.get_data())
+    form = drawing.flate_encode()  # Keeps /Filter alone: the rest is set after.
+    form.update(
+        {
+            generic.NameObject("/Type"): generic.NameObject("/XObject"),
+            generic.NameObject("/Subtype"): generic.NameObject("/Form"),
+            generic.NameObject("/BBox"): generic.ArrayObject(
+                generic.FloatObject(value) for value in layer.mediabox
+            ),
+            generic.NameObject("/Resources"): _resources(generic, layer).clone(writer),
+        }
+    )
+    drawn = generic.DecodedStreamObject()
+    drawn.set_data(f"{name} Do".encode())
+    wrapper = pypdf.PageObject(writer)
+    for key in ("/MediaBox", "/CropBox", "/Rotate", "/Annots"):
+        if key in layer:
+            wrapper[generic.NameObject(key)] = layer.raw_get(key)
+    wrapper[generic.NameObject("/Resources")] = generic.DictionaryObject(
+        {
+            generic.NameObject("/XObject"): generic.DictionaryObject(
+                {name: writer._add_object(form)}
+            )
+        }
+    )
+    wrapper[generic.NameObject("/Contents")] = writer._add_object(drawn)
+    return wrapper
+
+
+def _resources(generic: Any, page: Any) -> Any:  # noqa: ANN401 - pypdf's types.
+    """``page``'s own resources (its document's objects), or none."""
+    resources = _object(page.get("/Resources"))
+    if resources is None or isinstance(resources, generic.NullObject):
+        return generic.DictionaryObject()
+    return resources
+
+
+def _inherit_null_resources(pypdf: Any, page: Any) -> None:  # noqa: ANN401 - pypdf's.
+    """Give a page whose ``/Resources`` is null the resources it inherits, or none.
+
+    ISO 32000-1 (7.3.9) reads a null entry as one left out, so the page
+    inherits its ancestors' resources (7.7.3.4); pypdf reads them only for
+    an entry left out (since 3.1, user report U12).
+    """
+    generic = pypdf.generic
+    if "/Resources" not in page or not isinstance(
+        _object(page.raw_get("/Resources")), generic.NullObject
+    ):
+        return
+    node = _object(page.get("/Parent"))
+    while isinstance(node, generic.DictionaryObject):
+        found = node.raw_get("/Resources") if "/Resources" in node else None
+        if found is not None and not isinstance(_object(found), generic.NullObject):
+            page[generic.NameObject("/Resources")] = found
+            return
+        node = _object(node.get("/Parent"))
+    del page["/Resources"]
+
+
 def _malformed(pypdf: Any, page: Any) -> bool:  # noqa: ANN401 - pypdf's types.
     """Whether ``page``'s content or resources are not what ISO 32000-1 says.
 
     ``/Contents`` a stream, an array of streams (a null among them is
-    none), or absent; ``/Resources`` a dictionary or absent (7.7.3.3).
+    none), or absent; ``/Resources`` a dictionary or absent (7.7.3.3), a
+    null one being absent (7.3.9; since 3.1).
     pypdf 6 refused to lay over another; pypdf 7 lays it over without what
     it cannot read, so the page lost its own text, or drew it in the
     overlay's font (since 2.16, user report U12). ``PdfCheck`` refuses such
@@ -232,7 +310,7 @@ def _malformed(pypdf: Any, page: Any) -> bool:  # noqa: ANN401 - pypdf's types.
             if not absent(each) and not hasattr(each, "get_data"):
                 return True
     resources = _object(dict.get(page, "/Resources"))
-    return resources is not None and not isinstance(resources, generic.DictionaryObject)
+    return not absent(resources) and not isinstance(resources, generic.DictionaryObject)
 
 
 def _object(value: Any) -> Any:  # noqa: ANN401 - pypdf's types.

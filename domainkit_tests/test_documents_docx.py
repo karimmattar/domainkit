@@ -1189,6 +1189,56 @@ def test_text_hidden_by_its_formatting_is_unseen() -> None:
     }  # fmt: skip
 
 
+def fld(kind: str) -> str:
+    """A run holding a complex field's ``w:fldChar`` of ``kind``."""
+    return f'<w:r><w:fldChar w:fldCharType="{kind}"/></w:r>'
+
+
+def test_a_placeholder_in_a_field_is_unseen() -> None:
+    """In its code or its shown result, which a reader updating it replaces.
+
+    Between ``begin`` and ``end`` (nested ones too, and across paragraphs),
+    or in a ``w:fldSimple``; an ``end`` with none open is passed over, and
+    a field never ended runs to the part's end (since 3.1, user report U14).
+    """
+    body = (
+        "<w:p>"
+        + fld("begin")
+        + '<w:r><w:instrText xml:space="preserve"> DATE </w:instrText></w:r>'
+        + fld("separate")
+        + "<w:r><w:t>{{date}}</w:t></w:r>"
+        + fld("end")
+        + "<w:r><w:t>{{after}}</w:t></w:r>"
+        + fld("end")
+        + "<w:r><w:t>{{stray}}</w:t></w:r></w:p>"
+        + '<w:p><w:fldSimple w:instr=" PAGE "><w:r><w:t>{{page}}</w:t></w:r>'
+        + "</w:fldSimple><w:r><w:t>{{past}}</w:t></w:r></w:p>"
+        + "<w:p>"
+        + fld("begin")
+        + fld("separate")
+        + "<w:r><w:t>{{first}}</w:t></w:r></w:p><w:p>"
+        + fld("begin")
+        + fld("separate")
+        + "<w:r><w:t>{{inner}}</w:t></w:r>"
+        + fld("end")
+        + "<w:r><w:t>{{spanned}}</w:t></w:r>"
+        + fld("end")
+        + "</w:p>"
+        + runs("{{shown}}")
+        + "<w:p>"
+        + fld("begin")
+        + "<w:r><w:t>{{code}}</w:t></w:r></w:p>"
+        + runs("{{unended}}")
+    )
+
+    listed = placeholders(docx(body))
+
+    assert set(listed.unseen) == {
+        "date", "page", "first", "inner", "spanned", "code", "unended",
+    }  # fmt: skip
+    assert set(listed.names) - set(listed.unseen) == {"after", "stray", "past", "shown"}
+
+
 def test_a_placeholder_is_unseen_where_its_value_is_written() -> None:
     """Its first run, where ``fill_docx`` writes the value (since 2.16, U10).
 

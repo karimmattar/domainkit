@@ -20,9 +20,38 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   without lxml (the `documents` extra). Each names the modules that take
   them. The domains' source is read for the names, as the layer rules
   read imports: nothing is imported.
+- `MP4`, `WEBM` and `QUICKTIME` upload types, and `VIDEOS`, which is
+  `(MP4, WEBM)`: read by their first bytes, as the images are. `MP4`
+  takes an `ftyp` box whose major brand is an MP4 video's, not an
+  image's (`heic`, `avif`), audio's or a 3GPP file's; `QUICKTIME` one
+  whose major brand is `qt  `; `WEBM` an EBML header whose document type
+  is `webm` (user report U19).
+- `HttpClient(max_response_bytes=...)` bounds one client's answers in
+  place of `HTTP_CLIENT`'s `MAX_RESPONSE_BYTES`, above or below it, and
+  `request(..., max_bytes=...)` (and `get`, `post`, ...) one call's, up
+  to 1 GiB, refused as the answer comes: a client that fetches videos no
+  longer raises the bound of every other (user report U18).
+- `SealedStorage.reseal(name)` seals a file sealed without a purpose
+  again under the storage's purpose, keeping its name, under the key
+  that sealed it, which it never makes anew: files stored before a
+  project gave its storage a purpose can move onto it, where each had to
+  be read and saved again, and a subject erased in between got a new key
+  no erasure destroyed (user report U11).
 
 ### Fixed
 
+- `PdfCheck` and `overlay_pdf` read a page's null `/Resources` as none,
+  as ISO 32000-1 reads a null entry and as they read a null `/Contents`:
+  such a page was refused, where one without the entry was taken.
+  `overlay_pdf` gives it the resources its page tree holds, as a reader
+  does, where pypdf gave it the overlay's alone (user report U12).
+- `overlay_pdf` draws each overlay as a form XObject with its own
+  resources, under a random name, where it merged the overlay's
+  resources into the page's: a page whose content named a font it never
+  defined (`/F1`, without resources) drew its text in the overlay's font,
+  so the contract did not show the template as a reader shows it. Where
+  the overlay lands, its clipping, and its links are as before (user
+  report U12).
 - `fill_docx(isolate=True)` and `afill_docx(isolate=True)` balance a
   value's own isolates before isolating it: a POP DIRECTIONAL ISOLATE
   the value does not open is left out, where it closed the value's
@@ -31,6 +60,15 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   file does not hold; an isolate the value leaves open is closed at its
   end; and a paragraph separator in a value isolates each part alone.
   The value's other marks are kept (user report U13).
+
+### Changed
+
+- `Placeholders.unseen` (`placeholders`, `aplaceholders`) names a
+  placeholder in a field too, in its code or its shown result (between
+  `w:fldChar` `begin` and `end`, or in a `w:fldSimple`): a reader that
+  updates the field shows its own result there, so the value was never
+  seen. A project that refuses a template with `unseen` names refuses
+  these too, where each had to parse the parts again (user report U14).
 
 ### Security
 
@@ -45,7 +83,6 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   does, and a route whose state it cannot tell leaves its router
   included, as FastAPI serves it. Until upgraded, pin
   `fastapi<0.168.5`.
-
 - `holds_link`, `shows_link` and `check_typed` read a text that holds a
   right-to-left letter or a mark of direction as a screen lays it out
   too, left to right and right to left, by the Unicode bidirectional

@@ -39,8 +39,10 @@ calls. Every call:
 - sends a multipart form with ``files=`` (and ``data=`` for its other
   fields), as httpx2 does; each file is bytes or a file that can seek,
   so a retry sends it whole again;
-- reads at most ``MAX_RESPONSE_BYTES`` of the answer, both as it comes
-  and decompressed, or raises ``ResponseTooLarge``: httpx2 inflates a
+- reads at most ``MAX_RESPONSE_BYTES`` of the answer (since 3.1, the
+  client's ``max_response_bytes`` or the call's ``max_bytes`` in its
+  place), both as it comes and decompressed, or raises
+  ``ResponseTooLarge``: httpx2 inflates a
   compressed answer a piece of at most 1 MiB at a time, each counted
   before the next, so an answer that inflates a thousandfold costs no
   more than the limit and a piece;
@@ -114,7 +116,7 @@ import httpx2
 
 from domainkit import clock, deadlines
 from domainkit.conf import settings
-from domainkit.conf.global_settings import HttpClientConfig
+from domainkit.conf.global_settings import MAX_RESPONSE_SIZE, HttpClientConfig
 from domainkit.context import current_request
 from domainkit.exceptions import UpstreamError
 from domainkit.outbound import guard as guards
@@ -221,7 +223,10 @@ class CallTimeout(httpx2.TimeoutException, UpstreamError):
 
 
 class ResponseTooLarge(httpx2.RequestError, UpstreamError):
-    """An answer was longer than ``MAX_RESPONSE_BYTES``, as sent or decompressed.
+    """An answer was longer than its bound, as sent or decompressed.
+
+    The bound is the call's ``max_bytes``, else its client's
+    ``max_response_bytes``, else ``MAX_RESPONSE_BYTES``.
 
     A request that lets it go is answered 502 ``upstream_response_too_large``.
     """
@@ -383,6 +388,7 @@ class HttpClient:
         http2: bool = False,
         log_paths: bool | None = None,
         name: str | None = None,
+        max_response_bytes: int | None = None,
     ) -> None:
         """Make a client; nothing is opened until its first call.
 
@@ -403,6 +409,10 @@ class HttpClient:
         the client's metrics (default: the host of ``base_url``, else
         ``other``): up to 128 letters, digits, ``.``, ``_``, ``:``, or
         ``-``, a fixed name such as ``"rates"``, never a URL.
+        ``max_response_bytes`` (New in 3.1) replaces ``HTTP_CLIENT``'s
+        ``MAX_RESPONSE_BYTES`` for this client's answers, above or below it,
+        up to 1 GiB: a client that fetches videos reads more than one that
+        reads JSON, and neither changes the other's bound.
 
         Raises:
             ValueError: An option is out of range, a name is not a label, or
@@ -419,6 +429,7 @@ class HttpClient:
                 "A guarded client checks each address as it connects, so it "
                 "cannot use a transport of its own; in tests, use stub()."
             )
+        _check_bytes("A client's max_response_bytes", max_response_bytes)
         if name is not None and not CLIENT_NAME.fullmatch(name):
             raise ValueError(
                 "A client's name is 1 to 128 letters, digits, '.', '_', ':', or "
@@ -439,6 +450,8 @@ class HttpClient:
         self.log_paths = not guard if log_paths is None else log_paths
         self.transport = transport
         self.http2 = http2
+        self.max_response_bytes = max_response_bytes
+        """The most bytes of an answer read; None: ``MAX_RESPONSE_BYTES``."""
         self.breaker = CircuitBreaker(name=self.name) if breaker else None
         """The client's circuits per host; None with ``breaker=False``."""
         self._pools: PerLoop[httpx2.AsyncClient] = PerLoop()
@@ -474,7 +487,7 @@ class HttpClient:
         """``request("DELETE", url, ...)``."""
         return await self.request("DELETE", url, **options)
 
-    async def request(
+    async def request(  # noqa: PLR0913 - httpx2's arguments and the call's bounds.
         self,
         method: str,
         url: str,
@@ -487,11 +500,15 @@ class HttpClient:
         json: Any = None,  # noqa: ANN401 - any JSON value.
         timeout: float | None = None,  # noqa: ASYNC109 - bounds the call, retries too.
         retry: bool | None = None,
+        max_bytes: int | None = None,
     ) -> httpx2.Response:
         """Send one call: ``method`` to ``url``, retried as the module says.
 
         ``timeout`` replaces the client's for this call; ``retry`` forces
-        retries (True) or forbids them (False). ``files`` sends a
+        retries (True) or forbids them (False). ``max_bytes`` (New in 3.1)
+        replaces the client's bound on the answer for this call, up to
+        1 GiB: an answer longer is refused as it comes, never read whole
+        first. ``files`` sends a
         ``multipart/form-data`` form (New in 2.5), ``data`` its other
         fields: each file is bytes or a binary file that can seek, read
         from its start on every attempt.
@@ -500,7 +517,8 @@ class HttpClient:
             DeadlineExceeded: The deadline of the work passed.
             CallTimeout: ``timeout`` passed, retries included.
             CircuitOpen: The host's circuit is open.
-            ResponseTooLarge: The answer was over ``MAX_RESPONSE_BYTES``.
+            ResponseTooLarge: The answer was over ``max_bytes``, else the
+                client's ``max_response_bytes``, else ``MAX_RESPONSE_BYTES``.
             UnsafeURL: A guarded client was asked for a URL it may not call.
             httpx2.HTTPError: The call failed on its last try.
             ValueError: A file cannot be sent again, or ``files`` comes with
@@ -510,6 +528,7 @@ class HttpClient:
             raise ValueError(
                 f"A call's timeout must be a finite number above 0, not {timeout!r}."
             )
+        _check_bytes("A call's max_bytes", max_bytes)
         if files is not None:
             _check_files(files, content, json)
         method = method.upper()
@@ -526,6 +545,7 @@ class HttpClient:
                 json=json,
                 timeout=timeout,
                 retry=retry,
+                max_bytes=max_bytes,
             )
         except BaseException as exc:
             _observe_call(self.name, method, _outcome(exc), started)
@@ -533,7 +553,7 @@ class HttpClient:
         _observe_call(self.name, method, str(response.status_code), started)
         return response
 
-    async def _call(
+    async def _call(  # noqa: PLR0913 - request's arguments, checked.
         self,
         method: str,
         url: str,
@@ -546,6 +566,7 @@ class HttpClient:
         json: Any,  # noqa: ANN401 - any JSON value.
         timeout: float | None,  # noqa: ASYNC109 - bounds the call, retries too.
         retry: bool | None,
+        max_bytes: int | None,
     ) -> httpx2.Response:
         """``request``'s work, once its arguments are checked: see there."""
         config = settings.HTTP_CLIENT
@@ -559,6 +580,7 @@ class HttpClient:
             seconds=seconds,
             retries=config.RETRIES if self.retries is None else self.retries,
             retry=retry,
+            limit=max_bytes or self.max_response_bytes or config.MAX_RESPONSE_BYTES,
         )
         budget = deadlines.timeout(seconds)
         pool = await self._pool(config)
@@ -669,7 +691,7 @@ class HttpClient:
         request: httpx2.Request,
         config: HttpClientConfig,
     ) -> httpx2.Response:
-        """Send ``request`` once and read its answer, at most ``MAX_RESPONSE_BYTES``.
+        """Send ``request`` once and read its answer, at most ``call.limit`` bytes.
 
         httpx2's own timeouts get the time the call has left, so its errors
         say which step was slow.
@@ -682,7 +704,7 @@ class HttpClient:
         try:
             if self.guard:
                 _check_encoding(response)
-            body = await _read(response, config.MAX_RESPONSE_BYTES)
+            body = await _read(response, call.limit)
         finally:
             await response.aclose()
         response._content = body
@@ -807,6 +829,8 @@ class _Call:
     """The call's timeout, retries included."""
     retries: int
     retry: bool | None
+    limit: int
+    """The most bytes of an answer read."""
     attempt: int = 0
 
     def wait_before_retry(
@@ -998,6 +1022,24 @@ class _Bounded(httpx2.AsyncByteStream):
     async def aclose(self) -> None:
         """Close the stream underneath."""
         await self.stream.aclose()
+
+
+def _check_bytes(what: str, value: int | None) -> None:
+    """Refuse a bound on an answer that is not from 1 byte to 1 GiB.
+
+    Raises:
+        ValueError: It is not.
+    """
+    if value is None:
+        return
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, int)
+        or not (1 <= value <= MAX_RESPONSE_SIZE)
+    ):
+        raise ValueError(
+            f"{what} is a number of bytes from 1 to {MAX_RESPONSE_SIZE}, not {value!r}."
+        )
 
 
 async def _read(response: httpx2.Response, limit: int) -> bytes:

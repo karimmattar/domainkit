@@ -1736,7 +1736,11 @@ Every call:
   at most 1 MiB at a time, and each piece is counted before the next. So
   a small answer that inflates a thousandfold costs the limit and a
   piece, never its whole inflated size. Bytes that inflate to nothing
-  still count.
+  still count. *New in 3.1:* `HttpClient(max_response_bytes=...)` bounds
+  one client's answers in its place, above or below it (up to 1 GiB),
+  and `get(url, max_bytes=...)` (any method) one call's: a client that
+  fetches videos reads more than one that reads JSON, and neither moves
+  the other's bound.
 - is logged by method, origin, and path: never a query string, a header,
   or a body. Keep secrets out of paths, or use a guarded client, whose
   logs show only the origin. `log_paths=False` keeps the path out of the
@@ -1831,7 +1835,7 @@ new database connections need:
 | `CallTimeout` (an `httpx2.TimeoutException`) | `timeout` passed, retries included | 504 `upstream_timeout` |
 | `DeadlineExceeded` | no time was left when the call began | 503 `deadline_exceeded` |
 | `CircuitOpen` (an `httpx2.TransportError`) | the host's circuit is open | 503 `upstream_unavailable`, `Retry-After` the cooldown left |
-| `ResponseTooLarge` (an `httpx2.RequestError`) | the answer was over `MAX_RESPONSE_BYTES` | 502 `upstream_response_too_large` |
+| `ResponseTooLarge` (an `httpx2.RequestError`) | the answer was over `MAX_RESPONSE_BYTES`, or the client's or the call's own bound | 502 `upstream_response_too_large` |
 | `UnsafeURL` | a guarded client may not call the URL, or it leaves `base_url` | 422 `unsafe_url` |
 | `httpx2.HTTPError` | the call failed on its last try | 500 `internal_error`, reported |
 
