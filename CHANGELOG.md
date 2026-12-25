@@ -10,6 +10,17 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ## [Unreleased]
 
+### Added
+
+- `check` warns when the project's domains take a checked upload type
+  whose library is not installed, where every such upload failed with
+  500 at its first request: `uploads.W001` for `PDF`, `CHECKED_PDF` or
+  a `PdfCheck` without pypdf (the `uploads` extra since 3.0), and
+  `uploads.W002` for `DOCX`, `XLSX`, `PPTX`, `OFFICE` or an `OfficeCheck`
+  without lxml (the `documents` extra). Each names the modules that take
+  them. The domains' source is read for the names, as the layer rules
+  read imports: nothing is imported.
+
 ## [3.0.1] - 2026-12-25
 
 A patch with nothing to change: `check` names the new path of an import
