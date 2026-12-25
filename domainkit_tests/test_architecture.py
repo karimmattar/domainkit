@@ -797,10 +797,19 @@ def test_infrastructure_may_call_other_services_through_the_http_client(
         for v in check_domains(["arch.billing", "arch.flat"], LayerRules())
     }
     refused = "the infrastructure layer must not use domainkit"
+    removed = f"{refused}; domainkit.http.client was removed in domainkit 3.0: "
 
     assert found == {
-        ("infrastructure.rates", "domainkit.http.client", refused),
-        ("infrastructure.rates", "domainkit.http.client.HttpClient", refused),
+        (
+            "infrastructure.rates",
+            "domainkit.http.client",
+            removed + "import domainkit.outbound.client instead",
+        ),
+        (
+            "infrastructure.rates",
+            "domainkit.http.client.HttpClient",
+            removed + "import domainkit.outbound.client.HttpClient instead",
+        ),
         ("infrastructure.rates", "domainkit.http.errors", refused),
         ("infrastructure.rates", "domainkit.http.errors.APIError", refused),
         ("infrastructure.rates", "domainkit.http.routing", refused),
@@ -1188,7 +1197,8 @@ def test_names_outside_the_uploads_all_are_refused(
     route's response; one the module only imports (Starlette's types,
     ``StoredUpload``) is refused (``architecture.E001``), as the application
     layer's imports are. The client's home is not held to its ``__all__``,
-    as no rule forbids it there.
+    as no rule forbids it there. ``from domainkit.http import uploads``
+    takes the module itself, as its dotted import does (3.0.1, DK-02).
     """
     installed = ["arch.filing", "arch.flatfiles"]
     found = {
@@ -1213,11 +1223,6 @@ def test_names_outside_the_uploads_all_are_refused(
         ("infrastructure.files", "domainkit.http.uploads.StoredUpload", uploads),
         ("application.commands", "domainkit.http.uploads", application),
         ("application.commands", "domainkit.http.uploads.UploadFile", application),
-        (
-            "arch.flatfiles.models",
-            "domainkit.http",
-            "the infrastructure layer must not use domainkit",
-        ),
     }
 
 
@@ -1444,4 +1449,78 @@ def test_a_domain_layer_marks_its_texts_but_looks_none_up(
         ("domain.eager", "domainkit.i18n.gettext"),
         ("domain.eager", "domainkit.i18n.translation"),
         ("domain.eager", "domainkit.i18n.translation.override"),
+    }
+
+
+def test_a_module_taken_from_its_package_is_judged_by_itself(
+    make_package: MakePackage,
+) -> None:
+    """``from domainkit import clock`` imports ``domainkit.clock``, not ``domainkit``.
+
+    3.0.0 judged the package too, and refused what a domain layer may
+    import (DK-02). The package still counts with what breaks a rule.
+    """
+    make_package(
+        "arch.dk02",
+        {
+            "domain/model.py": """
+                from domainkit import clock, money
+                from domainkit.i18n import lazy
+                from domainkit.ddd import AggregateRoot
+            """,
+            "domain/bad.py": "from domainkit import clock, settings\n",
+            "domain/star.py": "from domainkit import *\n",
+            "application/services.py": "from domainkit import outbound\n",
+        },
+    )
+
+    found = {
+        (v.module.removeprefix("arch.dk02."), v.imported)
+        for v in check_domain("arch.dk02", rules=LayerRules())
+    }
+
+    assert found == {
+        ("domain.bad", "domainkit"),
+        ("domain.bad", "domainkit.settings"),
+        ("domain.star", "domainkit"),
+        ("application.services", "domainkit.outbound"),
+    }
+
+
+def test_check_names_the_home_of_a_path_3_0_removed(
+    make_package: MakePackage,
+) -> None:
+    """``domainkit.http.client`` left in 2.9 and is gone since 3.0: say where to.
+
+    A layer that may use the new path is told to import it; one that may
+    not is told that too, so the fix is not a second refusal.
+    """
+    make_package(
+        "arch.moved",
+        {
+            "infrastructure/feed.py": (
+                "from domainkit.http.guard import checked_url\n"
+            ),
+            "application/services.py": "import domainkit.http.client\n",
+        },
+    )
+
+    found = {
+        v.module.removeprefix("arch.moved."): v.rule
+        for v in check_domain("arch.moved", rules=LayerRules())
+        if v.imported in {"domainkit.http.guard.checked_url", "domainkit.http.client"}
+    }
+
+    assert found == {
+        "infrastructure.feed": (
+            "the infrastructure layer must not use domainkit; domainkit.http.guard "
+            "was removed in domainkit 3.0: import "
+            "domainkit.outbound.guard.checked_url instead"
+        ),
+        "application.services": (
+            "the application layer must not use domainkit; domainkit.http.client "
+            "was removed in domainkit 3.0: its home since 2.9 is "
+            "domainkit.outbound.client, which the application layer must not "
+            "use either"
+        ),
     }

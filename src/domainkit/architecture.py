@@ -117,7 +117,8 @@ MOVED: Final = MappingProxyType(
 
 A project's rule that names an old path, or a package that held it, names
 the new one too: it keeps applying to the same code. 3.0 removed the old
-paths; a rule that names one still holds the code it held.
+paths; a rule that names one still holds the code it held, and
+``check`` names the new path when code still imports an old one.
 """
 
 _PUBLIC_ONLY: Final = (
@@ -320,19 +321,36 @@ def iter_imports(package: str) -> Iterator[tuple[str, str]]:
     and ``x.y`` because ``y`` may be a submodule. Imports under
     ``TYPE_CHECKING`` count: they are dependencies too.
     """
+    for module, base, names in _statements(package):
+        if base is not None:
+            yield module, base
+        for name in names:
+            yield module, name
+
+
+def _statements(package: str) -> Iterator[tuple[str, str | None, tuple[str, ...]]]:
+    """Yield ``(module, base, names)`` for every import statement in ``package``.
+
+    ``base`` is the module of a ``from`` import that names what it takes,
+    ``None`` otherwise; ``names`` are what the statement imports: the
+    modules of an ``import``, ``x.y`` for ``from x import y``, and ``x``
+    for ``from x import *``, which takes all of it.
+    """
     for path, module in _modules(package):
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         is_package = path.name == "__init__.py"
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
-                for alias in node.names:
-                    yield module, alias.name
+                yield module, None, tuple(alias.name for alias in node.names)
             elif isinstance(node, ast.ImportFrom):
                 base = _resolve(module, is_package, node.level, node.module)
-                yield module, base
-                for alias in node.names:
-                    if alias.name != "*":
-                        yield module, f"{base}.{alias.name}"
+                names = tuple(
+                    f"{base}.{alias.name}" for alias in node.names if alias.name != "*"
+                )
+                if len(names) < len(node.names):
+                    yield module, None, (base, *names)
+                else:
+                    yield module, base, names
 
 
 def check_domain(
@@ -350,14 +368,50 @@ def check_domain(
         if name != package and not _within(name, FRAMEWORK_PACKAGES)
     ]
     violations = []
-    for module, imported in iter_imports(package):
+    for module, base, names in _statements(package):
         layer = _layer(package, module, rules)
-        rule = _cross_domain_rule(imported, others, rules) or _layer_rule(
-            package, layer, imported, rules
-        )
-        if rule:
-            violations.append(Violation(module, imported, rule))
+        found = [
+            Violation(module, imported, rule)
+            for imported in names
+            if (rule := _rule(package, layer, imported, others, rules))
+        ]
+        # ``from domainkit import clock`` takes ``domainkit.clock``, which a
+        # domain layer may import: the package it is taken from is no
+        # dependency of its own unless what is taken from it breaks a rule.
+        if (
+            base is not None
+            and found
+            and (rule := _rule(package, layer, base, others, rules))
+        ):
+            found.insert(0, Violation(module, base, rule))
+        violations.extend(found)
     return list(dict.fromkeys(violations))
+
+
+def _rule(
+    package: str,
+    layer: str | None,
+    imported: str,
+    others: Sequence[str],
+    rules: LayerRules,
+) -> str | None:
+    """The rule ``imported`` breaks in ``layer``, with how to fix a removed path."""
+    rule = _cross_domain_rule(imported, others, rules) or _layer_rule(
+        package, layer, imported, rules
+    )
+    if rule is None:
+        return None
+    for old, new in MOVED.items():
+        if _within(imported, (old,)):
+            home = new + imported.removeprefix(old)
+            fix = (
+                f"import {home} instead"
+                if _layer_rule(package, layer, home, rules) is None
+                else f"its home since 2.9 is {new}, which the {layer} layer "
+                "must not use either"
+            )
+            return f"{rule}; {old} was removed in domainkit 3.0: {fix}"
+    return rule
 
 
 def check_domains(

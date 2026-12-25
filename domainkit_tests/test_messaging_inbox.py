@@ -34,7 +34,13 @@ from domainkit.contrib.messaging import (
     task,
 )
 from domainkit.contrib.messaging.outbox import message_row
-from domainkit.contrib.messaging.registry import CHAIN, dump_event, qualified_name
+from domainkit.contrib.messaging.registry import (
+    CHAIN,
+    TaskSpec,
+    dump_event,
+    qualified_name,
+)
+from domainkit.contrib.messaging.retry import RunLater
 from domainkit.contrib.messaging.runs import (
     Run,
     prune_statement,
@@ -43,7 +49,7 @@ from domainkit.contrib.messaging.runs import (
 )
 from domainkit.contrib.messaging.tables import CANCELLED, DEAD, DONE, PENDING, messages
 from domainkit.contrib.messaging.tables import inbox as inbox_table
-from domainkit.contrib.messaging.worker import Claimed
+from domainkit.contrib.messaging.worker import Claimed, UnknownTarget
 from domainkit.db import connections
 from domainkit.ddd import DuplicateValue, event_bus
 from domainkit.exceptions import ImproperlyConfigured
@@ -658,6 +664,119 @@ async def test_a_run_that_finishes_after_losing_its_lease_changes_nothing(
     await second._process(claimed)
     assert effects == ["ran", "ran"]
     assert (await events_rows())[0]["status"] == DONE
+
+
+@pytest.mark.parametrize("attempts", [5, 1], ids=["retry", "dead-letter"])
+@pytest.mark.usefixtures("tables")
+async def test_a_run_that_fails_after_losing_its_lease_neither_retries_nor_reports(
+    subscribed: Callable[[Callable[..., Any]], None],
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    attempts: int,
+) -> None:
+    """Another worker finished the message: the stale run's failure is no outcome.
+
+    3.0.0 logged "retrying" or "Dead-lettered", and reported the error, for
+    a run whose release found the message taken over (DK-01).
+    """
+    reported: list[BaseException] = []
+    monkeypatch.setattr(
+        "domainkit.contrib.messaging.worker.report_error",
+        lambda exc, **context: reported.append(exc),
+    )
+
+    entered, release = asyncio.Event(), asyncio.Event()
+    calls: list[int] = []
+
+    async def slow(event: NoteWritten) -> None:
+        calls.append(len(calls) + 1)
+        if len(calls) == 1:  # The stale run: blocked, then it fails.
+            # Its claim has its attempts; the run that takes it over has more.
+            async with connections.engine().begin() as connection:
+                await connection.execute(update(messages).values(max_attempts=5))
+            entered.set()
+            await release.wait()
+            raise RuntimeError("the stale run fails")
+
+    subscribed(slow)
+    await publish_note_written()
+    async with connections.engine().begin() as connection:
+        await connection.execute(update(messages).values(max_attempts=attempts))
+    superseded = outcomes("superseded")
+
+    with caplog.at_level(logging.INFO, "domainkit.contrib.messaging.worker"):
+        stale = asyncio.create_task(slow_worker().run_once())
+        try:
+            await within(entered.wait())
+            await expire_locks()
+            assert await slow_worker().run_once() == 1  # Taken over and done.
+        finally:
+            release.set()
+            await within(stale)
+
+    assert calls == [1, 2]
+    (row,) = await events_rows()
+    assert (row["status"], row["last_error"]) == (DONE, None)
+    assert outcomes("superseded") == superseded + 1
+    assert reported == []
+    assert [r.getMessage() for r in caplog.records if r.levelno >= logging.INFO] == [
+        (
+            f"event {row['target']} (message {row['id']}) lost its lease while it "
+            "ran: another worker took it over and runs it"
+        )
+    ]
+
+
+@pytest.mark.usefixtures("tables")
+async def test_a_message_given_back_after_losing_its_lease_is_superseded(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Held back by its rate, waiting for a deploy, or run later: not this run's.
+
+    Its release finds the message taken over, so the outcome is the
+    lease's, and nothing says it runs again (DK-01).
+    """
+    worker = slow_worker()
+
+    async def taken_over(*args: object, **kwargs: object) -> bool:
+        return False
+
+    async def held_back(spec: TaskSpec, rate: tuple[int, int]) -> float | None:
+        return 5.0
+
+    worker._finish = taken_over  # type: ignore[method-assign]
+    worker._throttle = held_back  # type: ignore[method-assign]
+    message = Claimed(
+        id=uuid.uuid4(),
+        kind="task",
+        target="tests.inbox.rated_credit",
+        payload={"number": 1},
+        headers={},
+        attempts=1,
+        max_attempts=5,
+        lock_id=uuid.uuid4(),
+    )
+
+    with caplog.at_level(logging.INFO, "domainkit.contrib.messaging.worker"):
+        outcomes = [
+            await worker._run(message, 0.0),
+            await worker._later(message, RunLater(1)),
+            await worker._wait_for_target(
+                message, UnknownTarget("not here"), datetime.now(UTC)
+            ),
+        ]
+
+    assert outcomes == ["superseded"] * 3
+    assert (
+        caplog.messages
+        == [
+            (
+                f"task tests.inbox.rated_credit (message {message.id}) lost its lease "
+                "while it ran: another worker took it over and runs it"
+            )
+        ]
+        * 3
+    )
 
 
 @pytest.mark.usefixtures("tables")

@@ -50,7 +50,8 @@ names its fix. Each change below says what to do.
 
 `domainkit.http.client` and `domainkit.http.guard`, deprecated in 2.15,
 are removed: importing them fails with `ModuleNotFoundError`, and
-`check` refuses a layer that names them (`architecture.E001`). Import
+`check` refuses a layer that names them (`architecture.E001`; since
+3.0.1 its message names the new path). Import
 from `domainkit.outbound`, and patch there
 ([Import the outgoing client from `domainkit.outbound`](#import-the-outgoing-client-from-domainkitoutbound)):
 
