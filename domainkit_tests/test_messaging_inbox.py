@@ -34,7 +34,12 @@ from domainkit.contrib.messaging import (
     task,
 )
 from domainkit.contrib.messaging.outbox import message_row
-from domainkit.contrib.messaging.registry import CHAIN, dump_event, qualified_name
+from domainkit.contrib.messaging.registry import (
+    CHAIN,
+    TaskSpec,
+    dump_event,
+    qualified_name,
+)
 from domainkit.contrib.messaging.retry import RunLater
 from domainkit.contrib.messaging.runs import (
     Run,
@@ -736,7 +741,7 @@ async def test_a_message_given_back_after_losing_its_lease_is_superseded(
     async def taken_over(*args: object, **kwargs: object) -> bool:
         return False
 
-    async def held_back(*args: object) -> float:
+    async def held_back(spec: TaskSpec, rate: tuple[int, int]) -> float | None:
         return 5.0
 
     worker._finish = taken_over  # type: ignore[method-assign]
