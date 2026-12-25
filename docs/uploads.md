@@ -842,6 +842,10 @@ A Word document with macros, sent as `contract.docx`:
   the extra: a 500, "A check of an upload, in its process: Checking PDF
   uploads needs pypdf: ...", logged at `ERROR`
   (`domainkit.inspection`) with where the check raised it.
+  `python manage.py check` says so before an upload does: it warns
+  (`uploads.W001` for pypdf, `uploads.W002` for lxml) when your domains
+  name a checked type whose library is missing, and lists the modules
+  that do. *New in 3.1.*
 
 The checks refuse what is known to be used against readers and
 converters. They do not make a file harmless: keep the virus scan, serve

@@ -353,6 +353,60 @@ def _statements(package: str) -> Iterator[tuple[str, str | None, tuple[str, ...]
                     yield module, base, names
 
 
+def iter_names(package: str) -> Iterator[tuple[str, str]]:
+    """Yield ``(module, name)`` for every name ``package``'s files take from a module.
+
+    A name is what a ``from`` import takes (``x.y`` for ``from x import y``,
+    an alias read as the name it stands for), and what code reads off an
+    imported module (``x.y`` for ``x.y`` after ``import x``, or after
+    ``from w import x`` as ``w.x.y``). After ``from x import *``, each name
+    the module reads but does not import may be ``x``'s, and is yielded
+    as such. Names are read from the source: nothing is imported, and a
+    name taken by ``getattr`` or ``importlib`` is not seen (New in 3.1).
+    """
+    for path, module in _modules(package):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        is_package = path.name == "__init__.py"
+        bound: dict[str, str] = {}  # A local name: the dotted name it stands for.
+        starred: list[str] = []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.asname is not None:
+                        bound[alias.asname] = alias.name
+                    else:  # ``import x.y`` binds ``x``.
+                        top = alias.name.partition(".")[0]
+                        bound[top] = top
+            elif isinstance(node, ast.ImportFrom):
+                base = _resolve(module, is_package, node.level, node.module)
+                for alias in node.names:
+                    if alias.name == "*":
+                        starred.append(base)
+                        continue
+                    name = f"{base}.{alias.name}"
+                    bound[alias.asname or alias.name] = name
+                    yield module, name
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Attribute) and (dotted := _dotted(node)):
+                head, _, rest = dotted.partition(".")
+                if head in bound:
+                    yield module, f"{bound[head]}.{rest}"
+            elif isinstance(node, ast.Name) and node.id not in bound:
+                for base in starred:
+                    yield module, f"{base}.{node.id}"
+
+
+def _dotted(node: ast.expr) -> str | None:
+    """``x.y.z`` for an attribute read off a plain name, None for anything else."""
+    parts: list[str] = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    if not isinstance(node, ast.Name):
+        return None
+    return ".".join([node.id, *reversed(parts)])
+
+
 def check_domain(
     package: str, installed: Sequence[str] = (), rules: LayerRules | None = None
 ) -> list[Violation]:

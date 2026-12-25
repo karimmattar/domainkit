@@ -7,15 +7,17 @@ production configuration for a deployment pipeline: there, warnings fail
 the command too.
 """
 
+import importlib.util
 from argparse import ArgumentParser
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from typing import Any, Final
 
 from fastapi import FastAPI
 
 from domainkit.apps import registry
 from domainkit.apps.hooks import on_deployment_warnings, unregistered_methods
-from domainkit.architecture import check_domains
+from domainkit.architecture import check_domains, iter_names
 from domainkit.cache.handler import deployment_warnings as cache_deployment_warnings
 from domainkit.checks import CheckMessage, Level, describe, probes_left_out, silence
 from domainkit.conf import settings
@@ -140,12 +142,98 @@ def _warnings(app: FastAPI) -> list[str]:
     warnings += _tagged("blocking.W001", sync_calls(app, _project_domains()))
     warnings += _tagged("blocking.W002", awaited_sync(_event_handlers()))
     warnings += _tagged("tenancy.W001", unsaid_throttles(app))
+    warnings += missing_checkers(_project_domains())
     warnings += _partial_probe_lists()
     warnings += backend_warnings(app)
     if not deployed:  # A deployment migrates as it rolls out, after its checks.
         warnings += _tagged("migrations.W001", migrations.unapplied_warnings())
     warnings += shared_apps()
     return warnings
+
+
+@dataclass(frozen=True, slots=True)
+class _Checker:
+    """A library some checked types need, and the warning when it is missing."""
+
+    id: str
+    module: str
+    """What the checks import, as ``lxml.etree``."""
+    names: frozenset[str]
+    """The names that use it, each as ``module.name``."""
+    what: str
+    hint: str
+
+
+_UPLOADS: Final = "domainkit.http.uploads"
+_CHECKERS: Final = (
+    _Checker(
+        "uploads.W001",
+        "pypdf",
+        frozenset(
+            {f"{_UPLOADS}.PDF", f"{_UPLOADS}.CHECKED_PDF", f"{_UPLOADS}.PdfCheck"}
+            | {"domainkit.inspection.PdfCheck"}
+        ),
+        "PDF uploads are checked whole with pypdf",
+        'Install the uploads extra, pip install "domainkit[uploads]", or take '
+        "UNCHECKED_PDF where reading the first bytes is enough "
+        "(docs/uploads.md, 'Checking documents').",
+    ),
+    _Checker(
+        "uploads.W002",
+        "lxml.etree",
+        frozenset(
+            {f"{_UPLOADS}.{name}" for name in ("DOCX", "XLSX", "PPTX", "OFFICE")}
+            | {f"{_UPLOADS}.OfficeCheck", "domainkit.inspection.OfficeCheck"}
+        ),
+        "Office uploads (DOCX, XLSX, PPTX) are checked whole with lxml",
+        'Install the documents extra, pip install "domainkit[documents]" '
+        "(docs/uploads.md, 'Checking documents').",
+    ),
+)
+
+
+def missing_checkers(packages: Iterable[str]) -> list[CheckMessage]:
+    """Warn where ``packages`` use a checked type whose library is not installed.
+
+    ``PDF`` (or ``CHECKED_PDF``, or a ``PdfCheck`` of the project's own)
+    needs pypdf, from the ``uploads`` extra since 3.0 (``uploads.W001``);
+    ``DOCX``, ``XLSX``, ``PPTX`` and ``OFFICE`` (or an ``OfficeCheck``)
+    need lxml, from the ``documents`` extra (``uploads.W002``). Without it
+    every such upload fails with 500. The packages' source is read for
+    the names (``architecture.iter_names``), only while a library is
+    missing; nothing is imported (New in 3.1).
+    """
+    missing = [checker for checker in _CHECKERS if not _installed(checker.module)]
+    if not missing:  # The usual case: nothing to read.
+        return []
+    users: dict[str, dict[str, None]] = {checker.id: {} for checker in missing}
+    for package in packages:
+        for module, name in iter_names(package):
+            for checker in missing:
+                if name in checker.names:
+                    users[checker.id][module] = None
+    found = []
+    for checker in missing:
+        if modules := users[checker.id]:
+            library = checker.module.partition(".")[0]
+            found.append(
+                CheckMessage(
+                    checker.id,
+                    f"{checker.what}, and {library} is not installed: every one "
+                    f"that {', '.join(sorted(modules))} accepts fails with 500 "
+                    "instead of being checked.",
+                    checker.hint,
+                )
+            )
+    return found
+
+
+def _installed(module: str) -> bool:
+    """Whether ``module`` would import, found without importing it."""
+    try:
+        return importlib.util.find_spec(module) is not None
+    except (ImportError, ValueError):  # Its package is missing, or is None.
+        return False
 
 
 def _event_handlers() -> list[tuple[str, Callable[..., Any]]]:
