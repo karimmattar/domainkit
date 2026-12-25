@@ -56,6 +56,10 @@ def test_names_are_read_from_imports_aliases_and_attributes(
                 "from domainkit.http.uploads import *\nTYPES = (PDF, IMAGES)\n"
             ),
             "relative.py": "from .plain import PDF\n",
+            "unbound.py": (
+                "def accepted(uploads):\n"
+                "    return uploads.PDF, open('x').PDF, (uploads).OFFICE\n"
+            ),
         },
     )
 
@@ -73,6 +77,7 @@ def test_names_are_read_from_imports_aliases_and_attributes(
         ("namings.relative", "namings.plain.PDF"),
     } <= names
     assert ("namings.aliased", "domainkit.http.uploads.DOC") not in names
+    assert [name for module, name in names if module == "namings.unbound"] == []
 
 
 @pytest.mark.usefixtures("no_pypdf", "no_lxml")
