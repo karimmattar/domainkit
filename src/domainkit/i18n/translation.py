@@ -31,7 +31,7 @@ from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
-from domainkit.apps import registry
+from domainkit.apps.registry import registry
 from domainkit.conf import settings, unwrap_settings
 from domainkit.conf.global_settings import LANGUAGE_PATTERN
 from domainkit.utils.module_loading import lazy_names

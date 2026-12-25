@@ -13,7 +13,7 @@ import io
 import struct
 import tracemalloc
 import zlib
-from typing import Any, Final, TypedDict
+from typing import Any, Final, TypedDict, cast
 
 import pypdf
 import pypdf.filters
@@ -144,7 +144,7 @@ def shown(
         alone[NameObject("/Resources")] = form.get("/Resources", DictionaryObject())
         content = DecodedStreamObject()
         content.set_data(form.get_data())
-        alone.replace_contents(content)
+        alone.replace_contents(cast("Any", content))  # pypdf takes it.
         alone.extract_text(visitor_text=visitor(ctm))
     return found
 
@@ -656,7 +656,7 @@ def test_null_resources_are_inherited_as_left_out_resources_are() -> None:
     document = pdf(Page(content=text((72, 700), "OWN")))
     writer = PdfWriter(clone_from=PdfReader(io.BytesIO(document)))
     page = writer.pages[0]
-    tree = page["/Parent"].get_object()
+    tree = cast("DictionaryObject", page["/Parent"].get_object())
     tree[NameObject("/Resources")] = page.raw_get("/Resources")
     page[NameObject("/Resources")] = NullObject()
     inherited = io.BytesIO()
@@ -689,11 +689,13 @@ def test_an_overlay_s_resources_never_reach_the_page_s_content() -> None:
     again = overlay_pdf(document, overlay_for(document))
 
     assert page_font(laid) is None
-    xobjects = PdfReader(io.BytesIO(laid)).pages[0]["/Resources"]["/XObject"]
+    resources: Any = PdfReader(io.BytesIO(laid)).pages[0]["/Resources"]
+    xobjects = resources["/XObject"]
     (name,) = xobjects
     assert name.startswith("/DkOverlay")
     assert xobjects[name]["/Resources"]["/Font"]["/F1"]["/BaseFont"] == "/Helvetica"
-    assert PdfReader(io.BytesIO(again)).pages[0]["/Resources"]["/XObject"] != name
+    again_xobjects: Any = PdfReader(io.BytesIO(again)).pages[0]["/Resources"]
+    assert name not in again_xobjects["/XObject"]  # A new name each time.
     assert shown(laid) == [(30.0, 40.0)]
 
 
@@ -716,7 +718,8 @@ def test_an_overlay_s_links_are_kept_where_it_lays_them() -> None:
 
     laid = PdfReader(io.BytesIO(overlay_pdf(document, overlay.getvalue()))).pages[0]
 
-    (annotation,) = laid["/Annots"]
+    annotations: Any = laid["/Annots"]
+    (annotation,) = annotations
     assert [float(v) for v in annotation.get_object()["/Rect"]] == [60, 80, 80, 100]
 
 
