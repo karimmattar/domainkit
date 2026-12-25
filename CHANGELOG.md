@@ -53,6 +53,10 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   condition on the table, which a purge that keeps the row makes false
   (a blanked address), so the row is never selected again (user report
   U15).
+- `F(name).holds(item)`: whether a tuple field (`tuple[str, ...]` and its
+  kin, one JSON array) holds an item, in SQL on SQLite (`json_each`) and
+  PostgreSQL (`@>`) and in memory; in code only, as `regex` is (user
+  report U17).
 
 ### Fixed
 

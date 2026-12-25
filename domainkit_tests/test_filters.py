@@ -414,6 +414,8 @@ def test_filter_sets_are_checked_when_declared() -> None:
         Filter("range")
     with pytest.raises(ValueError, match="filter by it in the view"):
         Filter("within")
+    with pytest.raises(ValueError, match=r"^holds is offered in code: filter by"):
+        Filter("holds")
     with pytest.raises(ValueError, match="is not a valid Lookup"):
         Filter("soundex")
     with pytest.raises(ValueError, match="not offered over HTTP"):

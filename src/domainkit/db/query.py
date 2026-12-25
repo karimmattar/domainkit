@@ -40,7 +40,9 @@ from sqlalchemy import (
     literal,
     not_,
     or_,
+    select,
 )
+from sqlalchemy import cast as sa_cast
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.orm import Mapper
 from sqlalchemy.sql import operators
@@ -342,19 +344,42 @@ def _compare(
             return column < value
         case Lookup.LTE:
             return column <= value
+        case Lookup.HOLDS:
+            return _holds(column, value, dialect)
         case Lookup.REGEX | Lookup.IREGEX:
-            text: ColumnElement[str] = type_coerce(column, String())
-            pattern, flags = str(value), None
-            if lookup is Lookup.IREGEX:
-                # SQLite's REGEXP is Python's re.search, and SQLAlchemy drops
-                # flags there: ignore case with an inline flag instead.
-                if dialect == "sqlite":
-                    pattern = f"(?i){pattern}"
-                else:
-                    flags = "i"
-            return text.regexp_match(literal(pattern, String()), flags=flags)
+            return _regex(column, lookup, str(value), dialect)
         case _:
             return _text(column, lookup, str(value), dialect)
+
+
+def _regex(
+    column: Column[Any], lookup: Lookup, pattern: str, dialect: str
+) -> ColumnElement[bool]:
+    """Whether ``column``'s text matches ``pattern`` (``regex``, ``iregex``)."""
+    text: ColumnElement[str] = type_coerce(column, String())
+    flags = None
+    if lookup is Lookup.IREGEX:
+        # SQLite's REGEXP is Python's re.search, and SQLAlchemy drops
+        # flags there: ignore case with an inline flag instead.
+        if dialect == "sqlite":
+            pattern = f"(?i){pattern}"
+        else:
+            flags = "i"
+    return text.regexp_match(literal(pattern, String()), flags=flags)
+
+
+def _holds(column: Column[Any], item: object, dialect: str) -> ColumnElement[bool]:
+    """Whether the JSON array in ``column`` holds ``item`` (``F.holds``).
+
+    PostgreSQL reads the array as ``jsonb`` and asks whether it contains
+    ``[item]`` (``@>``); SQLite looks through it with ``json_each``.
+    """
+    if dialect == "postgresql":
+        from sqlalchemy.dialects.postgresql import JSONB
+
+        return sa_cast(column, JSONB).contains([item])
+    each = func.json_each(column).table_valued("value")
+    return exists(select(literal(1)).select_from(each).where(each.c.value == item))
 
 
 def _bound_bools(value: object, column: Column[Any]) -> object:

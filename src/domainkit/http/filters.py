@@ -235,6 +235,8 @@ class Filter:
             raise ValueError(
                 "within takes a point and a distance: filter by it in the view."
             )
+        if Lookup.HOLDS in self.lookups:
+            raise ValueError("holds is offered in code: filter by it in the view.")
         if PATTERN_LOOKUPS & set(self.lookups):
             raise ValueError(
                 "regex and iregex are not offered over HTTP: a caller's pattern "
