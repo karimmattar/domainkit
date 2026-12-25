@@ -10,6 +10,13 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ## [Unreleased]
 
+## [3.0.1] - 2026-12-25
+
+A patch with nothing to change: `check` names the new path of an import
+3.0 removed, no longer refuses `from domainkit import clock` in a domain
+layer, and a worker whose run lost its lease no longer logs a retry or a
+dead letter for a message another worker took over.
+
 ### Fixed
 
 - `check` names the new path when code still imports one 3.0 removed:
@@ -10760,7 +10767,8 @@ First version, extracted from a production service template.
 - `domainkit.testing`: a pytest plugin with migrated `database` and `client`
   fixtures, used by the tests `startdomain` generates.
 
-[Unreleased]: https://github.com/karimmattar/domainkit/compare/v3.0.0...HEAD
+[Unreleased]: https://github.com/karimmattar/domainkit/compare/v3.0.1...HEAD
+[3.0.1]: https://github.com/karimmattar/domainkit/compare/v3.0.0...v3.0.1
 [3.0.0]: https://github.com/karimmattar/domainkit/compare/v2.17.0...v3.0.0
 [2.17.0]: https://github.com/karimmattar/domainkit/compare/v2.16.0...v2.17.0
 [2.16.0]: https://github.com/karimmattar/domainkit/compare/v2.15.3...v2.16.0

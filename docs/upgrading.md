@@ -40,6 +40,9 @@ published), with each section below.
 
 ## 2.17 to 3.0
 
+3.0.1 is a patch with nothing to change; from 2.17, upgrade to it
+directly ([CHANGELOG](../CHANGELOG.md)).
+
 3.0 removes what 2.x deprecated
 ([versioning.md](versioning.md#deprecated-in-2x)), and makes errors of
 the warnings 2.x said 3.0 refuses. Reach 2.17 first, and clear its
