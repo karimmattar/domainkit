@@ -170,7 +170,7 @@ _CHECKERS: Final = (
         "uploads.W001",
         "pypdf",
         frozenset(
-            {f"{_UPLOADS}.PDF", f"{_UPLOADS}.CHECKED_PDF"}
+            {f"{_UPLOADS}.PDF", f"{_UPLOADS}.CHECKED_PDF", f"{_UPLOADS}.PdfCheck"}
             | {"domainkit.inspection.PdfCheck"}
         ),
         "PDF uploads are checked whole with pypdf",
@@ -183,7 +183,7 @@ _CHECKERS: Final = (
         "lxml.etree",
         frozenset(
             {f"{_UPLOADS}.{name}" for name in ("DOCX", "XLSX", "PPTX", "OFFICE")}
-            | {"domainkit.inspection.OfficeCheck"}
+            | {f"{_UPLOADS}.OfficeCheck", "domainkit.inspection.OfficeCheck"}
         ),
         "Office uploads (DOCX, XLSX, PPTX) are checked whole with lxml",
         'Install the documents extra, pip install "domainkit[documents]" '
@@ -200,18 +200,21 @@ def missing_checkers(packages: Iterable[str]) -> list[CheckMessage]:
     ``DOCX``, ``XLSX``, ``PPTX`` and ``OFFICE`` (or an ``OfficeCheck``)
     need lxml, from the ``documents`` extra (``uploads.W002``). Without it
     every such upload fails with 500. The packages' source is read for
-    the names (``architecture.iter_names``); nothing is imported (New in 3.1).
+    the names (``architecture.iter_names``), only while a library is
+    missing; nothing is imported (New in 3.1).
     """
-    users: dict[str, dict[str, None]] = {checker.id: {} for checker in _CHECKERS}
+    missing = [checker for checker in _CHECKERS if not _installed(checker.module)]
+    if not missing:  # The usual case: nothing to read.
+        return []
+    users: dict[str, dict[str, None]] = {checker.id: {} for checker in missing}
     for package in packages:
         for module, name in iter_names(package):
-            for checker in _CHECKERS:
+            for checker in missing:
                 if name in checker.names:
                     users[checker.id][module] = None
     found = []
-    for checker in _CHECKERS:
-        modules = users[checker.id]
-        if modules and not _installed(checker.module):
+    for checker in missing:
+        if modules := users[checker.id]:
             library = checker.module.partition(".")[0]
             found.append(
                 CheckMessage(

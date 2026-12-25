@@ -13,6 +13,7 @@ import pytest
 from domainkit.architecture import iter_names
 from domainkit.conf import UNSET, override_settings
 from domainkit.management import call_command
+from domainkit.management.commands import check as check_command
 from domainkit.management.commands.check import _installed, missing_checkers
 from domainkit_tests.conftest import MakePackage
 
@@ -85,7 +86,7 @@ def test_each_missing_library_is_named_with_the_modules_that_need_it(
             "routes.py": "from domainkit.http.uploads import IMAGES, PDF\n",
             "gateway.py": (
                 "from domainkit.http import uploads\n"
-                "from domainkit.inspection import PdfCheck\n"
+                "from domainkit.http.uploads import PdfCheck\n"
                 "OWN = uploads.FileType('application/pdf', '.pdf', "
                 "uploads.PDF.matches, PdfCheck(max_pages=5))\n"
             ),
@@ -126,15 +127,18 @@ def test_types_read_by_their_first_bytes_need_nothing(
     assert missing_checkers(["loose"]) == []
 
 
-def test_nothing_is_said_where_the_libraries_are_installed(
-    make_package: MakePackage,
+def test_nothing_is_read_where_the_libraries_are_installed(
+    make_package: MakePackage, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """With pypdf and lxml (the suite has both), ``PDF`` and ``OFFICE`` pass."""
+    """With pypdf and lxml (the suite has both), no source is read at all."""
     make_package(
         "equipped", {"routes.py": "from domainkit.http.uploads import OFFICE, PDF\n"}
     )
+    read: list[str] = []
+    monkeypatch.setattr(check_command, "iter_names", read.append)
 
     assert missing_checkers(["equipped"]) == []
+    assert read == []
 
 
 @pytest.mark.usefixtures("no_pypdf")
