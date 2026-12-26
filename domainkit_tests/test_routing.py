@@ -4,6 +4,7 @@ The flattened application must answer, document, and guard exactly as
 FastAPI's nesting did: each test builds both and compares them.
 """
 
+import dataclasses
 import io
 import json
 import sys
@@ -208,7 +209,9 @@ def test_each_route_is_matched_once_and_built_once(
         assert deep.get("/v1/items/new").status_code == 200
 
     assert flattened == (["/v1/items/new"] * 3, [])
-    assert len(matched) > len(flattened[0])
+    # Nesting tries the route ahead of it too, before FastAPI 0.168.5 (which
+    # matches a nested path operation by its compiled path first).
+    assert len(matched) >= len(flattened[0])
 
 
 @pytest.mark.usefixtures("gateway")
@@ -541,6 +544,57 @@ def test_routers_kept_otherwise_are_left_as_they_are(
     assert flatten_routes(app.router) == 1
     assert isinstance(app.router.routes[-1], APIRoute)
     assert TestClient(app).get("/hello").json() == {"open": True}
+
+
+@dataclasses.dataclass
+class Waiting:
+    """A path operation FastAPI works out only when a path matches (as 0.168.5)."""
+
+    original_route: BaseRoute
+
+
+def test_a_route_fastapi_works_out_late_is_served_at_its_full_path(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """FastAPI 0.168.5 keeps the router's route, waiting: flattening asks for its state.
+
+    Left as it waits, the route would be served at its own path, without
+    the prefixes and dependencies of the routers it is included through.
+    Where FastAPI cannot be asked, its router stays included.
+    """
+    router = APIRouter()
+    router.add_api_route("/hello", nested_routes.open_route)
+    app = FastAPI()
+    app.include_router(router, prefix="/v1")
+    included: Any = app.router.routes[-1]
+    worked_out = next(included.effective_route_contexts())
+    waiting = Waiting(router.routes[0])
+    asked: list[Waiting] = []
+
+    def work_out(self: object, candidate: Waiting) -> object:
+        asked.append(candidate)
+        return worked_out
+
+    patch = monkeypatch.setattr
+    patch(fastapi_routing._IncludedRouter, "effective_candidates", lambda _: [waiting])
+    patch(routing, "_DEFERRED", Waiting)
+    monkeypatch.delattr(
+        fastapi_routing._IncludedRouter, "_get_api_route_context", raising=False
+    )
+    assert flatten_routes(app.router) == 0  # FastAPI cannot be asked.
+
+    patch(
+        fastapi_routing._IncludedRouter,
+        "_get_api_route_context",
+        work_out,
+        raising=False,
+    )
+    assert flatten_routes(app.router) == 1
+    assert asked == [waiting]
+    route = app.router.routes[-1]
+    assert isinstance(route, APIRoute)
+    assert route.path == "/v1/hello"
+    assert TestClient(app).get("/v1/hello").json() == {"open": True}
 
 
 def test_routes_added_to_a_router_after_the_build_are_not_served() -> None:
