@@ -39,7 +39,7 @@ from sqlalchemy import Connection
 from sqlalchemy.engine import Transaction
 
 from domainkit.encryption import DecryptionFailed
-from domainkit.exceptions import ImproperlyConfigured
+from domainkit.exceptions import DomainkitError, ImproperlyConfigured
 from domainkit.keys import (
     DATA_KEY_BYTES,
     NONCE_BYTES,
@@ -58,6 +58,7 @@ __all__ = [
     "Keyring",
     "KeysNotLoaded",
     "StoredSubjectKey",
+    "SubjectErased",
     "SubjectKeyStore",
     "digest_matches",
     "keyed_digest",
@@ -82,6 +83,24 @@ _DIGEST_CONTEXT: Final = b"\x00dk1.digest\x00"
 
 class KeysNotLoaded(ImproperlyConfigured):
     """The ring's keys are not unwrapped, and cannot be here: ``await ring.load()``."""
+
+
+class SubjectErased(DomainkitError):
+    """A value was to be sealed for a subject whose keys an erasure destroyed.
+
+    Nothing is sealed, and no key is made for them: a new key would hold
+    what was written about them after they were erased, readable for good
+    and destroyed by no erasure (since 3.1, user report N2). ``subject``
+    names them. ``domainkit keys lift`` lets a subject have a key again.
+    """
+
+    def __init__(self, subject: str) -> None:
+        """Name the subject."""
+        super().__init__(
+            "This subject's keys were destroyed by an erasure: nothing is "
+            "sealed for them, and no key is made (domainkit keys lift)."
+        )
+        self.subject = subject
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -116,6 +135,9 @@ class SubjectKeyStore(Protocol):
 
     def add(self, connection: Connection, key: StoredSubjectKey) -> StoredSubjectKey:
         """Store ``key``, unless the subject has one: the one stored wins."""
+
+    # Optional, since 3.1: ``erased(connection, subject) -> bool``, whether an
+    # erasure destroyed the subject's keys; True refuses them a new key.
 
 
 def sealed_key(text: str) -> tuple[str, str] | None:
@@ -414,8 +436,12 @@ class Keyring:
     def subject_key(self, connection: Connection, subject: str) -> tuple[str, bytes]:
         """The id and key of ``subject``, made and stored if it has none.
 
+        A subject an erasure left without keys gets none (since 3.1, user
+        report N2), when the store remembers erasures (``erased``).
+
         Raises:
             ImproperlyConfigured: The ring has no subject key store.
+            SubjectErased: The subject's keys were destroyed by an erasure.
         """
         held = _kept(connection)
         if (kept := held.get(f"s:{subject}")) is not None:
@@ -423,6 +449,9 @@ class Keyring:
         store = self._store()
         stored = store.of_subject(connection, subject)
         if stored is None:
+            erased = getattr(store, "erased", None)
+            if erased is not None and erased(connection, subject):
+                raise SubjectErased(subject)
             key = secrets.token_bytes(DATA_KEY_BYTES)
             made = self.wrap_subject_key(uuid.uuid4().hex, subject, key)
             stored = store.add(connection, made)

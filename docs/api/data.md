@@ -219,6 +219,7 @@ Domain-driven design building blocks ("seedwork").
 - `ReadOnlyError`: A read-only unit of work was asked to commit.
 - `Reference`: The id of another aggregate, which is referenced by id only (`Reference[XId]`).
 - `Referenced`: The aggregate a `Reference` field names meets `criteria`.
+- `Refusal`: A built-in marker's problem: English text that can be said in another language (*new in 3.1*).
 - `Repository`: Load and store aggregates of one type; subclasses implement `_` methods.
 - `Retry`: How `UnitOfWork.run` runs its work again when the transaction lost a race.
 - `RowLock`: Lock the rows a query returns until the transaction ends (`FOR UPDATE`).

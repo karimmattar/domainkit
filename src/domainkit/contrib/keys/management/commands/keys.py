@@ -1,4 +1,4 @@
-"""``keys``: make and rewrap data keys, count what they seal, seal it again."""
+"""``keys``: make, rewrap, count and move data keys; lift an erasure."""
 
 import json
 import re
@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from domainkit import clock
 from domainkit.apps import registry
 from domainkit.contrib.keys import KeysSettings, key_status, reencrypt
-from domainkit.contrib.keys.operations import BATCH_SIZE, provider_for
+from domainkit.contrib.keys.operations import BATCH_SIZE, lift_erasure, provider_for
 from domainkit.contrib.keys.settings import KEY_ID_PATTERN
 from domainkit.keys import KeyProviderError
 from domainkit.keys.ring import keyring
@@ -21,7 +21,8 @@ class Command(ActionCommand):
     help = (
         "Make a data key (generate), wrap DATA_KEYS under the KEK's newest "
         "version (rewrap), count what each key seals (status), or seal "
-        "everything under CURRENT_KEY (reencrypt)."
+        "everything under CURRENT_KEY (reencrypt), or let an erased subject "
+        "have a key again (lift)."
     )
     operator_actions = True
     """A re-encryption is audited as the operator who ran it."""
@@ -77,6 +78,25 @@ class Command(ActionCommand):
         """Seal everything still under a retired key again."""
         with _provider_errors():
             await self._reencrypt(batch_size)
+
+    @action(
+        help="let a subject an erasure destroyed the keys of have a key again",
+        options=[option("subject", help="the subject's id, as its values name it")],
+    )
+    async def lift(self, *, subject: str) -> None:
+        """Forget ``subject``'s erasure, so values can be sealed for them again.
+
+        What their erasure shredded stays unreadable (since 3.1, user report N2).
+        """
+        async with self.recorded("keys_lift", subject=subject):
+            lifted = await lift_erasure(subject)
+        if lifted:
+            self.write(
+                "The subject can have a key again; what their erasure "
+                "shredded stays unreadable."
+            )
+        else:
+            self.write("No erasure of this subject is remembered: nothing to lift.")
 
     async def _generate(self, key_id: str) -> None:
         """Print a new data key, wrapped, as a ``DATA_KEYS`` entry."""

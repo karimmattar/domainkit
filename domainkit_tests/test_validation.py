@@ -1,7 +1,13 @@
 """One validation path: objects check their own fields' markers, and ``clean()``."""
 
+import json
+import os
+import pickle
+import subprocess
+import sys
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from pathlib import Path
 from typing import TYPE_CHECKING, Annotated
 from uuid import UUID, uuid4
 
@@ -28,15 +34,17 @@ from domainkit.ddd import (
     in_memory,
 )
 from domainkit.ddd._validation import checks_of
-from domainkit.ddd.markers import Marker, age_on
+from domainkit.ddd.markers import Marker, Refusal, age_on
 from domainkit.http.errors import install_exception_handlers
 from domainkit.http.locale import LocaleMiddleware
-from domainkit.i18n import override
+from domainkit.i18n import gettext, override
 
 if TYPE_CHECKING:
     from domainkit_tests.gadgets import Gadget
 
 pytestmark = pytest.mark.anyio
+
+SOURCE = Path(__file__).resolve().parents[1] / "src"
 
 Code = Annotated[str, MinLength(2), MaxLength(4), Pattern("[A-Z]+")]
 
@@ -187,18 +195,67 @@ def test_an_entity_refuses_what_its_markers_rule_out_when_made(
         ),
     ],
 )
-def test_a_marker_says_what_is_wrong_in_the_language_active_when_shown(
+def test_a_marker_says_what_is_wrong_in_english_and_in_the_caller_s_language(
     marker: Marker,
     value: object,
     english: str,
     arabic: str,
 ) -> None:
-    """Made once, said in each language it is shown in (user report A28)."""
+    """English text, as before 3.1, that the API says in Arabic (user report A28)."""
     problem = marker.problem(value)
 
-    assert str(problem) == english
+    assert isinstance(problem, Refusal)
+    assert problem == english
+    assert type(json.loads(json.dumps(problem))) is str
     with override("ar"):
-        assert str(problem) == arabic
+        assert problem == english
+        assert problem.in_language(gettext) == arabic
+        again = pickle.loads(pickle.dumps(problem))  # noqa: S301 - made here.
+        assert again.in_language(gettext) == arabic
+
+
+def test_a_refusal_whose_translation_names_other_values_stays_english() -> None:
+    """A catalog's mistake shows the English text, not an error."""
+    refusal = Refusal("Use {max} or less.", max=5)
+
+    assert refusal.in_language(lambda _: "Use {most} or less.") == "Use 5 or less."
+
+
+NO_SETTINGS = """
+from typing import Annotated
+from uuid import UUID, uuid4
+from domainkit.ddd import AggregateRoot, InvalidField, Range
+class Stock(AggregateRoot[UUID]):
+    count: Annotated[int, Range(min=10)] = 10
+try:
+    Stock(id=uuid4(), count=3)
+except InvalidField as refused:
+    print(str(refused), "|", refused.problem == "Use 10 or more.")
+"""
+
+
+def test_a_refusal_reads_without_settings(tmp_path: Path) -> None:
+    """A domain's test or script with no settings reads a marker's refusal.
+
+    Found by the review of 3.1: the lazy problem first made needed settings.
+    """
+    environment = {
+        name: value
+        for name, value in os.environ.items()
+        if not name.endswith("SETTINGS_MODULE")
+    }
+    done = subprocess.run(  # noqa: S603 - the test interpreter and a fixed script.
+        [sys.executable, "-c", NO_SETTINGS],
+        cwd=tmp_path,
+        env={**environment, "PYTHONPATH": str(SOURCE)},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == "count: Use 10 or more. | True"
 
 
 def test_a_field_s_refusal_answers_in_the_caller_s_language() -> None:

@@ -229,6 +229,12 @@ field's own label. Before 3.1 both were English, and the message began
 with the field's name. `InvalidField.problem` holds the problem alone.
 The detail still begins with the field's name.
 
+The domain itself still reads English, with no settings: a built-in
+marker's problem is a `Refusal`, a `str` such as `Use 0 or more.`, that
+keeps the message it was made from. The API says it in the caller's
+language with `refusal.in_language(gettext)`; a domain's test, a script,
+`json.dumps` and logs read the English text, as before 3.1.
+
 A `BusinessRuleViolation` that you raise yourself, as in `clean()`, also
 gets a 422 answer. [Problems](reference/problems.md) lists every code.
 

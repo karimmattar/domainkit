@@ -67,7 +67,7 @@ from .settings import (
     KeysSettings,
     Pkcs11Settings,
 )
-from .store import TableSubjectKeyStore, clear_indexes, erase
+from .store import TableSubjectKeyStore, clear_indexes, erase, lift
 from .tables import subject_keys
 
 BATCH_SIZE: Final = 500
@@ -362,6 +362,23 @@ async def shred_subject(subject: str) -> int:
     finally:
         forget_held({subject})  # Also what a transaction read meanwhile.
     return destroyed
+
+
+async def lift_erasure(subject: str) -> int:
+    """Let ``subject``, erased before, have a key again; in how many places.
+
+    Forgets their tombstone in each database that holds keys, so a value
+    sealed for them makes a new key (since 3.1, user report N2). What was
+    sealed under the keys their erasure destroyed stays unreadable.
+    """
+    lifted = 0
+    for alias in hosting_aliases():
+        for schema in await schemas_of(alias):
+            async with in_schema(alias, schema) as connection:
+                if await holds_keys(connection):
+                    lifted += await connection.run_sync(lift, subject)
+    forget_held({subject})
+    return lifted
 
 
 def subject_value(column: Column[Any], subject: str) -> object | None:

@@ -35,8 +35,10 @@ erasures = Table(
     Column("erased_at", UTCDateTime, nullable=False),
     info={"domain": "keys", "flush": False, "fixtures": False},
 )
-"""When each subject's keys were last destroyed, kept a day (``ERASURE_MEMORY``).
+"""When each subject's keys were last destroyed, kept for good (a day before 3.1).
 
 A transaction that made a subject's first key before that moment, and
-commits after it, finds the row and destroys its key (SEC-15a-2).
+commits after it, finds the row and destroys its key (SEC-15a-2); one
+that asks for a key after it is refused (``SubjectErased``, user report
+N2), until ``domainkit keys lift`` forgets the row.
 """

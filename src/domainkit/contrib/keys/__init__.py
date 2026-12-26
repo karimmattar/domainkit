@@ -17,7 +17,8 @@ field sealed for a person is sealed under that person's own key, which
 - ``manage.py keys generate``: a new data key, wrapped, for ``DATA_KEYS``;
 - ``manage.py keys rewrap``: ``DATA_KEYS`` wrapped under the KEK's newest version;
 - ``manage.py keys status``: which key seals how many values;
-- ``manage.py keys reencrypt``: move everything to ``CURRENT_KEY``.
+- ``manage.py keys reencrypt``: move everything to ``CURRENT_KEY``;
+- ``manage.py keys lift SUBJECT``: let an erased subject have a key again.
 
 See ``docs/contrib/keys.md``, ADR 0119 and ADR 0120.
 """
@@ -27,6 +28,7 @@ from .operations import (
     KeyStatus,
     Reencrypted,
     key_status,
+    lift_erasure,
     reencrypt,
     ring_for,
     shred_subject,
@@ -44,6 +46,7 @@ __all__ = [
     "TableSubjectKeyStore",
     "VaultSettings",
     "key_status",
+    "lift_erasure",
     "reencrypt",
     "ring_for",
     "shred_subject",
