@@ -69,6 +69,7 @@ from domainkit.ddd.exceptions import (
     PermissionDenied,
     PreconditionFailed,
 )
+from domainkit.ddd.markers import Refusal
 from domainkit.ddd.uow import failed_in_doubt
 from domainkit.deadlines import DeadlineExceeded
 from domainkit.exceptions import DomainkitError as DomainkitError
@@ -298,13 +299,17 @@ def status_code_for(error: DomainError) -> int:
 async def domain_error_handler(request: Request, exc: DomainError) -> JSONResponse:
     """Answer a ``DomainError`` with its status, message, error code, and extensions."""
     message = str(exc.message)  # A lazy string's text (domainkit.i18n.lazy).
-    errors = (
-        duplicate_errors(exc)
-        if isinstance(exc, DuplicateValue)
-        else [FieldError(loc=["body", exc.field], msg=str(exc.problem), type=exc.code)]
-        if isinstance(exc, InvalidField)
-        else None
-    )
+    errors = None
+    if isinstance(exc, DuplicateValue):
+        errors = duplicate_errors(exc)
+    elif isinstance(exc, InvalidField):
+        problem = str(exc.problem)
+        if isinstance(exc.problem, Refusal):  # A built-in marker's (user report A28).
+            said = exc.problem.in_language(gettext)
+            if message == f"{exc.field}: {problem}":
+                message = f"{exc.field}: {said}"
+            problem = said
+        errors = [FieldError(loc=["body", exc.field], msg=problem, type=exc.code)]
     return error_response(
         status_code_for(exc),
         message,

@@ -416,7 +416,7 @@ schemas.
 An erasure runs in transactions of its own, so it cannot see a
 transaction that makes the person's first key at the same moment. So the
 erasure leaves a tombstone in `domainkit_keys_erasures` (the subject and
-when, kept a day), under the subject's lock. A transaction that made keys
+when, kept for good; a day before 3.1), under the subject's lock. A transaction that made keys
 checks, as it commits and under the same locks, whether their subjects
 were erased after the keys were made. If so, it destroys the keys, with
 the blind indexes that it wrote for them. A transaction that sealed a
@@ -447,6 +447,36 @@ What remains:
 
 A transaction that read a person's key before the erasure may still
 write with it. What it writes reads as `None` afterwards.
+
+### Writing for a person once they are erased
+
+*New in 3.1.* A value sealed for a subject whose erasure the tombstone
+remembers is refused: sealing raises `SubjectErased` (from
+`domainkit.keys.ring`, with the `subject`), no key is made, and the
+transaction writes nothing. Work queued before an erasure and run after
+it, such as a task holding the person's messages or a retry, fails
+instead of sealing what it wrote under a new key, which no erasure would
+destroy and every later backup would hold. Before 3.1 the tombstone was
+forgotten after a day, and such a write made the subject a new key.
+
+A writer that may meet an erased person catches `SubjectErased` and
+writes nothing about them, or reads first whether the person is still
+there. Nothing written after the erasure was readable under the old
+behaviour's promise either: a refusal makes the mistake seen.
+
+The tombstone holds the subject's id and the time, nothing else, as a
+suppression list does. If the same id is to hold someone's data again (a
+subject id reused on purpose), lift the erasure:
+
+```bash
+manage.py keys lift <subject> --operator ops@example.com
+```
+
+`keys lift` forgets the tombstone in every database and schema that
+holds keys, and is audited (`operator.keys_lift`). The next value sealed
+for the subject makes a new key; what the erasure shredded stays
+unreadable. Tombstones of erasures run before 3.1 that were a day old
+were forgotten then, and cannot fence those subjects.
 
 ### Backups taken before an erasure
 
@@ -487,6 +517,7 @@ The commands call functions that you can call too:
 | `key_status(ring)` | Counts, in every hosting database and schema, what each data key seals: a `KeyStatus`. |
 | `reencrypt(ring, batch_size=500)` | Moves everything under a retired key to the current one: a `Reencrypted`. |
 | `shred_subject(subject)` | Destroys a subject's keys everywhere; returns how many there were. |
+| `lift_erasure(subject)` | Forgets a subject's erasure everywhere, so they can have a key again; returns in how many places (*new in 3.1*). |
 
 ```python
 from domainkit.apps import registry
@@ -628,6 +659,7 @@ data keys and no `CURRENT_KEY`; and, for Azure, a `TENANT_ID` without a
 | `keys rewrap` | Print `DATA_KEYS` wrapped under the KEK's newest version. |
 | `keys status [--check]` | Count what each key seals; `--check` fails while a retired key seals anything. |
 | `keys reencrypt [--batch-size N]` | Seal everything under a retired key again; audited. |
+| `keys lift SUBJECT` | Let an erased subject have a key again; audited (*new in 3.1*). |
 
 Every action takes `--operator` ([operators](../reference/commands.md#operators)).
 A key service's refusal is reported as the command's error.
@@ -637,8 +669,7 @@ A key service's refusal is reported as the command's error.
 On PostgreSQL, an erasure and a commit that made keys take each
 subject's advisory lock (a stable 64-bit hash of the subject), in one
 order, so two transactions never wait for each other. Keys and
-tombstones are dated by the database's clock (`clock_timestamp()`), so a
-host whose clock runs ahead never forgets a tombstone too early
+tombstones are dated by the database's clock (`clock_timestamp()`)
 (DATA-22). Tenant schemas are visited one by one, with `SET LOCAL
 search_path`.
 

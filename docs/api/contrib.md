@@ -409,6 +409,7 @@ Keys for encrypted fields: data keys under a KMS, and per-person keys.
 - `TableSubjectKeyStore`: Reads and adds subjects' keys in the connection's own transaction.
 - `VaultSettings`: `KEYS["VAULT"]`: the transit key data keys are wrapped under.
 - `key_status`: Count, in every hosting database, what each data key seals.
+- `lift_erasure`: Let `subject`, erased before, have a key again; in how many places.
 - `reencrypt`: Move everything still under a retired key to the current one.
 - `ring_for`: The ring `KEYS` describes, its subjects' keys in their table.
 - `shred_subject`: Destroy `subject`'s keys everywhere; return how many there were.
@@ -417,7 +418,7 @@ Keys for encrypted fields: data keys under a KMS, and per-person keys.
 
 The subjects' keys: one per person, wrapped under a data key.
 
-- `erasures`: When each subject's keys were last destroyed, kept a day (`ERASURE_MEMORY`).
+- `erasures`: When each subject's keys were last destroyed, kept for good (a day before 3.1).
 - `subject_keys`: Subjects' keys: the 32-byte key under `wrapping_key`, nonce first (60 bytes).
 ## `domainkit.contrib.limits`
 

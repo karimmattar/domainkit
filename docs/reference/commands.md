@@ -1326,6 +1326,7 @@ python manage.py keys reencrypt --batch-size 1000 --operator alice
 | `rewrap` | Prints `KEYS.DATA_KEYS` wrapped under the newest version of the key-encryption key. |
 | `status` | Counts what each data key seals. `--check` fails while anything is sealed under a retired key (`keys.W001`). |
 | `reencrypt` | Seals everything that is under a retired key again, under `CURRENT_KEY`, in batches. `--batch-size`: rows per transaction (default: 500). Audited (`operator.keys_reencrypt`). |
+| `lift SUBJECT` | Forgets the erasure of `SUBJECT`, so a value sealed for them makes a new key; what the erasure shredded stays unreadable. Audited (`operator.keys_lift`). *New in 3.1* |
 
 ## Feature apps
 

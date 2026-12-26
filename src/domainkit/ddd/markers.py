@@ -7,9 +7,10 @@ marker says what is wrong with a value in ``problem``; None means nothing.
 
 Plain Python, imported by the dataclass machinery, so it imports nothing
 of domainkit's but ``domainkit.i18n.lazy``, which loads no settings and no
-catalog. Since 3.1 a built-in marker's ``problem`` is a lazy string, put
-in the active language when it is shown, as a domain error's message is
-(user report A28).
+catalog. Since 3.1 a built-in marker's ``problem`` is a ``Refusal``: plain
+English text, as before, that also keeps the message it was made from, so
+that the API can answer it in the caller's language (user report A28).
+Reading it needs no settings.
 """
 
 import ipaddress
@@ -20,17 +21,47 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Final, Protocol, runtime_checkable
 
-from domainkit.i18n.lazy import LazyString, gettext_lazy, gettext_noop
+from domainkit.i18n.lazy import LazyString, gettext_noop
 
 
-def _said(message: str, **values: object) -> LazyString:
-    """``message`` translated when it is shown, then given ``values``."""
-    return LazyString(_formatted, message, values)
+class Refusal(str):
+    """A built-in marker's problem: English text that can be said in another language.
+
+    It is the English text (``Refusal("Use {max} or less.", max=5)`` is
+    ``"Use 5 or less."``), so it compares, prints, and serializes as that
+    text without settings. ``message`` and ``values`` make it again in
+    another language: ``in_language(gettext)``, as the API does (since 3.1,
+    user report A28).
+    """
+
+    message: str
+    values: dict[str, object]
+
+    def __new__(cls, message: str, /, **values: object) -> "Refusal":
+        """The English text of ``message`` with ``values`` in its placeholders."""
+        refusal = super().__new__(cls, message.format(**values))
+        refusal.message = message
+        refusal.values = values
+        return refusal
+
+    def __getnewargs_ex__(self) -> tuple[tuple[str], dict[str, object]]:
+        """Make it again from its message and values (``pickle``, ``copy``)."""
+        return (self.message,), self.values
+
+    def in_language(self, translate: Callable[[str], str]) -> str:
+        """The text with its message put through ``translate``.
+
+        The English text when the translation names other placeholders.
+        """
+        try:
+            return translate(self.message).format(**self.values)
+        except (KeyError, IndexError, ValueError):
+            return str(self)
 
 
-def _formatted(message: str, values: dict[str, object]) -> str:
-    """``message`` in the active language, with ``values`` in its placeholders."""
-    return str(gettext_lazy(message)).format(**values)
+def _said(message: str, **values: object) -> Refusal:
+    """``message``, a text to translate, with ``values`` in its placeholders."""
+    return Refusal(message, **values)
 
 
 def _is_number(value: object) -> bool:
@@ -51,7 +82,7 @@ class MaxLength:
                 f"MaxLength needs a length of at least 1, not {self.length}."
             )
 
-    def problem(self, value: object) -> LazyString | None:
+    def problem(self, value: object) -> Refusal | None:
         """What is wrong with ``value``: text longer than ``length``."""
         if isinstance(value, str) and len(value) > self.length:
             return _said(
@@ -73,7 +104,7 @@ class MinLength:
                 f"MinLength needs a length of at least 1, not {self.length}."
             )
 
-    def problem(self, value: object) -> LazyString | None:
+    def problem(self, value: object) -> Refusal | None:
         """What is wrong with ``value``: text shorter than ``length``."""
         if isinstance(value, str) and len(value) < self.length:
             return _said(
@@ -100,7 +131,7 @@ class Pattern:
         except re.error as exc:
             raise ValueError(f"Pattern {self.regex!r} is not a regex: {exc}.") from None
 
-    def problem(self, value: object) -> LazyString | None:
+    def problem(self, value: object) -> Refusal | None:
         """What is wrong with ``value``: text that does not match, whole."""
         if isinstance(value, str) and re.fullmatch(self.regex, value) is None:
             return _said(gettext_noop("Enter a value in the expected format."))
@@ -124,7 +155,7 @@ class Range:
         if self.min is not None and self.max is not None and self.min > self.max:
             raise ValueError(f"Range has min {self.min} above max {self.max}.")
 
-    def problem(self, value: object) -> LazyString | None:
+    def problem(self, value: object) -> Refusal | None:
         """What is wrong with ``value``: a number outside the range."""
         if not _is_number(value):
             return None
@@ -151,7 +182,7 @@ class IPAddressFormat:
                 f"IPAddressFormat takes version 4 or 6, not {self.version}."
             )
 
-    def problem(self, value: object) -> LazyString | None:
+    def problem(self, value: object) -> Refusal | None:
         """What is wrong with ``value``: text that is no address of the version."""
         if not isinstance(value, str):
             return None
@@ -190,7 +221,7 @@ class Age:
         if self.min is not None and self.max is not None and self.min > self.max:
             raise ValueError(f"Age has min {self.min} above max {self.max}.")
 
-    def problem(self, value: object) -> LazyString | None:
+    def problem(self, value: object) -> Refusal | None:
         """What is wrong with ``value``: a date outside the ages, or ahead."""
         if not isinstance(value, date) or isinstance(value, datetime):
             return None
@@ -249,7 +280,7 @@ class OneOf:
         found = self.choices() if callable(self.choices) else self.choices
         return tuple(found)
 
-    def problem(self, value: object) -> LazyString | None:
+    def problem(self, value: object) -> Refusal | None:
         """What is wrong with ``value``: it is not one of the choices."""
         if value in self.allowed():
             return None

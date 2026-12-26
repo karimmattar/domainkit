@@ -363,7 +363,8 @@ async def test_a_column_compared_with_a_value_refuses_it(bank: str) -> None:
 @pytest.mark.anyio
 async def test_a_shredded_subjects_values_read_as_none(bank: str) -> None:
     """Ann's keys destroyed: her number and passport are gone; the rest is not."""
-    from domainkit.contrib.keys import shred_subject
+    from domainkit.contrib.keys import lift_erasure, shred_subject
+    from domainkit.keys.ring import SubjectErased
 
     await save(
         Cardholder(id=ANN, name="Ann", card_number=PAN, passport="P1", api_secret=b"a"),
@@ -397,7 +398,13 @@ async def test_a_shredded_subjects_values_read_as_none(bank: str) -> None:
     assert (payment.pan, payment.note) == (CardNumber(PAN), None)
     async with CardsUnitOfWork() as uow:
         ann = await uow.cardholders.get(ANN)
-        ann.card_number = PAN  # Ann comes back: a new key.
+        ann.card_number = PAN  # Written for Ann once erased: refused (3.1, N2).
+        with pytest.raises(SubjectErased):
+            await uow.commit()
+    assert await lift_erasure(str(ANN)) == 1
+    async with CardsUnitOfWork() as uow:
+        ann = await uow.cardholders.get(ANN)
+        ann.card_number = PAN  # Ann's erasure lifted: a new key.
         await uow.commit()
     async with CardsUnitOfWork() as uow:
         assert (await uow.cardholders.get(ANN)).card_number == PAN

@@ -58,6 +58,31 @@ took, and what a client reads may differ:
   both it and the detail follow `Accept-Language`. A client that read
   the field's name out of the message reads `errors[].loc` instead
   ([What a refusal looks like](validation.md#what-a-refusal-looks-like)).
+- **A link laid out by right-to-left text is refused.** `holds_link`,
+  `shows_link` and `check_typed` read a text with a right-to-left letter
+  or a mark of direction as a screen lays it out, so they refuse what a
+  right-to-left line shows as a link, such as `me·فاتورة`, shown
+  `فاتورة·me`, or `1.5 . طلب 1.5`. On 57,590 mixed texts 3.1
+  refused 3,951 that 3.0 took and took none that 3.0 refused; natural
+  sentences such as `نزّل الـ app. وسجل` are taken as before. Ask a user
+  whose name or message is refused to drop the dot or the letters
+  beside it.
+- **A value sealed for an erased person is refused.** Sealing a value
+  for a subject whose keys an erasure destroyed raises `SubjectErased`
+  and writes nothing, where it made them a new key that no erasure
+  would destroy; the erasure's tombstone is kept for good, where it was
+  kept a day. A task or a retry that may run after its person is erased
+  catches `SubjectErased` and stops. If a subject's id is to hold data
+  again on purpose, run `keys lift SUBJECT`. A person erased more than a
+  day before the upgrade has no tombstone left (2.x and 3.0 forgot them
+  after a day), so a write for them still makes a new key: erase them
+  again to fence them
+  ([Writing for a person once they are erased](contrib/keys.md#writing-for-a-person-once-they-are-erased)).
+- **A live stream starts with a comment.** `live_events.stream` sends
+  `: subscribed` once it hears the user's events. Browsers'
+  `EventSource` and SSE libraries skip comments; a client that reads
+  the raw stream and takes its first line for an event skips lines that
+  start with `:` ([Live events](live.md)).
 
 ## 2.17 to 3.0
 

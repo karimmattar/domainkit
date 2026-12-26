@@ -12,9 +12,9 @@ name: CI
 
 on:
   push:
-    # 2.x: the maintenance branch of the last 2.x minor, released as main
-    # is (release.yml, docs/versioning.md).
-    branches: [main, "2.x"]
+    # 2.x and 3.0.x: maintenance branches, released as main is
+    # (release.yml, docs/versioning.md).
+    branches: [main, "2.x", "3.0.x"]
   pull_request:
   schedule:
     - cron: "0 3 * * 1"
@@ -573,7 +573,7 @@ jobs:
 
   # Every line must run in some job: a few only run on SQLite, others only
   # against the servers. The combined report is the coverage gate: 98% of
-  # the package, and on a pull request to main or 2.x every line it adds or
+  # the package, and on a pull request to a release branch every line it adds or
   # changes under src/, with each of its branches (ADR 0191).
   coverage:
     needs: [changes, test, integration]
@@ -598,7 +598,7 @@ jobs:
           merge-multiple: true
       - run: poetry run coverage combine
       - run: poetry run coverage report --fail-under=98
-      - if: github.event_name == 'pull_request' && (github.base_ref == 'main' || github.base_ref == '2.x')
+      - if: github.event_name == 'pull_request' && (github.base_ref == 'main' || github.base_ref == '2.x' || github.base_ref == '3.0.x')
         run: |
           poetry run coverage json -q -o coverage.json --fail-under=0
           poetry run python .github/scripts/changed_coverage.py HEAD^1 coverage.json

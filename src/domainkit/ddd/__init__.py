@@ -55,6 +55,7 @@ from domainkit.ddd.markers import (
     IPAddressFormat,
     Marker,
     OneOf,
+    Refusal,
     Slug,
 )
 from domainkit.ddd.messages import UNSET, Command, Query, Unset, fingerprint
@@ -153,6 +154,7 @@ __all__ = [
     "ReadOnlyError",
     "Reference",
     "Referenced",
+    "Refusal",
     "Repository",
     "Retry",
     "RowLock",

@@ -96,8 +96,10 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   under the field (`errors[].msg`) says the problem alone, as
   pydantic's do: `Use 0 or more.`, where it was `stock: Use 0 or
   more.`; the detail still names the field first. `InvalidField` has
-  a `problem`, the message without the field's name, and takes one
-  (user report A28).
+  a `problem`, the message without the field's name, and takes one.
+  The problem is a `Refusal`, a `str` in English as before, so the
+  domain reads it with no settings; the API puts it in the caller's
+  language with `Refusal.in_language` (user report A28).
 
 ### Security
 
@@ -121,6 +123,15 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   right-to-left marks laid `evil.com` out of `com . evil`. Text without
   such a character is read as before, and a number to call is read as
   stored (user report A30).
+- A value sealed for a subject an erasure left without keys is refused
+  (`SubjectErased`, from `domainkit.keys.ring`): no key is made, and the
+  transaction writes nothing. Work queued before an erasure and run
+  after it, such as a task or a retry, made the subject a new key,
+  which held what it wrote readable for good and which no erasure
+  destroyed, backups included. The erasure's tombstone is kept for good
+  (the subject's id and when; a day before), and `keys lift SUBJECT`
+  (`lift_erasure`) forgets it, audited, when the same id is to hold
+  data again (user report N2).
 
 ## [3.0.1] - 2026-12-25
 

@@ -294,6 +294,7 @@ The data keys a process encrypts values with, and the envelope they make.
 - `Keyring`: Data keys by id, the current one, and the subjects' keys (see the module).
 - `KeysNotLoaded`: The ring's keys are not unwrapped, and cannot be here: `await ring.load()`.
 - `StoredSubjectKey`: A subject's key as stored: wrapped under the data key `wrapping_key`.
+- `SubjectErased`: A value was to be sealed for a subject whose keys an erasure destroyed.
 - `SubjectKeyStore`: Where subjects' keys are kept, read on the transaction's own connection.
 - `digest_matches`: Whether `digest` is `keyed_digest(value, purpose)` under one of the keys.
 - `keyed_digest`: A keyed digest of `value` for `purpose`, for an event to carry (since 2.11).

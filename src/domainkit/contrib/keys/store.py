@@ -10,7 +10,10 @@ destroys the key, and the blind indexes it wrote for that subject, before
 committing (SEC-15a-2). A transaction that sealed with a key the subject
 already had checks the same way whether the key is still there; if an
 erasure destroyed it meanwhile, it clears the blind indexes it wrote
-(A4-2): the erasure's own clearing could not see them. A lock held from
+(A4-2): the erasure's own clearing could not see them. The tombstone is
+kept for good, and a subject it names gets no new key (``erased``, since
+3.1, user report N2): work queued before an erasure and run after it is
+refused, where it sealed what it wrote under a key no erasure destroys. A lock held from
 the key's making to the commit would make an erasure wait for every
 writer, and deadlock a request that erases a person it is writing for.
 """
@@ -18,7 +21,6 @@ writer, and deadlock a request that erases a person it is writing for.
 import hashlib
 import threading
 from collections.abc import Collection
-from datetime import timedelta
 from typing import Any, Final, cast
 from weakref import WeakKeyDictionary
 
@@ -48,8 +50,6 @@ CHUNK: Final = 500
 """Subjects' keys read in one statement, at most."""
 ATTEMPTS: Final = 3
 """How many times ``add`` tries before giving up on a subject being erased."""
-ERASURE_MEMORY: Final = timedelta(days=1)
-"""How long a tombstone is kept: longer than any transaction that writes keys."""
 _LOCKS: Final = text(
     "SELECT pg_advisory_xact_lock(key) FROM unnest(CAST(:keys AS BIGINT[])) "
     "AS locks(key)"
@@ -103,6 +103,18 @@ class TableSubjectKeyStore:
             with _made_lock:
                 _used.setdefault(writing, {})[subject] = stored.id
         return stored
+
+    def erased(self, connection: Connection, subject: str) -> bool:
+        """Whether an erasure destroyed ``subject``'s keys, as its tombstone says.
+
+        A tombstone is kept for good: the subject's id and when, nothing
+        else. ``lift`` forgets one. Before 3.1 tombstones were forgotten
+        after a day, so a subject erased longer before the upgrade has none.
+        """
+        found = connection.execute(
+            select(erasures.c.subject).where(erasures.c.subject == subject)
+        ).first()
+        return found is not None
 
     def add(self, connection: Connection, key: StoredSubjectKey) -> StoredSubjectKey:
         """Store ``key``, unless ``key.subject`` has one; the one stored.
@@ -182,9 +194,9 @@ def erase(connection: Connection, subject: str) -> int:
     """Destroy ``subject``'s keys in the connection's database; how many.
 
     Under the subject's lock: leave a tombstone first, for a transaction
-    making their first key meanwhile, and forget tombstones a day old, by
-    the clock that dated them (the database's on PostgreSQL), so a host
-    whose clock runs ahead never forgets the one just left (DATA-22).
+    making their first key meanwhile, dated by the database's clock on
+    PostgreSQL (DATA-22). It is kept, so the subject gets no new key
+    (since 3.1, user report N2; before, tombstones were kept a day).
     """
     subject_lock(connection, [subject])
     insert = (
@@ -197,13 +209,21 @@ def erase(connection: Connection, subject: str) -> int:
             index_elements=["subject"], set_={"erased_at": now}
         )
     )
-    connection.execute(  # On the clock that dated them: the database's (DATA-22).
-        delete(erasures).where(erasures.c.erased_at < _now(connection) - ERASURE_MEMORY)
-    )
     result = connection.execute(
         delete(subject_keys).where(subject_keys.c.subject == subject)
     )
     return int(result.rowcount)
+
+
+def lift(connection: Connection, subject: str) -> bool:
+    """Forget ``subject``'s tombstone, so they can have a key again; whether one was.
+
+    What was sealed under their destroyed keys stays unreadable: a new key
+    opens only what is sealed after.
+    """
+    subject_lock(connection, [subject])
+    result = connection.execute(delete(erasures).where(erasures.c.subject == subject))
+    return bool(result.rowcount)
 
 
 @event.listens_for(Engine, "commit")

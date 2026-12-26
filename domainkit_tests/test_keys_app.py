@@ -7,7 +7,7 @@ import secrets
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager, redirect_stdout
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, Final, cast
 
@@ -59,6 +59,7 @@ CARDS: Final = "domainkit_tests.sample_domains.cards"
 AUDIT: Final = "domainkit.contrib.audit"
 PRIVACY: Final = "domainkit.contrib.privacy"
 PAN: Final = "4111111111111111"
+PAID: Final = CardNumber(PAN)
 ANN: Final = uuid.UUID("00000000-0000-4000-8000-00000000000a")
 BOB: Final = uuid.UUID("00000000-0000-4000-8000-00000000000b")
 
@@ -773,6 +774,25 @@ async def test_shredding_adds_up_the_keys_of_every_database(
         assert await shred_subject(str(ANN)) == 1
 
 
+@pytest.mark.anyio
+async def test_lifting_passes_over_a_schema_without_the_keys_tables(
+    database_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A tenant schema not yet migrated holds no tombstone to forget."""
+    from domainkit.contrib.keys import lift_erasure, operations
+
+    async def holds_none(connection: object) -> bool:
+        return False
+
+    with project(database_url, tmp_path):
+        await save(Cardholder(id=ANN, name="Ann", card_number=PAN))
+        await shred_subject(str(ANN))
+        monkeypatch.setattr(operations, "holds_keys", holds_none)
+        assert await lift_erasure(str(ANN)) == 0
+        monkeypatch.undo()
+        assert await lift_erasure(str(ANN)) == 1
+
+
 def test_a_subjects_key_erased_while_it_is_stored_is_given_up_on() -> None:
     """The insert lost to a key that was gone when read: tried again, then refused."""
     from domainkit.contrib.keys.store import KeyStoreConflict, TableSubjectKeyStore
@@ -983,33 +1003,83 @@ async def database_now() -> datetime | None:
 
 
 @pytest.mark.anyio
-async def test_tombstones_are_kept_a_day(database_url: str, tmp_path: Path) -> None:
-    """An erasure leaves its own, and forgets those older than a day."""
+async def test_tombstones_are_kept_for_good(database_url: str, tmp_path: Path) -> None:
+    """An erasure leaves its own, and forgets none, however old (user report N2).
+
+    Before 3.1 tombstones a day old were forgotten, and a subject they
+    named could be given a new key.
+    """
     from datetime import UTC, timedelta
 
     from domainkit.contrib.keys.tables import erasures
 
     with project(database_url, tmp_path):
-        on_postgres = await database_now()
-        now = on_postgres or datetime(2026, 10, 31, 12, tzinfo=UTC)
-        # PostgreSQL's clock moves on before the erasure reads it: a day to
-        # the second is exact only under SQLite's frozen clock.
-        margin = timedelta(minutes=1) if on_postgres else timedelta(0)
+        now = await database_now() or datetime(2026, 10, 31, 12, tzinfo=UTC)
         async with connections.engine("default").begin() as connection:
             await connection.execute(
                 erasures.insert(),
-                [
-                    {"subject": "old", "erased_at": now - timedelta(days=1, seconds=1)},
-                    {"subject": "recent", "erased_at": now - timedelta(hours=23)},
-                    {"subject": "a day", "erased_at": now - timedelta(days=1) + margin},
-                ],
+                [{"subject": "old", "erased_at": now - timedelta(days=400)}],
             )
         with freeze_time(now):
             await shred_subject("ann")
         left = await rows(
             "SELECT subject FROM domainkit_keys_erasures ORDER BY subject"
         )
-    assert [row["subject"] for row in left] == ["a day", "ann", "recent"]
+    assert [row["subject"] for row in left] == ["ann", "old"]
+
+
+@pytest.mark.anyio
+async def test_a_value_sealed_for_an_erased_subject_is_refused(
+    database_url: str, tmp_path: Path
+) -> None:
+    """Work queued before an erasure and run after it seals nothing (user report N2).
+
+    Before 3.1 it made the subject a new key, which held what it wrote
+    readable for good, destroyed by no erasure. Nothing is written: the
+    transaction rolls back, and no key is made.
+    """
+    from domainkit.keys.ring import SubjectErased
+
+    with project(database_url, tmp_path):
+        await save(Cardholder(id=ANN, name="Ann", card_number=PAN))
+        await shred_subject(str(ANN))
+        later = freeze_time(datetime(2027, 1, 31, tzinfo=UTC))  # Long after.
+        with later, pytest.raises(SubjectErased) as refused:
+            await save(Payment(id=uuid.UUID(int=1), holder_id=ANN, pan=PAID, note="n"))
+        assert refused.value.subject == str(ANN)
+        assert await rows("SELECT subject FROM domainkit_keys_subject_keys") == []
+        assert await rows("SELECT id FROM cards_payments") == []
+        await save(Payment(id=uuid.UUID(int=2), holder_id=BOB, pan=PAID, note="n"))
+        [bob] = await rows("SELECT subject FROM domainkit_keys_subject_keys")
+    assert bob["subject"] == str(BOB)
+
+
+def test_a_lifted_erasure_lets_its_subject_have_a_new_key(
+    database_url: str, tmp_path: Path
+) -> None:
+    """``keys lift``: a new key for what comes; what was shredded stays so."""
+    with project(database_url, tmp_path, AUDIT):
+        run_async(save(Cardholder(id=ANN, name="Ann", card_number=PAN)))
+        run_async(shred_subject(str(ANN)))
+        assert "can have a key again" in command("lift", str(ANN))
+        assert "nothing to lift" in command("lift", str(ANN))
+        run_async(save(Payment(id=uuid.UUID(int=1), holder_id=ANN, pan=PAID, note="n")))
+        ann, payments = run_async(read_ann_and_payments())
+        lifted = run_async(
+            rows(
+                "SELECT details FROM domainkit_audit_log "
+                "WHERE action = 'operator.keys_lift'"
+            )
+        )
+    assert ann.card_number is None
+    assert [payment.note for payment in payments] == ["n"]
+    assert len(lifted) == 2
+
+
+async def read_ann_and_payments() -> tuple[Cardholder, list[Payment]]:
+    """Ann, and every payment."""
+    async with CardsUnitOfWork() as uow:
+        return await uow.cardholders.get(ANN), await uow.payments.filter()
 
 
 @pytest.mark.anyio
@@ -1049,9 +1119,10 @@ def keys_help(*action: str) -> str:
 def test_the_command_says_what_each_action_does() -> None:
     """Each action's line of ``--help``, and each option's line of the action's."""
     assert (
-        "{generate,rewrap,status,reencrypt} generate make a data key, wrapped rewrap "
-        "print DATA_KEYS wrapped under the KEK's newest version status count what "
-        "each key seals reencrypt seal everything still under a retired key again "
+        "{generate,rewrap,status,reencrypt,lift} generate make a data key, wrapped "
+        "rewrap print DATA_KEYS wrapped under the KEK's newest version status count "
+        "what each key seals reencrypt seal everything still under a retired key "
+        "again lift let a subject an erasure destroyed the keys of have a key again "
         "options:"
     ) in keys_help()
     assert (" --id KEY_ID its id in DATA_KEYS (default: today's date)") in keys_help(

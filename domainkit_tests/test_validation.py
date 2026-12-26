@@ -1,7 +1,13 @@
 """One validation path: objects check their own fields' markers, and ``clean()``."""
 
+import json
+import os
+import pickle
+import subprocess
+import sys
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from pathlib import Path
 from typing import TYPE_CHECKING, Annotated
 from uuid import UUID, uuid4
 
@@ -28,15 +34,18 @@ from domainkit.ddd import (
     in_memory,
 )
 from domainkit.ddd._validation import checks_of
-from domainkit.ddd.markers import Marker, age_on
+from domainkit.ddd.markers import Marker, Refusal, age_on
 from domainkit.http.errors import install_exception_handlers
 from domainkit.http.locale import LocaleMiddleware
-from domainkit.i18n import override
+from domainkit.i18n import gettext, override
+from domainkit.i18n.lazy import LazyString, gettext_lazy
 
 if TYPE_CHECKING:
     from domainkit_tests.gadgets import Gadget
 
 pytestmark = pytest.mark.anyio
+
+SOURCE = Path(__file__).resolve().parents[1] / "src"
 
 Code = Annotated[str, MinLength(2), MaxLength(4), Pattern("[A-Z]+")]
 
@@ -187,18 +196,67 @@ def test_an_entity_refuses_what_its_markers_rule_out_when_made(
         ),
     ],
 )
-def test_a_marker_says_what_is_wrong_in_the_language_active_when_shown(
+def test_a_marker_says_what_is_wrong_in_english_and_in_the_caller_s_language(
     marker: Marker,
     value: object,
     english: str,
     arabic: str,
 ) -> None:
-    """Made once, said in each language it is shown in (user report A28)."""
+    """English text, as before 3.1, that the API says in Arabic (user report A28)."""
     problem = marker.problem(value)
 
-    assert str(problem) == english
+    assert isinstance(problem, Refusal)
+    assert problem == english
+    assert type(json.loads(json.dumps(problem))) is str
     with override("ar"):
-        assert str(problem) == arabic
+        assert problem == english
+        assert problem.in_language(gettext) == arabic
+        again = pickle.loads(pickle.dumps(problem))  # noqa: S301 - made here.
+        assert again.in_language(gettext) == arabic
+
+
+def test_a_refusal_whose_translation_names_other_values_stays_english() -> None:
+    """A catalog's mistake shows the English text, not an error."""
+    refusal = Refusal("Use {max} or less.", max=5)
+
+    assert refusal.in_language(lambda _: "Use {most} or less.") == "Use 5 or less."
+
+
+NO_SETTINGS = """
+from typing import Annotated
+from uuid import UUID, uuid4
+from domainkit.ddd import AggregateRoot, InvalidField, Range
+class Stock(AggregateRoot[UUID]):
+    count: Annotated[int, Range(min=10)] = 10
+try:
+    Stock(id=uuid4(), count=3)
+except InvalidField as refused:
+    print(str(refused), "|", refused.problem == "Use 10 or more.")
+"""
+
+
+def test_a_refusal_reads_without_settings(tmp_path: Path) -> None:
+    """A domain's test or script with no settings reads a marker's refusal.
+
+    Found by the review of 3.1: the lazy problem first made needed settings.
+    """
+    environment = {
+        name: value
+        for name, value in os.environ.items()
+        if not name.endswith("SETTINGS_MODULE")
+    }
+    done = subprocess.run(  # noqa: S603 - the test interpreter and a fixed script.
+        [sys.executable, "-c", NO_SETTINGS],
+        cwd=tmp_path,
+        env={**environment, "PYTHONPATH": str(SOURCE)},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == "count: Use 10 or more. | True"
 
 
 def test_a_field_s_refusal_answers_in_the_caller_s_language() -> None:
@@ -402,6 +460,56 @@ def test_a_projects_own_marker_is_checked_as_the_fields_are_set() -> None:
     with pytest.raises(InvalidField, match="shoes"):
         Person(id=uuid4(), shoes=5)
     assert set(checks_of(Person)) == {"born", "language", "shoes", "kind"}
+
+
+class Sized:
+    """A project's own marker whose problem is translated when shown."""
+
+    def problem(self, value: object) -> LazyString | None:
+        """Text longer than 2 characters is refused, in the active language."""
+        if isinstance(value, str) and len(value) > 2:
+            return gettext_lazy("Enter a value in the expected format.")
+        return None
+
+
+class Badge(AggregateRoot[UUID]):
+    """A field a project's lazy marker judges."""
+
+    code: Annotated[str, Sized()] = ""
+
+
+def test_a_projects_lazy_problem_is_made_when_it_is_shown() -> None:
+    """The message names the field, each in the language active when shown."""
+    with pytest.raises(InvalidField) as refused:
+        Badge(id=uuid4(), code="long")
+
+    assert str(refused.value) == "code: Enter a value in the expected format."
+    assert isinstance(refused.value.problem, LazyString)
+    with override("ar"):
+        assert str(refused.value.message) == "code: أدخل قيمة بالصيغة المطلوبة."
+
+
+def test_a_refusal_raised_with_a_message_of_its_own_keeps_it() -> None:
+    """The detail is the project's; the error under the field is translated."""
+    app = FastAPI()
+    install_exception_handlers(app)
+
+    @app.get("/stock")
+    async def stock() -> None:
+        raise InvalidField(
+            "The stock cannot go below one.",
+            field="stock",
+            problem=Range(min=1).problem(0),
+        )
+
+    arabic = (
+        TestClient(LocaleMiddleware(app))
+        .get("/stock", headers={"Accept-Language": "ar"})
+        .json()
+    )
+
+    assert arabic["detail"] == "The stock cannot go below one."
+    assert arabic["errors"][0]["msg"] == "استخدم 1 أو أكثر."
 
 
 def test_a_date_is_judged_against_today_as_it_is_set() -> None:

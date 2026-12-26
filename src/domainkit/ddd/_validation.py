@@ -114,9 +114,14 @@ def _refusal(name: str, problem: str | LazyString) -> InvalidField:
     """The error for field ``name`` given a value a marker rules out.
 
     Its message names the field (``name: problem``), and its ``problem``
-    does not: each is made in the active language when it is shown.
+    does not. A built-in marker's problem is a ``Refusal``, which the API
+    answers in the caller's language; another lazy string is made in the
+    active language when it is shown.
     """
-    return InvalidField(LazyString(_named, name, problem), field=name, problem=problem)
+    if isinstance(problem, LazyString):
+        named = LazyString(_named, name, problem)
+        return InvalidField(named, field=name, problem=problem)
+    return InvalidField(_named(name, problem), field=name, problem=problem)
 
 
 def _named(name: str, problem: str | LazyString) -> str:
