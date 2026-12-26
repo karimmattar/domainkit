@@ -38,6 +38,7 @@ from domainkit.ddd.markers import Marker, Refusal, age_on
 from domainkit.http.errors import install_exception_handlers
 from domainkit.http.locale import LocaleMiddleware
 from domainkit.i18n import gettext, override
+from domainkit.i18n.lazy import LazyString, gettext_lazy
 
 if TYPE_CHECKING:
     from domainkit_tests.gadgets import Gadget
@@ -459,6 +460,56 @@ def test_a_projects_own_marker_is_checked_as_the_fields_are_set() -> None:
     with pytest.raises(InvalidField, match="shoes"):
         Person(id=uuid4(), shoes=5)
     assert set(checks_of(Person)) == {"born", "language", "shoes", "kind"}
+
+
+class Sized:
+    """A project's own marker whose problem is translated when shown."""
+
+    def problem(self, value: object) -> LazyString | None:
+        """Text longer than 2 characters is refused, in the active language."""
+        if isinstance(value, str) and len(value) > 2:
+            return gettext_lazy("Enter a value in the expected format.")
+        return None
+
+
+class Badge(AggregateRoot[UUID]):
+    """A field a project's lazy marker judges."""
+
+    code: Annotated[str, Sized()] = ""
+
+
+def test_a_projects_lazy_problem_is_made_when_it_is_shown() -> None:
+    """The message names the field, each in the language active when shown."""
+    with pytest.raises(InvalidField) as refused:
+        Badge(id=uuid4(), code="long")
+
+    assert str(refused.value) == "code: Enter a value in the expected format."
+    assert isinstance(refused.value.problem, LazyString)
+    with override("ar"):
+        assert str(refused.value.message) == "code: أدخل قيمة بالصيغة المطلوبة."
+
+
+def test_a_refusal_raised_with_a_message_of_its_own_keeps_it() -> None:
+    """The detail is the project's; the error under the field is translated."""
+    app = FastAPI()
+    install_exception_handlers(app)
+
+    @app.get("/stock")
+    async def stock() -> None:
+        raise InvalidField(
+            "The stock cannot go below one.",
+            field="stock",
+            problem=Range(min=1).problem(0),
+        )
+
+    arabic = (
+        TestClient(LocaleMiddleware(app))
+        .get("/stock", headers={"Accept-Language": "ar"})
+        .json()
+    )
+
+    assert arabic["detail"] == "The stock cannot go below one."
+    assert arabic["errors"][0]["msg"] == "استخدم 1 أو أكثر."
 
 
 def test_a_date_is_judged_against_today_as_it_is_set() -> None:

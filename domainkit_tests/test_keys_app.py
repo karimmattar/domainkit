@@ -774,6 +774,25 @@ async def test_shredding_adds_up_the_keys_of_every_database(
         assert await shred_subject(str(ANN)) == 1
 
 
+@pytest.mark.anyio
+async def test_lifting_passes_over_a_schema_without_the_keys_tables(
+    database_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A tenant schema not yet migrated holds no tombstone to forget."""
+    from domainkit.contrib.keys import lift_erasure, operations
+
+    async def holds_none(connection: object) -> bool:
+        return False
+
+    with project(database_url, tmp_path):
+        await save(Cardholder(id=ANN, name="Ann", card_number=PAN))
+        await shred_subject(str(ANN))
+        monkeypatch.setattr(operations, "holds_keys", holds_none)
+        assert await lift_erasure(str(ANN)) == 0
+        monkeypatch.undo()
+        assert await lift_erasure(str(ANN)) == 1
+
+
 def test_a_subjects_key_erased_while_it_is_stored_is_given_up_on() -> None:
     """The insert lost to a key that was gone when read: tried again, then refused."""
     from domainkit.contrib.keys.store import KeyStoreConflict, TableSubjectKeyStore
