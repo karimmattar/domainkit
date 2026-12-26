@@ -616,13 +616,13 @@ def test_the_main_ruleset_requires_every_job_that_checks_a_pull_request() -> Non
 def test_the_rulesets_hold_without_an_everyday_bypass() -> None:
     """Admins bypass main only in a pull request; nobody moves a release tag.
 
-    The maintenance branch 2.x, which releases as main does, is held to the
-    same ruleset (release_branch.py).
+    The maintenance branches 2.x and 3.0.x, which release as main does, are
+    held to the same ruleset (release_branch.py).
     """
     main = json.loads((RULESETS / "main.json").read_text())
     assert {actor["bypass_mode"] for actor in main["bypass_actors"]} == {"pull_request"}
     assert main["conditions"]["ref_name"] == {
-        "include": ["~DEFAULT_BRANCH", "refs/heads/2.x"],
+        "include": ["~DEFAULT_BRANCH", "refs/heads/2.x", "refs/heads/3.0.x"],
         "exclude": [],
     }
     assert {"deletion", "non_fast_forward", "pull_request"} <= {
@@ -1377,16 +1377,29 @@ def test_a_tag_releases_only_from_main_or_a_2x_version_on_2x(tmp_path: Path) -> 
     assert judged(stray, "v2.16.2") == (1, "")
     git(tmp_path, "update-ref", "-d", "refs/remotes/origin/2.x")
     assert judged(patch, "v2.16.1") == (1, "")
+    # A 3.0 patch on 3.0.x, once main moved on to 3.1; a 3.1 tag there is refused.
+    git(tmp_path, "checkout", "-q", "-b", "3.0.x", major)
+    released(tmp_path, "3.0.1")
+    fix = git(tmp_path, "rev-parse", "HEAD").strip()
+    git(tmp_path, "update-ref", "refs/remotes/origin/3.0.x", fix)
+    assert judged(fix, "v3.0.1") == (0, "3.0.x\n")
+    git(tmp_path, "checkout", "-q", "-b", "minor", fix)
+    released(tmp_path, "3.1.0")
+    minor = git(tmp_path, "rev-parse", "HEAD").strip()
+    git(tmp_path, "update-ref", "refs/remotes/origin/3.0.x", minor)
+    assert judged(minor, "v3.1.0") == (1, "")
 
 
-def test_the_release_branches_are_main_and_2x(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The branches: main first, for any version; 2.x for 2.x versions.
+def test_the_release_branches_are_main_2x_and_30x(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The branches: main first, for any version; 2.x for 2.x; 3.0.x for 3.0.x.
 
-    CI and CodeQL run on pushes to both, as a release reuses that run;
-    Renovate proposes only vulnerability fixes on 2.x.
+    CI and CodeQL run on pushes to each, as a release reuses that run;
+    Renovate proposes only vulnerability fixes on the maintenance branches.
     """
     script = load_script("release_branch", monkeypatch)
-    assert dict(script.BRANCHES) == {"main": None, "2.x": 2}
+    assert dict(script.BRANCHES) == {"main": None, "2.x": (2,), "3.0.x": (3, 0)}
     asked: list[str] = []
 
     def holds(*names: str) -> object:
@@ -1403,16 +1416,21 @@ def test_the_release_branches_are_main_and_2x(monkeypatch: pytest.MonkeyPatch) -
     assert script.branch("3.0.0", holds("2.x")) is None
     assert script.branch("1.8.1", holds("2.x")) is None
     assert script.branch("2.16", holds("main")) is None  # Not a version.
+    assert script.branch("3.0.2", holds("3.0.x")) == "3.0.x"
+    assert script.branch("3.0.2", holds("main", "3.0.x")) == "main"
+    assert script.branch("3.1.0", holds("3.0.x")) is None
+    assert script.branch("2.17.1", holds("3.0.x")) is None
+    assert script.branch("30.0.1", holds("3.0.x")) is None
     for workflow in ("ci.yml", "codeql.yml"):
         on: dict[str, Any] = yaml.safe_load((WORKFLOWS / workflow).read_text())[True]
-        assert on["push"] == {"branches": ["main", "2.x"]}, workflow
+        assert on["push"] == {"branches": ["main", "2.x", "3.0.x"]}, workflow
     # Renovate: vulnerability fixes only on 2.x, as the support table says.
     renovate = json.loads((ROOT / "renovate.json").read_text())
-    assert renovate["baseBranchPatterns"] == ["main", "2.x"]
+    assert renovate["baseBranchPatterns"] == ["main", "2.x", "3.0.x"]
     assert renovate["vulnerabilityAlerts"]["enabled"] is True
     assert renovate["packageRules"][-1] == {
         "description": renovate["packageRules"][-1]["description"],
-        "matchBaseBranches": ["2.x"],
+        "matchBaseBranches": ["2.x", "3.0.x"],
         "enabled": False,
     }
     coverage = jobs()["coverage"]["steps"]
@@ -1421,7 +1439,8 @@ def test_the_release_branches_are_main_and_2x(monkeypatch: pytest.MonkeyPatch) -
     ]
     assert changed["if"] == (
         "github.event_name == 'pull_request' "
-        "&& (github.base_ref == 'main' || github.base_ref == '2.x')"
+        "&& (github.base_ref == 'main' || github.base_ref == '2.x' "
+        "|| github.base_ref == '3.0.x')"
     )
 
 

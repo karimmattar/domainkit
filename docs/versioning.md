@@ -250,8 +250,8 @@ lines get fixes (INFRA-18):
   release.
 - Fixes for 1.8 are made on a `1.x` maintenance branch, made from the
   `v1.8.0` tag when the first one is needed. `release.yml` and the
-  rulesets, which release only commits of `main` and `2.x`, gain that
-  branch then.
+  rulesets, which release only commits of `main`, `2.x` and `3.0.x`,
+  gain that branch then.
 - Fixes for the last 2.x minor are made on the `2.x` maintenance branch,
   made from `main` before 3.0's first breaking change is merged there
   (below). A fix goes to `2.x` as a pull request, under the same ruleset
@@ -260,7 +260,12 @@ lines get fixes (INFRA-18):
   `main`. The fix is then brought to `main` in a pull request of its own.
   `release.yml` publishes a tag on `2.x` only for a 2.x version
   (`.github/scripts/release_branch.py`), and no tag on any other branch
-  but `main`.
+  but `main` and `3.0.x`.
+- 3.0.2, a security patch of 3.0 released once `main` held 3.1's work,
+  is made on the `3.0.x` maintenance branch, made from the `v3.0.1` tag
+  and guarded by the same ruleset. `release.yml` publishes a tag on
+  `3.0.x` only for a 3.0.x version. Once 3.1.0 is released, 3.0 gets no
+  more fixes (the latest minor does), and `3.0.x` stays as it is.
 
 ## Supported Python and dependencies
 

@@ -6,7 +6,8 @@
     "ref_name": {
       "include": [
         "~DEFAULT_BRANCH",
-        "refs/heads/2.x"
+        "refs/heads/2.x",
+        "refs/heads/3.0.x"
       ],
       "exclude": []
     }

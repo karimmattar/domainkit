@@ -40,8 +40,10 @@ published), with each section below.
 
 ## 2.17 to 3.0
 
-3.0.1 is a patch with nothing to change; from 2.17, upgrade to it
-directly ([CHANGELOG](../CHANGELOG.md)).
+3.0.2 is a security patch with nothing to change: on FastAPI 0.168.5
+and later, 2.9 to 3.0.1 serve included routers' routes at the wrong
+path, without their routers' dependencies. From 2.17.1, upgrade to it
+directly, or pin `fastapi<0.168.5` ([CHANGELOG](../CHANGELOG.md)).
 
 3.0 removes what 2.x deprecated
 ([versioning.md](versioning.md#deprecated-in-2x)), and makes errors of
