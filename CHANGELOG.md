@@ -10,6 +10,24 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ## [Unreleased]
 
+## [3.0.2] - 2026-12-26
+
+A security patch for FastAPI 0.168.5, released 2026-12-25: nothing to
+change but the upgrade. The top-level domains are unchanged.
+
+### Security
+
+- An application built with `get_asgi_application` serves the routes of
+  included routers at their full paths, with the dependencies of every
+  router they are included through, on FastAPI 0.168.5. That release
+  works out a route's prefixes and dependencies only when a request
+  matches it, and flattening (ADR 0060) served the route as its router
+  declared it: a route included at `/admin` with a staff check answered
+  at its own path, without the check. Flattening asks FastAPI for the
+  route's state, as matching does, and a route whose state it cannot
+  tell leaves its router included, as FastAPI serves it. Until upgraded,
+  pin `fastapi<0.168.5`.
+
 ## [3.0.1] - 2026-12-25
 
 A patch with nothing to change: `check` names the new path of an import
@@ -10767,7 +10785,8 @@ First version, extracted from a production service template.
 - `domainkit.testing`: a pytest plugin with migrated `database` and `client`
   fixtures, used by the tests `startdomain` generates.
 
-[Unreleased]: https://github.com/karimmattar/domainkit/compare/v3.0.1...HEAD
+[Unreleased]: https://github.com/karimmattar/domainkit/compare/v3.0.2...HEAD
+[3.0.2]: https://github.com/karimmattar/domainkit/compare/v3.0.1...v3.0.2
 [3.0.1]: https://github.com/karimmattar/domainkit/compare/v3.0.0...v3.0.1
 [3.0.0]: https://github.com/karimmattar/domainkit/compare/v2.17.0...v3.0.0
 [2.17.0]: https://github.com/karimmattar/domainkit/compare/v2.16.0...v2.17.0

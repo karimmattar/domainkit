@@ -61,6 +61,8 @@ _INCLUDED: Final[type[BaseRoute] | None] = getattr(
     fastapi_routing, "_IncludedRouter", None
 )
 """What ``include_router`` adds to a router's routes, on a FastAPI that nests."""
+_DEFERRED: Final[type | None] = getattr(fastapi_routing, "_APIRouteCandidate", None)
+"""A path operation whose full state FastAPI works out when a path matches (0.168.5)."""
 DECLARING: Final = frozenset(
     {
         "__init__",
@@ -224,11 +226,30 @@ def _served(included: Any) -> list[BaseRoute] | None:  # noqa: ANN401 - FastAPI'
             served = _served(candidate)
             routes.extend([candidate] if served is None else served)
             continue
-        route = _route(candidate)
+        route = _route(_worked_out(included, candidate))
         if route is None:
             return None
         routes.append(route)
     return routes
+
+
+def _worked_out(included: Any, candidate: Any) -> Any:  # noqa: ANN401 - FastAPI's private types.
+    """``candidate`` with the state FastAPI serves it with.
+
+    Since 0.168.5, FastAPI works out a path operation's full path,
+    dependencies, and the rest only when a request's path matches it: it
+    keeps the router's route, waiting, as a candidate (``_DEFERRED``). This
+    asks FastAPI for that state, as matching does; any other candidate
+    already holds it.
+    """
+    work_out = getattr(included, "_get_api_route_context", None)
+    if (
+        _DEFERRED is not None
+        and isinstance(candidate, _DEFERRED)
+        and callable(work_out)
+    ):
+        return work_out(candidate)
+    return candidate
 
 
 def _route(context: Any) -> BaseRoute | None:  # noqa: ANN401 - FastAPI's private type.
@@ -239,10 +260,15 @@ def _route(context: Any) -> BaseRoute | None:  # noqa: ANN401 - FastAPI's privat
     dependencies, tags, responses, ...) and a handler built from that
     state, as FastAPI builds it for each request. Any other route (a
     WebSocket, a Starlette route, a mount) is the route FastAPI already
-    made for it and serves.
+    made for it and serves. A path operation whose state the context does
+    not hold (its full path first) is one it cannot tell: its router
+    stays included, and FastAPI serves it.
     """
     original = context.original_route
     if isinstance(original, APIRoute) and dataclasses.is_dataclass(context):
+        held = {each.name for each in dataclasses.fields(context)}
+        if not {"path", "path_regex"} <= held:
+            return None
         route = copy.copy(original)
         state = vars(route)
         for field in dataclasses.fields(context):
