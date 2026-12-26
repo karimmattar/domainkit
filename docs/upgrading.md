@@ -73,7 +73,10 @@ took, and what a client reads may differ:
   would destroy; the erasure's tombstone is kept for good, where it was
   kept a day. A task or a retry that may run after its person is erased
   catches `SubjectErased` and stops. If a subject's id is to hold data
-  again on purpose, run `keys lift SUBJECT`
+  again on purpose, run `keys lift SUBJECT`. A person erased more than a
+  day before the upgrade has no tombstone left (2.x and 3.0 forgot them
+  after a day), so a write for them still makes a new key: erase them
+  again to fence them
   ([Writing for a person once they are erased](contrib/keys.md#writing-for-a-person-once-they-are-erased)).
 - **A live stream starts with a comment.** `live_events.stream` sends
   `: subscribed` once it hears the user's events. Browsers'

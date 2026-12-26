@@ -105,11 +105,11 @@ class TableSubjectKeyStore:
         return stored
 
     def erased(self, connection: Connection, subject: str) -> bool:
-        """Whether an erasure destroyed ``subject``'s keys, since or before 3.1.
+        """Whether an erasure destroyed ``subject``'s keys, as its tombstone says.
 
         A tombstone is kept for good: the subject's id and when, nothing
         else. ``lift`` forgets one. Before 3.1 tombstones were forgotten
-        after a day.
+        after a day, so a subject erased longer before the upgrade has none.
         """
         found = connection.execute(
             select(erasures.c.subject).where(erasures.c.subject == subject)
