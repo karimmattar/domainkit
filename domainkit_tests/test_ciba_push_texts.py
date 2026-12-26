@@ -22,6 +22,7 @@ from domainkit.contrib.ciba.services import (
     ask_signed_in,
 )
 from domainkit.contrib.ciba.settings import CibaSettings
+from domainkit.contrib.devices.push import Push, on_push
 from domainkit.i18n import gettext, override
 from domainkit.management.base import run_async
 from domainkit_tests.test_ciba import PHONE, App, Phone, app, sign_in_pushes, start_push
@@ -84,16 +85,30 @@ def ask_each_kind(web: App, phone: Phone, username: str = "alice") -> None:
 
 
 def test_each_kind_of_request_is_pushed_with_its_own_words(acting: App) -> None:
-    """Three kinds, three titles; the data still names the request alone."""
+    """Three kinds, three titles; the data still names the request alone.
+
+    Each is told to the ``on_push`` hooks, as ``notify_user``'s are (N1).
+    """
     phone = Phone(acting(PHONE))
     acting(MAX_PENDING=5)
+    told: list[Push] = []
+
+    async def keep(push: Push) -> None:
+        told.append(push)
+
+    on_push(keep, domain="ciba")
 
     ask_each_kind(acting, phone)
 
     assert pushed_texts() == [SIGN_IN, STEP_UP, ACT]
-    assert [set(push["data"]) for push in sign_in_pushes()] == [
-        {"type", "request_id"}
-    ] * 3
+    pushes = sign_in_pushes()
+    assert [set(push["data"]) for push in pushes] == [{"type", "request_id"}] * 3
+    assert [((p.title, p.body), dict(p.data), p.tokens) for p in told] == [
+        (texts, push["data"], 1)
+        for texts, push in zip([SIGN_IN, STEP_UP, ACT], pushes, strict=True)
+    ]
+    assert {p.user_id for p in told} == {phone.user_id}
+    assert all(isinstance(p.uow, CibaUnitOfWork) for p in told)
 
 
 def test_the_words_are_in_the_users_language(

@@ -38,6 +38,27 @@ published), with each section below.
    for the deployment checks this version adds.
 7. Deploy as usual: [operations.md](operations.md#migrations-in-a-rollout).
 
+## 3.0 to 3.1
+
+3.1 changes no table and no setting's default: there is no migration to
+make. A few checks read more than they did, so they may refuse what 3.0
+took, and what a client reads may differ:
+
+- **A placeholder in a Word field is unseen.** `Placeholders.unseen`
+  names a placeholder in a field's code or shown result, which a reader
+  that updates the field replaces ([Listing the placeholders](documents.md#listing-the-placeholders)).
+  A template that refuses `unseen` names refuses such a template now:
+  move the placeholder out of the field.
+- **A PDF page with null resources is taken.** `PdfCheck` and
+  `overlay_pdf` read a null `/Resources` as none, and take the page,
+  where 2.16 and 3.0 refused it.
+- **A marker's refusal is in the caller's language, and its field error
+  says the problem alone.** `errors[].msg` of a 422 `invalid_field`
+  answer is `Use 0 or more.`, where it was `stock: Use 0 or more.`, and
+  both it and the detail follow `Accept-Language`. A client that read
+  the field's name out of the message reads `errors[].loc` instead
+  ([What a refusal looks like](validation.md#what-a-refusal-looks-like)).
+
 ## 2.17 to 3.0
 
 3.0.1 is a patch with nothing to change; from 2.17, upgrade to it

@@ -172,6 +172,7 @@ records are published at the commit.
 | `.regex(p)`, `.iregex(p)` | `regex`, `iregex` | Matches the regular expression (in code only). |
 | `.search("late fee")` | `search` | Holds every word: full-text search on PostgreSQL ([search.md](search.md)). |
 | `F("location").within(point, 2_000)` | `within` | A `Point` at most that many meters away ([search.md](search.md#places)). |
+| `F("editors").holds(user_id)` | `holds` | A tuple field (`tuple[str, ...]`, one JSON array) holds the item (new in 3.1; in code only). |
 | `.year(2026)`, `.month(2026, 3)`, `.on(day)` | `__year`, `__month`, `__date` | In that period, in UTC. An index can answer it, because it is a range. |
 | `F("x").lookup("gte", v)` | any | A lookup by its name, as `x__gte`. |
 
@@ -645,7 +646,8 @@ async def list_orders(
 - Every word of `search` must be found in one of the `search_fields`, in
   any case.
 - `range` is not offered: use `gte` and `lte`. `within` is not offered
-  either (filter by a place in your route), nor `regex` and `iregex`.
+  either (filter by a place in your route), nor `regex`, `iregex` and
+  `holds`.
 - `filters.query(limit=...)` passes other arguments to `Selection`.
   `filters.criteria` holds the criteria alone.
 

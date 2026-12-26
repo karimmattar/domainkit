@@ -320,7 +320,7 @@ unique constraint may name its own code
 | `unsupported_device_key` | 422 | `UnsupportedKey` (contrib.devices.exceptions): Not a P-256 or Ed25519 public key. |
 | `unsupported_file_type` | 415 | http.uploads: This type of file is not accepted. |
 | `upstream_error` | 502 | `UpstreamError` (exceptions): A service this one called failed it: unavailable, too slow, or too large. |
-| `upstream_response_too_large` | 502 | `ResponseTooLarge` (http.client): An answer was longer than ``MAX_RESPONSE_BYTES``, as sent or decompressed. |
+| `upstream_response_too_large` | 502 | `ResponseTooLarge` (http.client): An answer was longer than its bound, as sent or decompressed. |
 | `upstream_timeout` | 504 | `CallTimeout` (http.client): A call took longer than its ``timeout``, retries included. |
 | `upstream_unavailable` | 503 | `CircuitOpen` (http.client): Calls to a host fail at once while its circuit is open. |
 | `user_not_found` | 404 | `UserNotFound` (contrib.auth.exceptions): No user has that id. |

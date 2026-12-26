@@ -235,15 +235,16 @@ async def test_a_stream_hears_the_tenant_its_route_served() -> None:
         await hub.subscribed.wait()
         await committed_in("a", hub.bus, of_a)
         await committed_in("b", hub.bus, of_b)
-        while len(sent) < 2:
+        while len(sent) < 3:
             await arrived.wait()
         leave.set()
 
     assert [each.get("body") for each in sent[1:]] == [
+        b": subscribed\n\n",
         (
             f"event: UserPermissionGranted\nid: {of_b.event_id}\n"
             'data: {"permission":"tenant-b"}\n\n'
-        ).encode()
+        ).encode(),
     ]
 
 

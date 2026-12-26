@@ -215,10 +215,19 @@ field is named in `errors`:
   "detail": "stock: Use 0 or more.",
   "code": "invalid_field",
   "errors": [
-    {"loc": ["body", "stock"], "msg": "stock: Use 0 or more.", "type": "invalid_field"}
+    {"loc": ["body", "stock"], "msg": "Use 0 or more.", "type": "invalid_field"}
   ]
 }
 ```
+
+New in 3.1: a built-in marker's words are in the caller's language, as
+every other refusal is. With `Accept-Language: ar`, the same answer has
+the detail `stock: استخدم 0 أو أكثر.` and the message `استخدم 0 أو أكثر.`.
+The message under the field says the problem alone, as pydantic's do:
+`loc` names the field, and an app shows the message beside it, with the
+field's own label. Before 3.1 both were English, and the message began
+with the field's name. `InvalidField.problem` holds the problem alone.
+The detail still begins with the field's name.
 
 A `BusinessRuleViolation` that you raise yourself, as in `clean()`, also
 gets a 422 answer. [Problems](reference/problems.md) lists every code.

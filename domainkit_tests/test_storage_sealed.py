@@ -370,3 +370,68 @@ async def test_a_file_opens_only_for_the_purpose_it_was_sealed_for(
     for refused in (b"", b"x" * 1025):
         with pytest.raises(ValueError, match="A purpose is 1 to 1024 bytes"):
             SealedStorage(kept, subject=ANN, purpose=refused)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("size", [0, SEGMENT, 2 * SEGMENT + 7])
+async def test_a_file_sealed_without_a_purpose_is_resealed_under_one(
+    database_url: str, tmp_path: Path, size: int
+) -> None:
+    """Under the key that sealed it, keeping its name (since 3.1, user report U11).
+
+    It opens under the purpose and no longer without one; a second run
+    leaves it as it is; another purpose's file is not taken for one
+    sealed without. No key is made: no storage needs a subject to reseal.
+    """
+    kept = MemoryStorage()
+    content = bytes(range(256)) * (size // 256) + b"x" * (size % 256)
+    with project(database_url, tmp_path):
+        plain = SealedStorage(kept, subject=ANN)
+        name = await plain.save(content, extension=".pdf")
+        other = await SealedStorage(kept, subject=ANN, purpose=b"other").save(b"o")
+        before = kept.files[name]
+        draft = SealedStorage(kept, purpose=b"contract:7:draft")
+
+        assert await draft.reseal(name) is True
+
+        assert await opened(draft, name) == content
+        with pytest.raises(DecryptionFailed):
+            await opened(plain, name)
+        assert kept.files[name][4:36] == before[4:36]  # The same key.
+        assert kept.files[name][36:52] != before[36:52]  # A new salt.
+        assert await draft.reseal(name) is False
+        assert await opened(draft, name) == content
+        with pytest.raises(DecryptionFailed):
+            await draft.reseal(other)
+        with pytest.raises(ValueError, match="reseal seals a file under the"):
+            await plain.reseal(name)
+
+
+@pytest.mark.anyio
+async def test_a_file_is_resealed_whole_or_not_at_all(
+    database_url: str, tmp_path: Path
+) -> None:
+    """A segment that does not open leaves the file as it was; a shredded one too.
+
+    The subject erased before its file is resealed has no key, and none is
+    made for it.
+    """
+    kept = MemoryStorage()
+    with project(database_url, tmp_path):
+        plain = SealedStorage(kept, subject=ANN)
+        draft = SealedStorage(kept, purpose=b"contract:7:draft")
+        name = await plain.save(b"y" * (2 * SEGMENT + 1), extension=".pdf")
+        broken = bytearray(kept.files[name])
+        broken[-1] ^= 1
+        kept.files[name] = bytes(broken)
+
+        with pytest.raises(DecryptionFailed):
+            await draft.reseal(name)
+        assert kept.files[name] == bytes(broken)
+
+        whole = await plain.save(b"z", extension=".pdf")
+        assert await shred_subject(ANN) == 1
+        with pytest.raises(FileShredded):
+            await draft.reseal(whole)
+        with pytest.raises(FileMissing):
+            await draft.reseal("missing.pdf")

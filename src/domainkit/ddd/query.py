@@ -116,6 +116,7 @@ class Lookup(StrEnum):
     IREGEX = "iregex"
     SEARCH = "search"
     WITHIN = "within"
+    HOLDS = "holds"
 
 
 TEXT_LOOKUPS: Final = frozenset(
@@ -671,6 +672,16 @@ class F:
         """
         return Condition(self.name, Lookup.SEARCH, words)
 
+    def holds(self, item: object) -> Condition:
+        """A tuple field (``tuple[str, ...]``) holds ``item`` (since 3.1).
+
+        Its JSON array is looked into in SQL (``json_each`` on SQLite,
+        ``@>`` on PostgreSQL), and the tuple in memory: ``F("editors")
+        .holds(user_id)`` (user report U17). In code only: a filter does not
+        offer it.
+        """
+        return Condition(self.name, Lookup.HOLDS, item)
+
     def within(self, point: "Point", meters: float) -> Condition:
         """A ``Point`` field within ``meters`` of ``point`` (``ddd.places``)."""
         return Condition(self.name, Lookup.WITHIN, (point, meters))
@@ -1139,6 +1150,25 @@ def resolve(model: type, name: str) -> tuple[FieldInfo, ...]:
     return tuple(path)
 
 
+def _bound_item(info: FieldInfo, value: object) -> object:
+    """``value``, an item the tuple field ``info`` may hold.
+
+    Raises:
+        InvalidQuery: ``info`` is no tuple of one class of items, or
+            ``value`` is not one of them (a bool is no int).
+    """
+    item = info.item
+    if item is None:
+        raise InvalidQuery(
+            f"{info.name} is not a tuple of items; holds does not apply."
+        )
+    if not isinstance(value, item) or (isinstance(value, bool) and item is not bool):
+        raise InvalidQuery(
+            f"{info.name} holds {item.__name__} items, not {type(value).__name__}."
+        )
+    return value
+
+
 def _bound_value(info: FieldInfo, lookup: Lookup, value: object) -> object:
     """``value`` checked and coerced for ``lookup`` on the field ``info``."""
     if lookup is Lookup.ISNULL:
@@ -1149,6 +1179,8 @@ def _bound_value(info: FieldInfo, lookup: Lookup, value: object) -> object:
         return value
     if lookup is Lookup.WITHIN:
         return _bound_place(info, value)
+    if lookup is Lookup.HOLDS:
+        return _bound_item(info, value)
     if lookup is Lookup.SEARCH and (not isinstance(value, str) or not value.split()):
         raise InvalidQuery("search takes one word or more.")
     if lookup in TEXT_LOOKUPS or lookup in PATTERN_LOOKUPS:
@@ -1253,6 +1285,8 @@ def _compare(current: object, lookup: Lookup, value: object) -> bool:
     if lookup is Lookup.WITHIN:
         point, meters = cast("tuple[Any, float]", value)
         return bool(current.distance_to(point) <= meters)  # type: ignore[attr-defined]
+    if lookup is Lookup.HOLDS:
+        return value in cast("tuple[object, ...]", current)
     left = primitive(current)
     if lookup is Lookup.EXACT:
         return bool(left == primitive(value))

@@ -51,6 +51,7 @@ from domainkit.http.live import (
 )
 
 __all__ = [
+    "Comment",
     "Event",
     "EventSourceResponse",
     "ServerSentEvent",
@@ -132,6 +133,24 @@ class ServerSentEvent:
         return ("\n".join(lines) + "\n\n").encode()
 
 
+@dataclass(frozen=True, slots=True)
+class Comment:
+    """A comment a stream yields: ``EventSource`` ignores it (since 3.1).
+
+    It reaches the client as the events do, in their order, and tells a
+    client that reads the stream itself something no event says:
+    ``live_events.stream`` sends ``: subscribed`` once it hears events
+    (user report N3). Proxies that hold the headers until the first bytes
+    of the body send them on with it.
+    """
+
+    text: str
+
+    def encode(self) -> bytes:
+        """The comment as it goes on the wire, in UTF-8."""
+        return comment(self.text)
+
+
 def comment(text: str) -> bytes:
     """``text`` as a comment, which ``EventSource`` ignores."""
     return "".join(f": {line}\n" for line in _LINE_BREAK.split(text)).encode() + b"\n"
@@ -149,8 +168,8 @@ def last_event_id(connection: HTTPConnection) -> str | None:
     return value
 
 
-type Event = ServerSentEvent | str
-"""What a stream yields: an event, or text sent as one event's data."""
+type Event = ServerSentEvent | Comment | str
+"""What a stream yields: an event, a comment, or text sent as one event's data."""
 
 
 class EventSourceResponse(Response):
@@ -266,7 +285,9 @@ class _Stream:
                 await self.outbox.send(f"retry: {self.response.retry}\n\n".encode())
             async for item in events:
                 event = (
-                    item if isinstance(item, ServerSentEvent) else ServerSentEvent(item)
+                    item
+                    if isinstance(item, ServerSentEvent | Comment)
+                    else ServerSentEvent(item)
                 )
                 await self.outbox.send(event.encode())
         except Closed as closed:

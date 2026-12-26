@@ -76,6 +76,9 @@ from domainkit.documents.base import DocumentError, PlaceholderError, missing
 W: Final = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 W_P: Final = f"{{{W}}}p"
 W_T: Final = f"{{{W}}}t"
+W_FLD_CHAR: Final = f"{{{W}}}fldChar"
+W_FLD_CHAR_TYPE: Final = f"{{{W}}}fldCharType"
+W_FLD_SIMPLE: Final = f"{{{W}}}fldSimple"
 W_BR: Final = f"{{{W}}}br"
 W_TAB: Final = f"{{{W}}}tab"
 W_VAL: Final = f"{{{W}}}val"
@@ -204,8 +207,13 @@ class Placeholders:
     document's defaults turns one on, and the run does not turn it off: a
     toggle two styles turn on, which Word reads as off, is reported too.
     Since 2.16 a table's style hides text too, and every styles part a
-    reader may take is read. Text hidden by a field's result, or a font's
-    colour, is not read: refuse what the template's own check finds there."""
+    reader may take is read. Since 3.1 also in a field, its code or its
+    shown result (between ``w:fldChar`` ``begin`` and ``end``, or in a
+    ``w:fldSimple``): a reader that updates the field (a date, a page
+    number, a cross-reference) shows its own result in its place, so the
+    value written there is never seen (user report U14). Text hidden by a
+    font's colour is not read: refuse what the template's own check finds
+    there."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -266,7 +274,10 @@ def fill_docx(
     POP DIRECTIONAL ISOLATE), as HTML's ``<bdi>`` does: an Arabic name in
     an English sentence, or a Latin one in an Arabic sentence, is laid out
     alone, and never moves the words around it; a direction mark a value
-    holds ends with it. Word and LibreOffice read both marks.
+    holds ends with it. Word and LibreOffice read both marks. Since 3.1 a
+    value's own isolates are balanced first, so that its isolate holds it
+    whole: a ``PDI`` it does not open is left out, and one it leaves open
+    is closed at its end (user report U13).
 
     The work is CPU-bound: in async code, await ``afill_docx``, which
     holds the calls at once to ``DOCUMENTS["DOCX_AT_ONCE"]``.
@@ -540,10 +551,55 @@ PDI: Final = "\u2069"
 
 
 def _isolated(value: str) -> str:
-    """Each line of ``value`` that holds text between ``FSI`` and ``PDI``."""
+    """Each line of ``value`` that holds text between ``FSI`` and ``PDI``.
+
+    A paragraph separator (U+2029, or NEXT LINE) a line holds ends every
+    isolate for UAX #9, as a new paragraph: each piece of the line it
+    splits is isolated alone (since 3.1). Each piece's own isolates are
+    balanced first (``_balanced``), so that the ``PDI`` written after it
+    closes the ``FSI`` written before it.
+    """
     return "\n".join(
-        f"{FSI}{line}{PDI}" if line else line for line in value.split("\n")
+        "".join(
+            f"{FSI}{_balanced(piece)}{PDI}"
+            if piece and piece not in PARAGRAPH_ENDS
+            else piece
+            for piece in PARAGRAPH_END.split(line)
+        )
+        for line in value.split("\n")
     )
+
+
+ISOLATES: Final = frozenset("\u2066\u2067\u2068")
+"""LEFT-TO-RIGHT, RIGHT-TO-LEFT and FIRST STRONG ISOLATE: each opens an isolate."""
+PARAGRAPH_ENDS: Final = frozenset("\u2029\x85")
+"""What ends a paragraph for UAX #9 in a value's line and XML can hold."""
+PARAGRAPH_END: Final = re.compile("([\u2029\x85])")
+
+
+def _balanced(piece: str) -> str:
+    """``piece`` with each ``PDI`` it does not open left out, and its isolates closed.
+
+    A ``PDI`` closes the isolate opened last and not closed yet (UAX #9,
+    BD9): one the piece has not opened would close the ``FSI`` that
+    ``_isolated`` writes before it, and the rest of the piece, its
+    overrides too, would hold for the rest of the paragraph (since 3.1,
+    user report U13). An isolate the piece opens and leaves open is closed
+    at its end, before the ``PDI`` that closes the ``FSI``. Embeddings and
+    overrides need nothing: an isolate's ``PDI`` closes those opened in it.
+    The piece's other marks are kept, as its author wrote them.
+    """
+    kept: list[str] = []
+    opened = 0
+    for char in piece:
+        if char in ISOLATES:
+            opened += 1
+        elif char == PDI:
+            if not opened:
+                continue
+            opened -= 1
+        kept.append(char)
+    return "".join(kept) + PDI * opened
 
 
 @contextmanager
@@ -991,10 +1047,14 @@ def _unseen_in(
     Those in one branch of an ``mc:AlternateContent`` and not in each of
     the others (with no ``mc:Fallback``, a reader may show none), those in
     an element of a namespace an ``mc:Ignorable`` of it or of an element
-    it sits in names, and those whose text a run's formatting hides, as
-    ``styles`` read it. One walk of the tree, as ``_paragraphs``: each
-    paragraph's names go to the branch or element it sits in, and each
-    branch's or element's to the one it sits in, when it ends.
+    it sits in names, those whose text a run's formatting hides, as
+    ``styles`` read it, and since 3.1 those in a field, its code or its
+    shown result (between ``w:fldChar`` ``begin`` and ``end``, or in a
+    ``w:fldSimple``), which a reader that updates the field replaces
+    (user report U14); a field begun and not ended runs to the part's
+    end. One walk of the tree, as ``_paragraphs``: each paragraph's names
+    go to the branch or element it sits in, and each branch's or
+    element's to the one it sits in, when it ends.
     """
     if whole:
         return _named(etree, root)
@@ -1005,16 +1065,20 @@ def _unseen_in(
     table_styles: list[str | None] = []
     held: list[_Held] = []
     ignorable: list[tuple[Any, frozenset[str]]] = []
+    fields = 0  # The fields open: their code and their result show nothing typed.
     for event, element in etree.iterwalk(root, events=("start", "end")):
         tag = element.tag if isinstance(element.tag, str) else ""
         _track_ignorable(event, element, ignorable)
+        fields = _fields_open(event, tag, element, fields)
         if tag == W_T:
             if event == "start":
                 if paragraphs:
                     paragraphs[-1].append(element)
                     run = element.getparent()  # A w:r, as Word writes it.
                     table = table_styles[-1] if table_styles else None
-                    hidden[-1].append(styles.hides(run, paragraph_styles[-1], table))
+                    hidden[-1].append(
+                        fields > 0 or styles.hides(run, paragraph_styles[-1], table)
+                    )
                 if held and held[-1].paragraphs == len(paragraphs):
                     held[-1].loose.append(element)
         elif tag == W_TBL:
@@ -1044,6 +1108,24 @@ def _unseen_in(
             branches: list[set[str]] | None = [] if tag == MC_ALTERNATE else None
             held.append(_Held(element, len(paragraphs), branches))
     return unseen
+
+
+def _fields_open(event: str, tag: str, element: Any, fields: int) -> int:  # noqa: ANN401
+    """How many fields are open past ``element``'s ``event``, ``fields`` before it.
+
+    A ``w:fldChar`` ``begin`` opens one and its ``end`` closes it (one
+    with none open is passed over); a ``w:fldSimple`` holds its result.
+    Any other element leaves them as they are.
+    """
+    if tag == W_FLD_SIMPLE:
+        return fields + 1 if event == "start" else fields - 1
+    if tag == W_FLD_CHAR and event == "start":
+        kind = element.get(W_FLD_CHAR_TYPE)
+        if kind == "begin":
+            return fields + 1
+        if kind == "end" and fields:
+            return fields - 1
+    return fields
 
 
 def _paragraph_style(paragraph: Any) -> str | None:  # noqa: ANN401 - lxml.

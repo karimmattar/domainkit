@@ -6,7 +6,10 @@ schemas before a use case runs, and by the database column it makes. Each
 marker says what is wrong with a value in ``problem``; None means nothing.
 
 Plain Python, imported by the dataclass machinery, so it imports nothing
-of domainkit's.
+of domainkit's but ``domainkit.i18n.lazy``, which loads no settings and no
+catalog. Since 3.1 a built-in marker's ``problem`` is a lazy string, put
+in the active language when it is shown, as a domain error's message is
+(user report A28).
 """
 
 import ipaddress
@@ -16,6 +19,18 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Final, Protocol, runtime_checkable
+
+from domainkit.i18n.lazy import LazyString, gettext_lazy, gettext_noop
+
+
+def _said(message: str, **values: object) -> LazyString:
+    """``message`` translated when it is shown, then given ``values``."""
+    return LazyString(_formatted, message, values)
+
+
+def _formatted(message: str, values: dict[str, object]) -> str:
+    """``message`` in the active language, with ``values`` in its placeholders."""
+    return str(gettext_lazy(message)).format(**values)
 
 
 def _is_number(value: object) -> bool:
@@ -36,10 +51,12 @@ class MaxLength:
                 f"MaxLength needs a length of at least 1, not {self.length}."
             )
 
-    def problem(self, value: object) -> str | None:
+    def problem(self, value: object) -> LazyString | None:
         """What is wrong with ``value``: text longer than ``length``."""
         if isinstance(value, str) and len(value) > self.length:
-            return f"Use at most {self.length} characters."
+            return _said(
+                gettext_noop("Use at most {length} characters."), length=self.length
+            )
         return None
 
 
@@ -56,10 +73,12 @@ class MinLength:
                 f"MinLength needs a length of at least 1, not {self.length}."
             )
 
-    def problem(self, value: object) -> str | None:
+    def problem(self, value: object) -> LazyString | None:
         """What is wrong with ``value``: text shorter than ``length``."""
         if isinstance(value, str) and len(value) < self.length:
-            return f"Use at least {self.length} characters."
+            return _said(
+                gettext_noop("Use at least {length} characters."), length=self.length
+            )
         return None
 
 
@@ -81,10 +100,10 @@ class Pattern:
         except re.error as exc:
             raise ValueError(f"Pattern {self.regex!r} is not a regex: {exc}.") from None
 
-    def problem(self, value: object) -> str | None:
+    def problem(self, value: object) -> LazyString | None:
         """What is wrong with ``value``: text that does not match, whole."""
         if isinstance(value, str) and re.fullmatch(self.regex, value) is None:
-            return "Enter a value in the expected format."
+            return _said(gettext_noop("Enter a value in the expected format."))
         return None
 
 
@@ -105,14 +124,14 @@ class Range:
         if self.min is not None and self.max is not None and self.min > self.max:
             raise ValueError(f"Range has min {self.min} above max {self.max}.")
 
-    def problem(self, value: object) -> str | None:
+    def problem(self, value: object) -> LazyString | None:
         """What is wrong with ``value``: a number outside the range."""
         if not _is_number(value):
             return None
         if self.min is not None and value < self.min:  # type: ignore[operator]
-            return f"Use {self.min} or more."
+            return _said(gettext_noop("Use {min} or more."), min=self.min)
         if self.max is not None and value > self.max:  # type: ignore[operator]
-            return f"Use {self.max} or less."
+            return _said(gettext_noop("Use {max} or less."), max=self.max)
         return None
 
 
@@ -132,16 +151,19 @@ class IPAddressFormat:
                 f"IPAddressFormat takes version 4 or 6, not {self.version}."
             )
 
-    def problem(self, value: object) -> str | None:
+    def problem(self, value: object) -> LazyString | None:
         """What is wrong with ``value``: text that is no address of the version."""
         if not isinstance(value, str):
             return None
         try:
             address = ipaddress.ip_address(value)
         except ValueError:
-            return "Enter a valid IP address."
+            return _said(gettext_noop("Enter a valid IP address."))
         if self.version is not None and address.version != self.version:
-            return f"Enter a valid IPv{self.version} address."
+            return _said(
+                gettext_noop("Enter a valid IPv{version} address."),
+                version=self.version,
+            )
         return None
 
 
@@ -168,7 +190,7 @@ class Age:
         if self.min is not None and self.max is not None and self.min > self.max:
             raise ValueError(f"Age has min {self.min} above max {self.max}.")
 
-    def problem(self, value: object) -> str | None:
+    def problem(self, value: object) -> LazyString | None:
         """What is wrong with ``value``: a date outside the ages, or ahead."""
         if not isinstance(value, date) or isinstance(value, datetime):
             return None
@@ -176,11 +198,15 @@ class Age:
 
         years = age_on(value, today())
         if years < 0:
-            return "Enter a date that has passed."
+            return _said(gettext_noop("Enter a date that has passed."))
         if self.min is not None and years < self.min:
-            return f"Enter a date at least {self.min} years ago."
+            return _said(
+                gettext_noop("Enter a date at least {years} years ago."), years=self.min
+            )
         if self.max is not None and years > self.max:
-            return f"Enter a date at most {self.max} years ago."
+            return _said(
+                gettext_noop("Enter a date at most {years} years ago."), years=self.max
+            )
         return None
 
 
@@ -223,11 +249,11 @@ class OneOf:
         found = self.choices() if callable(self.choices) else self.choices
         return tuple(found)
 
-    def problem(self, value: object) -> str | None:
+    def problem(self, value: object) -> LazyString | None:
         """What is wrong with ``value``: it is not one of the choices."""
         if value in self.allowed():
             return None
-        return "Choose one of the values offered."
+        return _said(gettext_noop("Choose one of the values offered."))
 
 
 @runtime_checkable
@@ -240,7 +266,7 @@ class Marker(Protocol):
     the built-in markers they know.
     """
 
-    def problem(self, value: object) -> str | None:
+    def problem(self, value: object) -> str | LazyString | None:
         """What is wrong with ``value``; None when nothing is."""
 
 

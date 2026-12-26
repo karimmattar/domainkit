@@ -385,7 +385,7 @@ SCANNED: Final = (
     "resources",
 )
 _RAISERS: Final = re.compile(
-    r"error_response|APIError|.*(NotFound|Denied|Failed|Conflict|Violation|Missing|Refused|Required)"
+    r"error_response|APIError|gettext_noop|.*(NotFound|Denied|Failed|Conflict|Violation|Missing|Refused|Required)"
 )
 
 
@@ -421,7 +421,8 @@ def _nodes(tree: ast.AST) -> Iterator[ast.AST]:
 def framework_messages() -> set[str]:
     """The fixed messages the framework answers requests with.
 
-    The text given to ``error_response``, ``APIError``, and domain,
+    The text marked with ``gettext_noop`` (a marker's problem, since 3.1),
+    the text given to ``error_response``, ``APIError``, and domain,
     authentication, and upload errors, and to ``super().__init__`` in
     their subclasses, in the modules that answer requests. Messages with
     values inside (f-strings) cannot be in a catalog.

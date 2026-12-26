@@ -15,6 +15,7 @@ from collections.abc import Mapping, Sequence
 from typing import ClassVar, Final
 
 from domainkit.exceptions import DomainkitError
+from domainkit.i18n.lazy import LazyString
 from domainkit.utils.text import snake_case
 
 FRAMEWORK: Final = "domainkit."
@@ -132,14 +133,25 @@ class InvalidField(BusinessRuleViolation):
     """A field was given a value its markers rule out (``MaxLength``, ``Range``, ...).
 
     ``field`` names it; the API answers 422 with an error under it.
+    ``problem`` is what is wrong, without the field's name: the error
+    under the field says it (since 3.1, user report A28). A built-in
+    marker's message and problem are put in the caller's language when
+    they are shown.
     """
 
     code = "invalid_field"
 
-    def __init__(self, message: str, *, field: str) -> None:
-        """Store the message and the field it is about."""
-        super().__init__(message)
+    def __init__(
+        self,
+        message: str | LazyString,
+        *,
+        field: str,
+        problem: str | LazyString | None = None,
+    ) -> None:
+        """Store the message, the field it is about, and what is wrong."""
+        super().__init__(message)  # type: ignore[arg-type]  # Shown as its text.
         self.field = field
+        self.problem = message if problem is None else problem
 
 
 class CheckFailed(BusinessRuleViolation):

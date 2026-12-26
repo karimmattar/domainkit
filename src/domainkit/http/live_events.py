@@ -82,7 +82,7 @@ from domainkit.http.access import check_scopes_bounded, current_user
 from domainkit.http.live import TOO_SLOW, Closed, Closure, live_routes, send_queue
 from domainkit.http.live_fanout import Sender, backend
 from domainkit.http.servers import server_processes
-from domainkit.http.sse import EventSourceResponse, ServerSentEvent
+from domainkit.http.sse import Comment, EventSourceResponse, ServerSentEvent
 from domainkit.tasks import supervise
 
 __all__ = [
@@ -96,6 +96,11 @@ INTAKE_FACTOR: Final = 16
 """Events of its types, allowed or not, that a connection may hold before
 its rule has seen them: this many times its send queue. One more is too
 slow too, as events would be lost unchecked."""
+SUBSCRIBED: Final = Comment("subscribed")
+"""What a stream sends first, once it hears events: ``: subscribed`` (since 3.1).
+
+A client that reads again what it missed while closed does it then, and
+misses nothing between (user report N3)."""
 
 
 class EventRule(Protocol):
@@ -473,6 +478,29 @@ class LiveEvents:
             with self._lock:
                 self._subscribers.discard(subscriber)
 
+    def subscribers(self, *types: type[DomainEvent]) -> int:
+        """How many subscriptions hear now, here: all, or those hearing ``types``.
+
+        A subscription to a type hears its subclasses too; one hearing any of
+        ``types`` counts.
+
+        A subscription counts once it hears events, as a stream's
+        ``: subscribed`` says (since 3.1, user report N3): a test that
+        commits an event once a client listens waits for the count, not a
+        moment. Connections of other processes are not counted.
+        """
+        with self._lock:
+            return sum(
+                1
+                for subscriber in self._subscribers
+                if not types
+                or any(
+                    issubclass(each, heard)
+                    for each in types
+                    for heard in subscriber.types
+                )
+            )
+
     def stream(
         self,
         request: HTTPConnection,
@@ -510,15 +538,17 @@ class LiveEvents:
         rule: EventRule,
         render: Render,
         per_tenant: bool,
-    ) -> AsyncIterator[ServerSentEvent]:
+    ) -> AsyncIterator[ServerSentEvent | Comment]:
         """The subscription's events as Server-Sent Events.
 
         It subscribes once the body is sent, still as the route's tenant:
         the middleware, or ``PathTenant``, serves it until the response ends.
+        Once subscribed, it sends ``: subscribed`` (``SUBSCRIBED``) first.
         """
         async with self.subscribe(
             request, *types, rule=rule, per_tenant=per_tenant
         ) as events:
+            yield SUBSCRIBED
             async for event in events:
                 yield ServerSentEvent.json(
                     render(event), event=type(event).__name__, id=str(event.event_id)

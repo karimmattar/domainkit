@@ -635,8 +635,13 @@ async def purge(*, dry_run: bool = False, now: datetime | None = None) -> list[P
 
 
 def _old(policy: Policy, cutoff: datetime | date) -> ColumnElement[bool]:
-    """The rows ``policy`` no longer keeps: older, and for ``erase``, not erased."""
+    """The rows ``policy`` no longer keeps: older, and for ``erase``, not erased.
+
+    And holding what the retention's ``due`` asks (since 3.1).
+    """
     condition = policy.column < cutoff
+    if policy.retention.due is not None:
+        condition = and_(condition, policy.retention.due(policy.table))
     if policy.model is None:
         return condition
     columns = [policy.model.columns[name] for name in policy.model.fields]

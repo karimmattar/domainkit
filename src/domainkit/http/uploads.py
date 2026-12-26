@@ -72,12 +72,16 @@ __all__ = [
     "GIF",
     "IMAGES",
     "JPEG",
+    "MP4",
     "OFFICE",
     "PDF",
     "PNG",
     "PPTX",
+    "QUICKTIME",
     "TEXT",
     "UNCHECKED_PDF",
+    "VIDEOS",
+    "WEBM",
     "WEBP",
     "XLSX",
     "ZIP",
@@ -189,6 +193,80 @@ def _pdf(head: bytes) -> bool:
     return head.startswith(b"%PDF-")
 
 
+MP4_BRANDS: Final = frozenset(
+    {b"isom", b"iso2", b"iso3", b"iso4", b"iso5", b"iso6", b"iso7", b"iso8"}
+    | {b"iso9", b"mp41", b"mp42", b"mp71", b"avc1", b"dash", b"M4V ", b"MSNV"}
+)
+"""The major brands of an MP4 video's ``ftyp`` box (ISO/IEC 14496-12 and -14).
+
+Not an image's (``heic``, ``avif``, ``mif1``), audio's (``M4A ``),
+QuickTime's (``qt  ``) or 3GPP's, which share the box."""
+
+
+def _major_brand(head: bytes) -> bytes | None:
+    """The major brand of an ISO base media file's first box, ``ftyp``; else None.
+
+    The box is its size (4 bytes, big-endian), ``ftyp``, its major brand,
+    its minor version, then the brands it is compatible with: 16 bytes
+    at least.
+    """
+    if head[4:8] != b"ftyp" or int.from_bytes(head[:4]) < 16 or len(head) < 16:
+        return None
+    return head[8:12]
+
+
+def _mp4(head: bytes) -> bool:
+    return _major_brand(head) in MP4_BRANDS
+
+
+def _quicktime(head: bytes) -> bool:
+    return _major_brand(head) == b"qt  "
+
+
+def _webm(head: bytes) -> bool:
+    """An EBML header (Matroska's) whose document type is ``webm``."""
+    if not head.startswith(b"\x1a\x45\xdf\xa3"):
+        return False
+    size, at = _vint(head, 4)
+    if size is None:
+        return False
+    end = min(at + size, len(head))
+    while at < end:
+        length = _vint_length(head[at])
+        if length > 4:
+            return False
+        element = head[at : at + length]
+        size, at = _vint(head, at + length)
+        if size is None:
+            return False
+        if element == b"\x42\x82":  # DocType.
+            return head[at : at + size].rstrip(b"\0") == b"webm"
+        at += size
+    return False
+
+
+def _vint_length(first: int) -> int:
+    """How many bytes an EBML variable-size integer takes, by its first byte."""
+    return 9 - first.bit_length() if first else 9
+
+
+def _vint(head: bytes, at: int) -> tuple[int | None, int]:
+    """The EBML variable-size integer at ``at``, and where what follows starts.
+
+    None for one cut off by the end of ``head``, longer than 8 bytes, or
+    of unknown size (every bit set), which a header's elements never are.
+    """
+    if at >= len(head):
+        return None, at
+    length = _vint_length(head[at])
+    if length > 8 or at + length > len(head):
+        return None, at
+    value = int.from_bytes(head[at : at + length]) & ((1 << (7 * length)) - 1)
+    if value == (1 << (7 * length)) - 1:
+        return None, at
+    return value, at + length
+
+
 def _zip(head: bytes) -> bool:
     return head[:4] in {b"PK\x03\x04", b"PK\x05\x06"}
 
@@ -221,6 +299,16 @@ TEXT: Final = FileType("text/plain", ".txt", _text)
 """UTF-8 text, CSV included; it cannot be told apart by its bytes."""
 IMAGES: Final = (PNG, JPEG, GIF, WEBP)
 """Images browsers show; SVG is not one of them, as it can carry scripts."""
+MP4: Final = FileType("video/mp4", ".mp4", _mp4)
+"""An MP4 video, by its ``ftyp`` box's major brand only (New in 3.1)."""
+WEBM: Final = FileType("video/webm", ".webm", _webm)
+"""A WebM video, by its EBML header's document type only (New in 3.1)."""
+QUICKTIME: Final = FileType("video/quicktime", ".mov", _quicktime)
+"""A QuickTime movie, by its ``ftyp`` box's major brand (``qt  ``) only (New in 3.1).
+
+As phones record them; one from before that box was written is not one."""
+VIDEOS: Final = (MP4, WEBM)
+"""Videos every browser plays (New in 3.1); QuickTime is Safari's alone."""
 PDF: Final = FileType("application/pdf", ".pdf", _pdf, PdfCheck())
 """A PDF without scripts, actions, embedded files, XFA or a password.
 

@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING, Annotated
 from uuid import UUID, uuid4
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 from domainkit.ddd import (
     Age,
@@ -14,6 +16,7 @@ from domainkit.ddd import (
     Command,
     DomainEvent,
     InvalidField,
+    IPAddressFormat,
     MaxLength,
     MinLength,
     OneOf,
@@ -25,7 +28,10 @@ from domainkit.ddd import (
     in_memory,
 )
 from domainkit.ddd._validation import checks_of
-from domainkit.ddd.markers import age_on
+from domainkit.ddd.markers import Marker, age_on
+from domainkit.http.errors import install_exception_handlers
+from domainkit.http.locale import LocaleMiddleware
+from domainkit.i18n import override
 
 if TYPE_CHECKING:
     from domainkit_tests.gadgets import Gadget
@@ -123,6 +129,109 @@ def test_an_entity_refuses_what_its_markers_rule_out_when_made(
 
     assert (caught.value.field, caught.value.message) == (field, message)
     assert caught.value.code == "invalid_field"
+
+
+@pytest.mark.parametrize(
+    ("marker", "value", "english", "arabic"),
+    [
+        (
+            MaxLength(3),
+            "long",
+            "Use at most 3 characters.",
+            "يجب ألا يزيد عدد الأحرف على 3.",
+        ),
+        (
+            MinLength(2),
+            "A",
+            "Use at least 2 characters.",
+            "يجب ألا يقل عدد الأحرف عن 2.",
+        ),
+        (
+            Pattern(r"[A-Z]+"),
+            "ab",
+            "Enter a value in the expected format.",
+            "أدخل قيمة بالصيغة المطلوبة.",
+        ),
+        (Range(min=0), -1, "Use 0 or more.", "استخدم 0 أو أكثر."),
+        (Range(max=1), 2, "Use 1 or less.", "استخدم 1 أو أقل."),
+        (IPAddressFormat(), "x", "Enter a valid IP address.", "أدخل عنوان IP صالحًا."),
+        (
+            IPAddressFormat(version=6),
+            "10.0.0.1",
+            "Enter a valid IPv6 address.",
+            "أدخل عنوان IPv6 صالحًا.",
+        ),
+        (
+            Age(min=14),
+            date(2999, 1, 1),
+            "Enter a date that has passed.",
+            "أدخل تاريخًا قد مضى.",
+        ),
+        (
+            Age(min=200),
+            date(1900, 1, 1),
+            "Enter a date at least 200 years ago.",
+            "أدخل تاريخًا مضى عليه 200 سنة على الأقل.",
+        ),
+        (
+            Age(max=120),
+            date(1800, 1, 1),
+            "Enter a date at most 120 years ago.",
+            "أدخل تاريخًا مضى عليه 120 سنة على الأكثر.",
+        ),
+        (
+            OneOf(["en", "ar"]),
+            "fr",
+            "Choose one of the values offered.",
+            "اختر إحدى القيم المعروضة.",
+        ),
+    ],
+)
+def test_a_marker_says_what_is_wrong_in_the_language_active_when_shown(
+    marker: Marker,
+    value: object,
+    english: str,
+    arabic: str,
+) -> None:
+    """Made once, said in each language it is shown in (user report A28)."""
+    problem = marker.problem(value)
+
+    assert str(problem) == english
+    with override("ar"):
+        assert str(problem) == arabic
+
+
+def test_a_field_s_refusal_answers_in_the_caller_s_language() -> None:
+    """The detail names the field; the error under the field says the problem alone.
+
+    Before 3.1 both were English, the field's name first (user report A28).
+    """
+    app = FastAPI()
+    install_exception_handlers(app)
+
+    @app.get("/nickname")
+    async def nickname() -> None:
+        account(nickname="long")
+
+    client = TestClient(LocaleMiddleware(app))
+    english = client.get("/nickname").json()
+    arabic = client.get("/nickname", headers={"Accept-Language": "ar"}).json()
+
+    assert (english["code"], english["detail"]) == (
+        "invalid_field",
+        "nickname: Use at most 3 characters.",
+    )
+    assert english["errors"][0]["loc"] == ["body", "nickname"]
+    assert english["errors"][0]["msg"] == "Use at most 3 characters."
+    assert arabic["detail"] == "nickname: يجب ألا يزيد عدد الأحرف على 3."
+    assert arabic["errors"][0]["msg"] == "يجب ألا يزيد عدد الأحرف على 3."
+
+
+def test_a_field_s_own_refusal_is_its_problem_unless_told() -> None:
+    """``InvalidField`` raised by a project says its message under the field."""
+    assert InvalidField("Too long.", field="name").problem == "Too long."
+    told = InvalidField("name: Too long.", field="name", problem="Too long.")
+    assert (told.message, told.problem) == ("name: Too long.", "Too long.")
 
 
 def test_an_entity_refuses_a_change_its_markers_rule_out() -> None:

@@ -25,7 +25,9 @@ another name, does not open. 16 bytes a segment and 52 a file are added.
 A storage given a ``purpose`` (since 2.16) binds each file to it too: a
 contract's draft sealed with ``purpose=b"contract:7:draft"`` opens only
 under that purpose, never as the document to sign, whatever name a row
-gives for it. A file sealed without one opens only without one.
+gives for it. A file sealed without one opens only without one; since
+3.1, ``reseal`` moves it onto the storage's purpose, under the key that
+sealed it.
 """
 
 import re
@@ -163,8 +165,74 @@ class SealedStorage(Storage):
         aad = _aad(header, name, self.purpose)
         await self._inner().save(_sealed(header, aad, key, chunks), name=name)
 
+    async def reseal(self, name: str) -> bool:
+        """Seal ``name`` again under this storage's purpose, if it was sealed without.
+
+        For the files a project sealed before it gave its storage a purpose
+        (since 3.1, user report U11): the file is opened without one and
+        sealed again under it, keeping its name, under the key that sealed
+        it, which is never made anew: a subject erased since has no key,
+        and its file stays shredded. The file is read and sealed a segment
+        at a time, never whole in memory nor written out opened, and
+        replaced whole once sealed, or not at all. A file already sealed
+        under the purpose is left as it is (False), so a job may run again
+        over files it did. Nothing else should write the file meanwhile:
+        what it wrote would be replaced with what this read.
+
+        Raises:
+            ValueError: The storage has no purpose to seal under.
+            FileMissing: No file has the name.
+            FileShredded: Its subject's key was destroyed.
+            DecryptionFailed: It opens neither without the purpose nor under
+                it (another purpose's, or no file a ``SealedStorage`` sealed).
+        """
+        if self.purpose is None:
+            raise ValueError(
+                "reseal seals a file under the storage's purpose: give the "
+                "SealedStorage the purpose to bind its files to."
+            )
+        file, header, key = await self._sealed(name)
+        unbound = _aad(header, name, None)
+        opened = _SealedFile(name, _opened_size(file.size), file, header, key, unbound)
+        try:
+            try:
+                first = await opened.read(SEGMENT)
+            except DecryptionFailed:
+                bound = await self.open(name)
+                try:
+                    await bound.read(1)  # DecryptionFailed unless bound already.
+                finally:
+                    await bound.close()
+                return False
+
+            async def opening() -> AsyncIterator[bytes]:
+                yield first
+                while chunk := await opened.read(SEGMENT):
+                    yield chunk
+
+            sealed = header[: len(MAGIC) + KEY_ID_DIGITS] + secrets.token_bytes(
+                SALT_BYTES
+            )
+            aad = _aad(sealed, name, self.purpose)
+            await self._inner().save(_sealed(sealed, aad, key, opening()), name=name)
+        finally:
+            await opened.close()
+        return True
+
     async def _open(self, name: str) -> StoredFile:
         """Open ``name`` and the key that sealed it.
+
+        Raises:
+            FileMissing: No file has the name.
+            FileShredded: Its subject's key was destroyed.
+            DecryptionFailed: It is no file a ``SealedStorage`` sealed.
+        """
+        file, header, key = await self._sealed(name)
+        aad = _aad(header, name, self.purpose)
+        return _SealedFile(name, _opened_size(file.size), file, header, key, aad)
+
+    async def _sealed(self, name: str) -> tuple[StoredFile, bytes, bytes]:
+        """The stored file ``name``, past its header, the header, and its key.
 
         Raises:
             FileMissing: No file has the name.
@@ -189,8 +257,7 @@ class SealedStorage(Storage):
         except BaseException:
             await file.close()
             raise
-        aad = _aad(header, name, self.purpose)
-        return _SealedFile(name, _opened_size(file.size), file, header, key, aad)
+        return file, header, key
 
     async def _delete(self, name: str) -> bool:
         """Delete ``name`` from the storage."""

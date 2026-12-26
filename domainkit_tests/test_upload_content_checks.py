@@ -916,6 +916,7 @@ def test_a_binary_part_that_starts_as_xml_is_not_refused() -> None:
         ("[4 0 R 5]", "unreadable_file"),  # An array holding a number.
         ("4 0 R /Resources 5", "unreadable_file"),  # Drawn in the overlay's font.
         ("4 0 R /Resources [1]", "unreadable_file"),
+        ("4 0 R /Resources null", "ok"),  # Left out (ISO 32000-1, 7.3.9).
         ("[null 1 0 R]", "unreadable_file"),  # The catalog: no stream.
         ("/Name", "unreadable_file"),
         ("null", "ok"),
@@ -928,7 +929,8 @@ def test_a_page_whose_content_or_resources_are_malformed_is_refused(
 
     ``overlay_pdf`` refused it on pypdf 6, and lays it over without what it
     cannot read on pypdf 7: what a template's owner previewed was not the
-    page they uploaded.
+    page they uploaded. Null resources are none, as null content is
+    (since 3.1).
     """
     data = paged([contents], stream(b"BT ET", filters=""))
     assert verdict(PdfCheck(), data) == expected

@@ -7,7 +7,7 @@ import time
 from collections.abc import Callable, Iterator
 from datetime import datetime
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from cryptography.hazmat.primitives import hashes, serialization
@@ -18,7 +18,7 @@ from sqlalchemy import select
 from domainkit.conf import override_settings, settings
 from domainkit.contrib.auth import AuthUnitOfWork
 from domainkit.contrib.devices.binding import signed_message
-from domainkit.contrib.devices.push import notify_user
+from domainkit.contrib.devices.push import Push, notify_user, on_push
 from domainkit.contrib.devices.webauthn import AT, BE, BS, UP, UV, b64encode
 from domainkit.contrib.messaging.tables import messages
 from domainkit.contrib.notifications.delivery import PUSH_TASK
@@ -781,6 +781,49 @@ def test_a_user_is_notified_on_each_app_that_gave_a_token(app: App) -> None:
     listed = client.get("/auth/devices/push-tokens", headers=headers).json()
     assert {each["platform"] for each in listed} == {"fcm", "apns"}
     assert all("token" not in each for each in listed)
+
+
+def test_each_push_is_told_to_the_hooks_in_its_unit_of_work(app: App) -> None:
+    """With the user, its texts and data, and its unit of work; no token too (N1).
+
+    A hook that raises fails the push's work: nothing is queued.
+    """
+    client = app()
+    headers = signed_in(client)
+    client.post(
+        "/auth/devices/push-tokens",
+        json={"token": "fcm-token", "platform": "fcm"},
+        headers=headers,
+    )
+    user_id = UUID(client.get("/auth/me", headers=headers).json()["id"])
+    told: list[Push] = []
+
+    async def keep(push: Push) -> None:
+        told.append(push)
+        if push.title == "Refused":
+            raise RuntimeError(push.title)
+
+    on_push(keep, domain="devices")
+
+    async def notify(title: str) -> tuple[int, AuthUnitOfWork]:
+        async with AuthUnitOfWork() as uow:
+            sent = await notify_user(
+                user_id, title, "On its way", data={"o": "7"}, uow=uow
+            )
+            await uow.commit()
+        return sent, uow
+
+    sent, uow = run_async(notify("Shipped"))
+    run_async(notify_user(uuid4(), "Nobody", "No app"))
+    with pytest.raises(RuntimeError, match="Refused"):
+        run_async(notify("Refused"))
+
+    assert sent == 1
+    assert told[:2] == [
+        Push(user_id, "Shipped", "On its way", {"o": "7"}, 1, uow),
+        Push(told[1].user_id, "Nobody", "No app", {}, 0, None),
+    ]
+    assert [p["message"]["title"] for p in queued_pushes()] == ["Shipped"]
 
 
 def test_a_user_is_notified_under_a_lock_on_one_connection(app: App) -> None:

@@ -1177,6 +1177,54 @@ def test_a_row_kept_until_its_own_date_is_purged_by_its_domain(
     assert audited_purge["details"]["operation"] == "purged"
 
 
+def test_a_purge_that_keeps_its_row_is_not_asked_of_it_again(
+    clinic: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``due``: the purge's own change makes it false (user report U15).
+
+    A purge that blanks a visit's notes and keeps the row was asked about
+    every old visit on every run, those it had done included.
+    """
+    asked: list[int] = []
+
+    async def forget_notes(visit_id: uuid.UUID) -> None:
+        asked.append(visit_id.int)
+        async with connections.engine().begin() as connection:
+            await connection.execute(
+                tables.visits.update()
+                .where(tables.visits.c.id == visit_id)
+                .values(notes=None)
+            )
+
+    from domainkit_tests.sample_domains.patients.models import Visit
+
+    monkeypatch.setattr(
+        PatientsConfig,
+        "retention",
+        (
+            Retention(
+                aggregate=Visit,
+                field="visited_at",
+                keep=timedelta(days=30),
+                purge=forget_notes,
+                due=lambda table: table.c.notes.is_not(None),
+            ),
+        ),
+    )
+    run_async(fill_old())
+
+    first = run_async(purge(now=NOW))
+    again = run_async(purge(dry_run=True, now=NOW))
+    run_async(purge(now=NOW))
+
+    # Visits 2 and 3 are old with notes; 4 and 5 are old with none already.
+    assert [(r.action, r.count) for r in first] == [("purged", 2)]
+    assert [(r.action, r.count) for r in again] == [("would purge", 0)]
+    assert asked == [2, 3]  # Once each, in two runs.
+    kept = run_async(rows_of(tables.visits))
+    assert {row["id"].int for row in kept if row["notes"] is not None} == {1}
+
+
 def test_a_purge_of_its_own_is_a_function_and_erases_nothing() -> None:
     """``purge`` with ``erase``, or that cannot be called, is refused."""
 
@@ -1189,6 +1237,8 @@ def test_a_purge_of_its_own_is_a_function_and_erases_nothing() -> None:
         Retention(table="t", field="at", purge="rows")  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="positive time"):
         Retention(table="t", field="at", keep=timedelta(0))
+    with pytest.raises(ValueError, match="due is a function of the table"):
+        Retention(table="t", field="at", due="notes")  # type: ignore[arg-type]
     assert Retention(table="t", field="ends_at").keep is None
 
 

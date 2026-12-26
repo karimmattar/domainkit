@@ -452,9 +452,14 @@ A name shown in one place and hidden in another is in `unseen`. Without
 the package's relationships (`_rels/.rels`), which every Word document
 has, every part is taken as shown.
 
+*Since 3.1* a placeholder in a field is in `unseen` too: in its code, or
+in its shown result (between a `w:fldChar` `begin` and its `end`, nested
+or across paragraphs, or in a `w:fldSimple`). A reader that updates the
+field (a date, a page number, a cross-reference, an `IF`) shows its own
+result there, so a value written in it is never seen.
+
 What `unseen` does not read is the template's own check to make: text
-hidden by a field's result (`IF`), a font's colour or size, or a drawing
-laid over it.
+hidden by a font's colour or size, or a drawing laid over it.
 
 ## Laying text over a PDF
 
@@ -498,7 +503,10 @@ page, the overlay has more pages than the contract, and `overlay_pdf`
 refuses it. Since 2.16 it also refuses a page, of either PDF, whose
 `/Contents` is no stream nor array of streams, or whose `/Resources` is
 no dictionary, as it did on pypdf 6: pypdf 7 would lay it over without
-what it cannot read. `PdfCheck` refuses such a page at upload.
+what it cannot read. `PdfCheck` refuses such a page at upload. *Since
+3.1* a null `/Resources` is read as none, as ISO 32000-1 reads a null
+entry: the page inherits its page tree's resources, as one without the
+entry does, where 2.16 refused it.
 
 A page's shown size is its crop box (where it lies within the media box),
 turned by its rotation: a portrait page rotated 90 degrees is shown, and
@@ -508,7 +516,11 @@ the origin shifts nothing. The overlay's top-left corner meets the shown
 page's, and its size may differ from the page's by 2 points, as browsers
 round sizes; more than that is refused. The page's own content is left
 as it was, in a graphics state of its own, and the overlay is drawn over
-it.
+it. *Since 3.1* the overlay is drawn as a form XObject of its own, with
+its own resources, under a name no one can guess: a page whose content
+names a font or an image it never defines no longer draws it with the
+overlay's, which share their names (`/F1`), so the contract shows the
+page as a reader shows the template. The overlay's links are kept.
 
 For some pages only, pass a mapping of page indexes to one-page PDFs:
 `overlay_pdf(contract, {0: first, 3: fourth})`. An encrypted or
@@ -748,7 +760,13 @@ document, rendered by Gotenberg:
   value between U+2068 FIRST STRONG ISOLATE and U+2069 POP DIRECTIONAL
   ISOLATE, as HTML's `<bdi>` does: the value is laid out alone, in the
   direction of its first strong letter, and a direction mark it holds
-  ends with it. Word and LibreOffice read both marks.
+  ends with it. Word and LibreOffice read both marks. *Since 3.1* a
+  value's own isolates are balanced first: a POP DIRECTIONAL ISOLATE it
+  does not open is left out, as it would close the value's isolate early
+  and let an override after it turn the rest of the paragraph around, and
+  an isolate it leaves open is closed at its end. Its other marks are
+  kept. A paragraph separator in a value ends every isolate, so each part
+  it splits is isolated alone.
 - Over a PDF, render the Arabic text as the overlay, as above.
 
 ## Errors and refusals

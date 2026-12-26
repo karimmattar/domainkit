@@ -516,20 +516,27 @@ async def _notify(
     Its text says what kind of request asks (``_push_text``), translated
     into the user's language, or the request's (``language_of``):
     domainkit's catalogs translate the defaults, a project's its own.
+    The ``on_push`` hooks are told of it (since 3.1).
     """
+    from domainkit.contrib.devices.push import Push, on_push
     from domainkit.contrib.notifications import PushMessage
 
     title, body = _push_text(kind, config)
     with override(language_of(user)):
         title, body = gettext(title), gettext(body)
-    for token in await uow.push_tokens.of_user(user.id):
+    data = {"type": PUSH_KIND, "request_id": str(request_id)}
+    tokens = await uow.push_tokens.of_user(user.id)
+    for token in tokens:
         await PushMessage(
             token=token.token,
             title=title,
             body=body,
-            data={"type": PUSH_KIND, "request_id": str(request_id)},
+            data=data,
             platform=token.platform,
         ).send(uow)
+    push = Push(user.id, title, body, data, len(tokens), uow)
+    for hook in on_push:
+        await hook.call(push)
 
 
 async def start_qr(

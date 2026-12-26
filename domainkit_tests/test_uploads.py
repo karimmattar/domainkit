@@ -17,9 +17,13 @@ from domainkit.http.uploads import (
     GIF,
     IMAGES,
     JPEG,
+    MP4,
     PNG,
+    QUICKTIME,
     TEXT,
     UNCHECKED_PDF,
+    VIDEOS,
+    WEBM,
     WEBP,
     ZIP,
     StoredUpload,
@@ -243,6 +247,50 @@ async def test_large_uploads_stream_in_chunks(fresh_storages: None) -> None:
 def test_types_are_known_by_their_first_bytes(head: bytes, expected: object) -> None:
     """Each signature, and near misses."""
     assert sniff(head, [PNG, JPEG, GIF, WEBP, UNCHECKED_PDF, ZIP]) is expected
+
+
+EBML: Final = b"\x1a\x45\xdf\xa3"
+WEBM_HEAD: Final = (
+    EBML + b"\x9f\x42\x86\x81\x01\x42\xf7\x81\x01\x42\xf2\x81\x04\x42\xf3\x81\x08"
+    b"\x42\x82\x84webm\x42\x87\x81\x04\x42\x85\x81\x02"
+)
+"""A WebM file's EBML header, as browsers' MediaRecorder writes it."""
+
+
+@pytest.mark.parametrize(
+    ("head", "expected"),
+    [
+        (b"\0\0\0\x20ftypisom\0\0\x02\0isomiso2avc1mp41", MP4),
+        (b"\0\0\0\x18ftypmp42\0\0\0\0mp42isom", MP4),
+        (b"\0\0\0\x14ftypqt  \0\0\x02\0qt  ", QUICKTIME),
+        (WEBM_HEAD, WEBM),
+        (WEBM_HEAD.replace(b"\x84webm", b"\x88matroska")[:28], None),
+        (b"\0\0\0\x18ftypheic\0\0\0\0mif1heic", None),
+        (b"\0\0\0\x1cftypavif\0\0\0\0avifmif1miaf", None),
+        (b"\0\0\0\x18ftypM4A \0\0\0\0M4A isom", None),
+        (b"\0\0\0\x14ftyp3gp4\0\0\0\x003gp4", None),
+        (b"\0\0\0\x08ftypisom\0\0\0\0", None),  # Shorter than its box.
+        (b"\0\0\0\x20ftypisom", None),  # Cut before its minor version.
+        (b"\0\0\0\x20moovisom\0\0\0\0", None),  # QuickTime before ftyp.
+        (EBML, None),
+        (EBML + b"\xff", None),  # A header of unknown size.
+        (EBML + b"\x00", None),  # A size longer than 8 bytes.
+        (EBML + b"\x40", None),  # A size cut off.
+        (EBML + b"\x85\x08\x00\x00\x00\x00", None),  # An id longer than 4 bytes.
+        (EBML + b"\x83\x42\x82\xff", None),  # An element of unknown size.
+        (EBML + b"\x84\x42\x86\x81\x01", None),  # No document type.
+    ],
+)
+def test_videos_are_known_by_their_first_box_or_header(
+    head: bytes, expected: object
+) -> None:
+    """MP4 and QuickTime by ``ftyp``'s major brand, WebM by its document type.
+
+    Images, audio and 3GPP files share the box, a Matroska file the header
+    (since 3.1, user report U19).
+    """
+    assert sniff(head, [*IMAGES, *VIDEOS, QUICKTIME]) is expected
+    assert VIDEOS == (MP4, WEBM)
 
 
 @pytest.mark.parametrize(

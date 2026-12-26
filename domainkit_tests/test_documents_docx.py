@@ -28,6 +28,7 @@ import pytest
 from lxml import etree
 
 from domainkit.conf import override_settings
+from domainkit.contrib.auth._bidi import Layout
 from domainkit.documents import (
     ArchiveLimits,
     DocumentError,
@@ -282,6 +283,38 @@ def test_values_may_be_isolated_in_their_direction() -> None:
         "Dear \u2068سلمى\u202e\u2069, of \u206812 Nile St.\u2069\n\n\u2068Cairo\u2069."
     ]
     assert paragraphs(plain) == ["Dear سلمى."]
+
+
+def test_a_value_s_own_pdi_never_closes_the_isolate_around_it() -> None:
+    """Its isolates are balanced first: the isolate holds it all (user report U13).
+
+    A ``PDI`` the value does not open is left out, so its override ends
+    with it; an isolate it leaves open is closed before the value ends;
+    its matched isolates and other marks are kept; a paragraph separator
+    a line holds ends every isolate, so each piece is isolated alone. Laid
+    out as UAX #9 lays out the paragraph, the words after the value keep
+    their place.
+    """
+    filled = fill_docx(
+        docx(runs("Dear {{name}}, welcome. {{open}}{{kept}}{{pieces}}")),
+        {
+            "name": "\u0633\u0644\u0645\u0649\u2069\u202eevil",
+            "open": "a\u2067b",
+            "kept": "a\u2067b\u2069c\u200f",
+            "pieces": "x\u2029\u2069y",
+        },
+        isolate=True,
+    )
+    (paragraph,) = paragraphs(filled)
+
+    assert paragraph == (
+        "Dear \u2068\u0633\u0644\u0645\u0649\u202eevil\u2069, welcome. "
+        "\u2068a\u2067b\u2069\u2069\u2068a\u2067b\u2069c\u200f\u2069"
+        "\u2068x\u2069\u2029\u2068y\u2069"
+    )
+    layout = Layout(paragraph, 0)
+    after = paragraph.index(", welcome.")
+    assert layout.levels[after : after + len(", welcome.")] == [0] * 10
 
 
 def test_values_are_text_never_markup() -> None:
@@ -1154,6 +1187,56 @@ def test_text_hidden_by_its_formatting_is_unseen() -> None:
     assert set(listed.names) - set(listed.unseen) == {
         "off", "undone", "direct", "loop", "unknown", "plain",
     }  # fmt: skip
+
+
+def fld(kind: str) -> str:
+    """A run holding a complex field's ``w:fldChar`` of ``kind``."""
+    return f'<w:r><w:fldChar w:fldCharType="{kind}"/></w:r>'
+
+
+def test_a_placeholder_in_a_field_is_unseen() -> None:
+    """In its code or its shown result, which a reader updating it replaces.
+
+    Between ``begin`` and ``end`` (nested ones too, and across paragraphs),
+    or in a ``w:fldSimple``; an ``end`` with none open is passed over, and
+    a field never ended runs to the part's end (since 3.1, user report U14).
+    """
+    body = (
+        "<w:p>"
+        + fld("begin")
+        + '<w:r><w:instrText xml:space="preserve"> DATE </w:instrText></w:r>'
+        + fld("separate")
+        + "<w:r><w:t>{{date}}</w:t></w:r>"
+        + fld("end")
+        + "<w:r><w:t>{{after}}</w:t></w:r>"
+        + fld("end")
+        + "<w:r><w:t>{{stray}}</w:t></w:r></w:p>"
+        + '<w:p><w:fldSimple w:instr=" PAGE "><w:r><w:t>{{page}}</w:t></w:r>'
+        + "</w:fldSimple><w:r><w:t>{{past}}</w:t></w:r></w:p>"
+        + "<w:p>"
+        + fld("begin")
+        + fld("separate")
+        + "<w:r><w:t>{{first}}</w:t></w:r></w:p><w:p>"
+        + fld("begin")
+        + fld("separate")
+        + "<w:r><w:t>{{inner}}</w:t></w:r>"
+        + fld("end")
+        + "<w:r><w:t>{{spanned}}</w:t></w:r>"
+        + fld("end")
+        + "</w:p>"
+        + runs("{{shown}}")
+        + "<w:p>"
+        + fld("begin")
+        + "<w:r><w:t>{{code}}</w:t></w:r></w:p>"
+        + runs("{{unended}}")
+    )
+
+    listed = placeholders(docx(body))
+
+    assert set(listed.unseen) == {
+        "date", "page", "first", "inner", "spanned", "code", "unended",
+    }  # fmt: skip
+    assert set(listed.names) - set(listed.unseen) == {"after", "stray", "past", "shown"}
 
 
 def test_a_placeholder_is_unseen_where_its_value_is_written() -> None:

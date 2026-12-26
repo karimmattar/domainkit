@@ -26,8 +26,9 @@ from domainkit.db import (
 from domainkit.db.derive import _column_types
 from domainkit.db.fixtures import _decoded, _encoded
 from domainkit.db.migrations import render_item
-from domainkit.ddd import AggregateRoot, MaxLength, ValueObject
+from domainkit.ddd import AggregateRoot, F, InvalidQuery, MaxLength, ValueObject
 from domainkit.ddd.fields import fields_of
+from domainkit.ddd.query import Condition
 from domainkit_tests.gadgets import Color
 
 SQLITE = create_engine("sqlite://").dialect
@@ -239,3 +240,71 @@ async def test_a_tuple_comes_back_a_tuple_on_either_database(database: None) -> 
     assert changed.weights == (1.0, 2.5)
     assert all(isinstance(each, float) for each in changed.weights or ())
     assert changed.scopes == ()
+
+
+@pytest.mark.anyio
+async def test_a_tuple_is_asked_whether_it_holds_an_item(database: None) -> None:
+    """``F(name).holds(item)``: in SQL on either database, and in memory (U17).
+
+    Text, numbers and flags alike; an empty tuple and NULL hold nothing.
+    """
+    made = [
+        Note(id=NoteId(1), scopes=(Scope("read"), Scope("write")), sizes=(1, 2)),
+        Note(id=NoteId(2), scopes=(Scope("read"),), flags=(True,)),
+        Note(id=NoteId(3), scopes=(), weights=(2.5,)),
+        Note(id=NoteId(4), scopes=(Scope('say "hi"'), Scope("50%_off"))),
+    ]
+    async with NotesUnitOfWork() as uow:
+        for note in made:
+            await uow.notes.add(note)
+        await uow.commit()
+    asked = {
+        "write": F("scopes").holds("write"),
+        "read": F("scopes").holds("read"),
+        "quoted": F("scopes").holds('say "hi"'),
+        "like": F("scopes").holds("50%"),
+        "size": F("sizes").holds(2),
+        "flag": F("flags").holds(True),
+        "weight": F("weights").holds(2.5),
+        "not read": ~F("scopes").holds("read"),
+    }
+    async with NotesUnitOfWork() as uow:
+        found = {
+            name: sorted(note.id for note in await uow.notes.filter(criteria))
+            for name, criteria in asked.items()
+        }
+    in_code = {
+        name: [note.id for note in made if criteria.bind(Note).evaluate(note)]
+        for name, criteria in asked.items()
+    }
+
+    assert (
+        found
+        == in_code
+        == {
+            "write": [1],
+            "read": [1, 2],
+            "quoted": [4],
+            "like": [],
+            "size": [1],
+            "flag": [2],
+            "weight": [3],
+            "not read": [3, 4],
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    ("criteria", "refusal"),
+    [
+        (F("scopes").holds(1), "scopes holds str items, not int"),
+        (F("sizes").holds(True), "sizes holds int items, not bool"),
+        (F("tags").holds("a"), "tags is not a tuple of items"),
+    ],
+)
+def test_an_item_a_tuple_cannot_hold_is_refused(
+    criteria: Condition, refusal: str
+) -> None:
+    """Bound to the aggregate, before any query runs."""
+    with pytest.raises(InvalidQuery, match=refusal):
+        criteria.bind(Note)

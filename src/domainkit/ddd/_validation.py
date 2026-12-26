@@ -22,6 +22,7 @@ from typing import Annotated, Any, Final, Union, get_args, get_origin, get_type_
 
 from domainkit.ddd.exceptions import InvalidField
 from domainkit.ddd.markers import is_marker
+from domainkit.i18n.lazy import LazyString
 
 _CHECKS: Final = "__domainkit_checks__"
 """Where a class keeps its checks, by field name, once worked out."""
@@ -61,7 +62,7 @@ def setter_for(owner: type) -> Callable[[Any, str, Any], None]:
         if markers is not None and value is not None:
             for marker in markers:
                 if (problem := marker.problem(value)) is not None:
-                    raise InvalidField(f"{name}: {problem}", field=name)
+                    raise _refusal(name, problem)
         set_(self, name, value)
 
     return __setattr__
@@ -94,7 +95,7 @@ def check_values(instance: object, checks: Checks) -> None:
         if value is not None:
             for marker in markers:
                 if (problem := marker.problem(value)) is not None:
-                    raise InvalidField(f"{name}: {problem}", field=name)
+                    raise _refusal(name, problem)
 
 
 def _refuse(name: str, value: object, markers: tuple[Any, ...]) -> None:
@@ -106,7 +107,21 @@ def _refuse(name: str, value: object, markers: tuple[Any, ...]) -> None:
     for marker in markers:
         problem = marker.problem(value)
         if problem is not None:
-            raise InvalidField(f"{name}: {problem}", field=name)
+            raise _refusal(name, problem)
+
+
+def _refusal(name: str, problem: str | LazyString) -> InvalidField:
+    """The error for field ``name`` given a value a marker rules out.
+
+    Its message names the field (``name: problem``), and its ``problem``
+    does not: each is made in the active language when it is shown.
+    """
+    return InvalidField(LazyString(_named, name, problem), field=name, problem=problem)
+
+
+def _named(name: str, problem: str | LazyString) -> str:
+    """``problem`` after the field's name."""
+    return f"{name}: {problem}"
 
 
 def _hints(cls: type) -> dict[str, Any]:

@@ -540,6 +540,18 @@ A client that connects again misses what committed while it was away. A
 route that must not lose events replays them from its own records, after
 `last_event_id(request)`, then streams live ones.
 
+New in 3.1: `live_events.stream` sends a comment, `: subscribed`, once
+it hears events, before any event. `EventSource` ignores it. A client
+that reads the stream itself, and reads its data again to catch up on
+what it missed while closed, does so when the comment arrives: nothing
+committed after it is missed. A proxy that holds the headers until the
+body's first bytes sends them on with it, so "open" comes at once and
+not with the first keep-alive. A test that commits an event once a
+client listens waits for `live_events.subscribers(OrderShipped)` to
+count it: the subscriptions of this process that hear that type, or
+all of them with no type. A WebSocket (`forward`) sends no comment: it
+is accepted once it hears, unless the route accepted it first.
+
 ## Options
 
 The settings; the [HTTP reference](reference/http.md#live-connections)

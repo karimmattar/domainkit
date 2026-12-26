@@ -16,6 +16,9 @@ type PurgeRow = Callable[[Any], Awaitable[bool | None]]
 It answers False for a row it leaves, which is then not counted purged.
 """
 
+type DueRows = Callable[[Any], Any]
+"""What else a row must hold to be purged: given the table, a SQL condition."""
+
 _TEXT: Final = re.compile(r"[^\x00-\x1f\x7f]{1,255}")
 
 
@@ -57,6 +60,19 @@ class Retention:
     and is asked again on the next purge::
 
         Retention(aggregate=Contract, field="purge_after", purge=purge_contract)
+
+    ``due`` (since 3.1) is what else a row must hold to be purged, a SQL
+    condition on the table it is given, for a purge that keeps the row and
+    changes it (blanks an address): the purge's own change makes it false,
+    so a row done is never selected again, nor counted (user report U15)::
+
+        Retention(
+            table="invitations",
+            field="closed_at",
+            keep=timedelta(days=30),
+            purge=forget_invitation,
+            due=lambda table: table.c.email != "",
+        )
     """
 
     field: str
@@ -69,6 +85,8 @@ class Retention:
     erase: bool = False
     purge: PurgeRow | None = None
     """The domain's own purge of a row, by its primary key (since 2.11)."""
+    due: DueRows | None = None
+    """What else a row must hold to be purged, given the table (since 3.1)."""
 
     def __post_init__(self) -> None:
         """Refuse policies that name both a table and an aggregate, or neither.
@@ -86,6 +104,8 @@ class Retention:
             raise ValueError("purge is the domain's own purge of a row: a function.")
         if self.purge is not None and self.erase:
             raise ValueError("A Retention erases fields or purges rows, not both.")
+        if self.due is not None and not callable(self.due):
+            raise ValueError("due is a function of the table: a SQL condition.")
 
 
 @dataclass(frozen=True, slots=True)

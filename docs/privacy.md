@@ -556,6 +556,14 @@ class ContractsConfig(DomainConfig):
   holds only the rows it purged. The command says `purged` (`would
   purge`).
 - `purge` and `erase` do not go together (`ValueError`).
+- New in 3.1: `due` is what else a row must hold to be purged, a SQL
+  condition on the table it is given. A purge that keeps the row and
+  changes it (blanks an address, de-identifies it) was asked about the
+  same rows on every run; with `due`, its own change makes the row no
+  longer due, and it is neither asked nor counted again:
+  `Retention(table="invitations", field="closed_at", keep=timedelta(days=30),
+  purge=forget_invitation, due=lambda table: table.c.email != "")`. It
+  narrows a deleting or an erasing policy too.
 - Without `keep`, a `Date` column's rows go from the day after the date
   it holds, a `UTCDateTime`'s from the moment after.
 

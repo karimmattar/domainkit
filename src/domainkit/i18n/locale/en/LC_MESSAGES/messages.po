@@ -1644,3 +1644,36 @@ msgstr ""
 
 msgid "Keep one of these, which the user logs in with: {fields}."
 msgstr ""
+
+msgid "Use at most {length} characters."
+msgstr ""
+
+msgid "Use at least {length} characters."
+msgstr ""
+
+msgid "Enter a value in the expected format."
+msgstr ""
+
+msgid "Use {min} or more."
+msgstr ""
+
+msgid "Use {max} or less."
+msgstr ""
+
+msgid "Enter a valid IP address."
+msgstr ""
+
+msgid "Enter a valid IPv{version} address."
+msgstr ""
+
+msgid "Enter a date that has passed."
+msgstr ""
+
+msgid "Enter a date at least {years} years ago."
+msgstr ""
+
+msgid "Enter a date at most {years} years ago."
+msgstr ""
+
+msgid "Choose one of the values offered."
+msgstr ""

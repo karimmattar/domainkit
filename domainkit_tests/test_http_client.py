@@ -825,6 +825,39 @@ async def test_answers_are_read_up_to_max_response_bytes() -> None:
     assert len(bomb) < 1024
 
 
+async def test_a_client_or_a_call_bounds_its_own_answers() -> None:
+    """``max_response_bytes`` and ``max_bytes`` replace the setting, either way.
+
+    A client that fetches videos reads past ``MAX_RESPONSE_BYTES``; one
+    call reads less than its client; the others keep the setting's bound,
+    and the long answer is refused as it comes (since 3.1, user report U18).
+    """
+    upstream = Upstream(lambda request: httpx2.Response(200, content=b"x" * 2048))
+    videos = HttpClient(max_response_bytes=4096)
+    other = HttpClient()
+    with options(MAX_RESPONSE_BYTES=1024), stub(upstream):
+        assert len((await videos.get(URL)).content) == 2048
+        with pytest.raises(ResponseTooLarge, match="1024 bytes"):
+            await other.get(URL)
+        with pytest.raises(ResponseTooLarge, match="2047 bytes"):
+            await videos.get(URL, max_bytes=2047)
+        assert len((await other.request("GET", URL, max_bytes=2048)).content) == 2048
+
+    assert videos.max_response_bytes == 4096
+    assert other.max_response_bytes is None
+
+
+@pytest.mark.parametrize("bound", [0, -1, 1_073_741_825, 1.5, True, "1024"])
+async def test_a_bound_on_answers_is_a_number_of_bytes_up_to_a_gibibyte(
+    bound: object,
+) -> None:
+    """Refused when the client is made, or before the call is sent."""
+    with pytest.raises(ValueError, match="max_response_bytes is a number of bytes"):
+        HttpClient(max_response_bytes=bound)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="max_bytes is a number of bytes"):
+        await HttpClient().get(URL, max_bytes=bound)
+
+
 async def test_an_answer_too_long_is_not_read_to_its_end() -> None:
     """Chunks are counted together, and reading stops at the first one too many."""
     read: list[bytes] = []

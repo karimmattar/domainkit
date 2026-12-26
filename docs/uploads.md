@@ -420,7 +420,17 @@ These are the refusals, as the client sees them:
   415 `unsupported_file_type`.
 - **The ready types.** `PNG`, `JPEG`, `GIF`, `WEBP`, `UNCHECKED_PDF`,
   `ZIP`, and `TEXT`; `IMAGES` is `(PNG, JPEG, GIF, WEBP)`. SVG is not
-  offered: it can carry scripts. `TEXT` is UTF-8 without control
+  offered: it can carry scripts. *New in 3.1:* `MP4`, `WEBM` and
+  `QUICKTIME` for videos, `VIDEOS` is `(MP4, WEBM)`, which every browser
+  plays. `MP4` reads its first box, `ftyp`, for an MP4 video's major
+  brand (`isom`, `mp42`, ...): an image (`heic`, `avif`), audio (`M4A `)
+  or a 3GPP file, which start with the same box, is not one. `QUICKTIME`
+  takes a major brand of `qt  `, as phones write; a QuickTime file from
+  before that box was written has none, and is not one. `WEBM` reads the
+  EBML header for its document type, `webm` (a Matroska `.mkv` is not
+  one). These read the first bytes only, as the images do: nothing checks
+  what a video holds. `serve` sends one as a download (`inline` is for
+  the images and `UNCHECKED_PDF`). `TEXT` is UTF-8 without control
   characters (but tabs and line breaks), and covers CSV. These read the
   first bytes only. For documents, take the checked types, which read
   the whole file: `PDF`, `DOCX`, `XLSX`, `PPTX`, and `OFFICE` for the
@@ -747,6 +757,8 @@ A Word document with macros, sent as `contract.docx`:
   such a page its own way, and pypdf 7 lays it over without what it
   cannot read, so a contract made from the template lost the page's own
   text, or drew it in the overlay's font. `overlay_pdf` refuses it too.
+  *Since 3.1* a null `/Resources` is none, as a null `/Contents` is: the
+  page is taken, as one without the entry is.
 - **`DOCX`, `XLSX`, `PPTX`** (`OfficeCheck`) refuse a document whose main
   part is macro-enabled (a `.docm` named `.docx`), macros (`vbaProject.bin`,
   Excel 4.0 macro sheets), OLE objects, ActiveX controls, chunks imported
@@ -1133,7 +1145,15 @@ return await serve(
   purpose, never as the document to sign, whatever name a row gives
   (`DecryptionFailed`). Name what the file is, never data about the
   person. A file sealed without a purpose opens only without one, as
-  2.11 to 2.15's files do.
+  2.11 to 2.15's files do. *New in 3.1:* `await storage.reseal(name)`, on
+  a storage with a purpose, moves such a file onto it: the file is
+  opened without the purpose and sealed again under it, under the key
+  that sealed it (none is made: a subject erased since stays shredded),
+  keeping its name, a segment at a time, and replaced whole or not at
+  all. It answers False for a file already under the purpose, so a job
+  over a subject's files may run again; until it has run, a storage
+  without the purpose still opens the files left. Nothing else should
+  write a file while it is resealed.
 - A file whose subject was erased raises `FileShredded`, a `FileMissing`:
   `serve` answers 404, as for a file deleted, and tells nothing of the
   erasure. The sealed bytes stay until they are deleted.

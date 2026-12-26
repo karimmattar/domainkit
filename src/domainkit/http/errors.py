@@ -301,7 +301,7 @@ async def domain_error_handler(request: Request, exc: DomainError) -> JSONRespon
     errors = (
         duplicate_errors(exc)
         if isinstance(exc, DuplicateValue)
-        else [FieldError(loc=["body", exc.field], msg=message, type=exc.code)]
+        else [FieldError(loc=["body", exc.field], msg=str(exc.problem), type=exc.code)]
         if isinstance(exc, InvalidField)
         else None
     )
