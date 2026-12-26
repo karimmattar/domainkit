@@ -38,6 +38,11 @@ never published), with each section below.
 
 ## 2.16 to 2.17
 
+2.17.1 is a security patch with nothing to change: on FastAPI 0.168.5
+and later, 2.9 to 2.17.0 serve included routers' routes at the wrong
+path, without their routers' dependencies. Upgrade to it, or pin
+`fastapi<0.168.5` ([CHANGELOG](../CHANGELOG.md)).
+
 2.17 is the last 2.x minor. It changes no table, no setting's default,
 and no behaviour: there is no migration to make. It adds warnings and a
 name, so a project can clear what 3.0 removes while still on 2.x.
