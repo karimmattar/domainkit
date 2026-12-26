@@ -2,9 +2,10 @@
 # pyproject.toml's version to X.Y.Z, or added CHANGELOG.md's dated section
 # for it, with [Unreleased] emptied (.github/scripts/release_check.py). A
 # 2.x patch released after 3.0's breaking changes reached main is tagged
-# the same way on the 2.x maintenance branch, which the same ruleset
-# guards; no other branch releases (.github/scripts/release_branch.py).
-# Below, "main" stands for whichever of the two holds the tagged commit.
+# the same way on the 2.x maintenance branch, and a 3.0 patch released
+# after 3.1's work reached main on 3.0.x, which the same ruleset guards;
+# no other branch releases (.github/scripts/release_branch.py). Below,
+# "main" stands for whichever of them holds the tagged commit.
 # The tagged commit's own CI run, the one its push to main started, must
 # have passed the checks the main branch ruleset requires (lint, types,
 # tests, integration, coverage, benchmarks, build, bill of materials,
@@ -64,9 +65,10 @@ jobs:
             echo "Tag $TAG does not match version $version in pyproject.toml" >&2
             exit 1
           fi
-      # Commits reach main, and 2.x, only through pull requests that pass
-      # CI (.github/rulesets/main.json, applied as docs/versioning.md says),
-      # so a tag on any other commit is refused, and so is a 3.0 tag on 2.x.
+      # Commits reach main, 2.x and 3.0.x only through pull requests that
+      # pass CI (.github/rulesets/main.json, applied as docs/versioning.md
+      # says), so a tag on any other commit is refused, and so is a 3.0 tag
+      # on 2.x or a 3.1 tag on 3.0.x.
       - name: Check that the tagged commit is on a release branch
         id: branch
         env:
