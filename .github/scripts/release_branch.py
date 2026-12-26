@@ -1,4 +1,4 @@
-"""The branch a pushed tag releases from: ``main``, or the ``2.x`` maintenance branch.
+"""The branch a pushed tag releases from: ``main``, or a maintenance branch.
 
 release.yml publishes only commits of a branch whose pushes CI ran and
 attested, under the same ruleset as ``main`` (``.github/rulesets/main.json``
@@ -9,7 +9,9 @@ commit must be on one of these branches:
 
 - ``main``, for any version: checked first, so a commit both branches
   hold is ``main``'s, whose CI run and attestations it has;
-- ``2.x``, for a 2.x version only: a 3.0 tag there is refused.
+- ``2.x``, for a 2.x version only: a 3.0 tag there is refused;
+- ``3.0.x``, for a 3.0.x version only, made from ``v3.0.1`` for a patch
+  of 3.0 once ``main`` held 3.1's work: a 3.1 tag there is refused.
 
 No other branch releases, whatever its name. Prints the branch, which
 release.yml then reads CI's run and the attestations of; or prints why
@@ -27,10 +29,11 @@ from typing import Final
 
 from release_check import key
 
-BRANCHES: Final = MappingProxyType({"main": None, "2.x": 2})
-"""The branches a release may come from, by the major version each releases.
+BRANCHES: Final = MappingProxyType({"main": None, "2.x": (2,), "3.0.x": (3, 0)})
+"""The branches a release may come from, by the versions each releases.
 
-None: any version. In this order: ``main`` first.
+None: any version; else the version's first numbers (``(3, 0)``: 3.0.Y).
+In this order: ``main`` first.
 """
 
 
@@ -59,8 +62,8 @@ def branch(version: str, holds: Callable[[str], bool] = _holds) -> str | None:
     parsed = key(version)
     if parsed is None:
         return None
-    for name, major in BRANCHES.items():
-        if (major is None or parsed[0] == major) and holds(name):
+    for name, line in BRANCHES.items():
+        if (line is None or parsed[: len(line)] == line) and holds(name):
             return name
     return None
 
@@ -71,8 +74,8 @@ def main(argv: list[str]) -> int:
     found = branch(tag.removeprefix("v"))
     if found is None:
         allowed = ", ".join(
-            name if major is None else f"{name} (for {major}.x versions)"
-            for name, major in BRANCHES.items()
+            name if line is None else f"{name} (for {name} versions)"
+            for name, line in BRANCHES.items()
         )
         print(  # noqa: T201 - the release's log.
             f"Tag {tag} is not on a commit of a release branch: {allowed}",
