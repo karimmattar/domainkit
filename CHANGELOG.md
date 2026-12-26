@@ -10,6 +10,18 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-26
+
+3.1.0 answers identityApp's notes on 3.0.1: links laid out by
+right-to-left text are read as a screen shows them, PDF overlays and
+Word fields are read as readers do, a marker's refusal is in the
+caller's language, live streams say when they hear, and a value sealed
+for a person once they are erased is refused. It changes no table and
+no setting's default; a few checks refuse more than 3.0 did, and
+[upgrading.md](docs/upgrading.md#30-to-31) lists what a client may read
+differently. It includes 3.0.2's route fix for FastAPI 0.168.5. The
+top-level domains are IANA's list of 2026-12-25, unchanged.
+
 ### Added
 
 - `check` warns when the project's domains take a checked upload type
@@ -103,17 +115,6 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ### Security
 
-- An application built with `get_asgi_application` serves the routes of
-  included routers at their full paths, with the dependencies of every
-  router they are included through, on FastAPI 0.168.5 (released
-  2026-12-25). That release works out a route's prefixes and
-  dependencies only when a request matches it, and flattening (ADR 0060)
-  served the route as its router declared it: a route included at
-  `/admin` with a staff check answered at its own path, without the
-  check. Flattening asks FastAPI for the route's state, as matching
-  does, and a route whose state it cannot tell leaves its router
-  included, as FastAPI serves it. Until upgraded, pin
-  `fastapi<0.168.5`.
 - `holds_link`, `shows_link` and `check_typed` read a text that holds a
   right-to-left letter or a mark of direction as a screen lays it out
   too, left to right and right to left, by the Unicode bidirectional
@@ -132,6 +133,24 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   (the subject's id and when; a day before), and `keys lift SUBJECT`
   (`lift_erasure`) forgets it, audited, when the same id is to hold
   data again (user report N2).
+
+## [3.0.2] - 2026-12-26
+
+A security patch for FastAPI 0.168.5, released 2026-12-25: nothing to
+change but the upgrade. The top-level domains are unchanged.
+
+### Security
+
+- An application built with `get_asgi_application` serves the routes of
+  included routers at their full paths, with the dependencies of every
+  router they are included through, on FastAPI 0.168.5. That release
+  works out a route's prefixes and dependencies only when a request
+  matches it, and flattening (ADR 0060) served the route as its router
+  declared it: a route included at `/admin` with a staff check answered
+  at its own path, without the check. Flattening asks FastAPI for the
+  route's state, as matching does, and a route whose state it cannot
+  tell leaves its router included, as FastAPI serves it. Until upgraded,
+  pin `fastapi<0.168.5`.
 
 ## [3.0.1] - 2026-12-25
 
@@ -258,6 +277,24 @@ top-level domains are IANA's list of 2026-12-24, unchanged.
   `makemigrations` drops `domainkit_sca_challenges`, where auth keeps its
   tables, and ciba's `sca_challenge_id` column.
   `account_router(exclude=["sca"])` still works and does nothing.
+
+## [2.17.1] - 2026-12-26
+
+A security patch for FastAPI 0.168.5, released 2026-12-25: nothing to
+change but the upgrade. The top-level domains are unchanged.
+
+### Security
+
+- An application built with `get_asgi_application` serves the routes of
+  included routers at their full paths, with the dependencies of every
+  router they are included through, on FastAPI 0.168.5. That release
+  works out a route's prefixes and dependencies only when a request
+  matches it, and flattening (ADR 0060) served the route as its router
+  declared it: a route included at `/admin` with a staff check answered
+  at its own path, without the check. Flattening asks FastAPI for the
+  route's state, as matching does, and a route whose state it cannot
+  tell leaves its router included, as FastAPI serves it. Until upgraded,
+  pin `fastapi<0.168.5`.
 
 ## [2.17.0] - 2026-12-24
 
@@ -10890,9 +10927,12 @@ First version, extracted from a production service template.
 - `domainkit.testing`: a pytest plugin with migrated `database` and `client`
   fixtures, used by the tests `startdomain` generates.
 
-[Unreleased]: https://github.com/karimmattar/domainkit/compare/v3.0.1...HEAD
+[Unreleased]: https://github.com/karimmattar/domainkit/compare/v3.1.0...HEAD
+[3.1.0]: https://github.com/karimmattar/domainkit/compare/v3.0.2...v3.1.0
+[3.0.2]: https://github.com/karimmattar/domainkit/compare/v3.0.1...v3.0.2
 [3.0.1]: https://github.com/karimmattar/domainkit/compare/v3.0.0...v3.0.1
 [3.0.0]: https://github.com/karimmattar/domainkit/compare/v2.17.0...v3.0.0
+[2.17.1]: https://github.com/karimmattar/domainkit/compare/v2.17.0...v2.17.1
 [2.17.0]: https://github.com/karimmattar/domainkit/compare/v2.16.0...v2.17.0
 [2.16.0]: https://github.com/karimmattar/domainkit/compare/v2.15.3...v2.16.0
 [2.15.3]: https://github.com/karimmattar/domainkit/compare/v2.15.2...v2.15.3
