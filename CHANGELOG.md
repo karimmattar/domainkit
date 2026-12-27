@@ -10,6 +10,16 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ## [Unreleased]
 
+### Changed
+
+- The `detail` of a 422 `invalid_field` answer for a marker's refusal
+  says the problem alone, in the caller's language, as `errors[].msg`
+  does (`Use 0 or more.`); 3.1 began it with the field's code
+  (`stock: Use 0 or more.`), which an app showing the detail showed to
+  the person. `loc` names the field; the exception's message, in logs,
+  still does, and an `InvalidField` raised with a message of its own
+  keeps it (user report A28).
+
 ## [3.1.0] - 2026-12-26
 
 3.1.0 answers identityApp's notes on 3.0.1: links laid out by

@@ -38,6 +38,18 @@ published), with each section below.
    for the deployment checks this version adds.
 7. Deploy as usual: [operations.md](operations.md#migrations-in-a-rollout).
 
+## 3.1 to 3.2
+
+3.2 is not released yet. What a client may read differently so far:
+
+- **The detail of a marker's refusal says the problem alone.** The
+  `detail` of a 422 `invalid_field` answer is `Use 0 or more.`, as its
+  `errors[].msg` is, where 3.1 answered `stock: Use 0 or more.`: an app
+  that shows the detail no longer shows the person the field's code. A
+  client that read the field's name out of the detail reads
+  `errors[].loc` instead ([What a refusal looks like](validation.md#what-a-refusal-looks-like)).
+  The exception's message, in logs, still names the field.
+
 ## 3.0 to 3.1
 
 3.1 changes no table and no setting's default: there is no migration to

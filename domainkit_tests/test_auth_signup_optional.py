@@ -126,7 +126,7 @@ def test_a_bad_optional_value_is_refused_at_signup(identity: Api) -> None:
     )
     # A marker's refusal, as for a required field or an admin change.
     assert (too_long.status_code, too_long.json()["code"]) == (422, "invalid_field")
-    assert "last_name" in too_long.json()["detail"]
+    assert too_long.json()["errors"][0]["loc"] == ["body", "last_name"]
     assert longest.status_code == 202
     assert kept() == {"alice": {"last_name": "x" * NAME_MAX_LENGTH}}
 

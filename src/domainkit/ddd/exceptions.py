@@ -134,9 +134,10 @@ class InvalidField(BusinessRuleViolation):
 
     ``field`` names it; the API answers 422 with an error under it.
     ``problem`` is what is wrong, without the field's name: the error
-    under the field says it (since 3.1, user report A28). A built-in
-    marker's message and problem are put in the caller's language when
-    they are shown.
+    under the field says it (since 3.1, user report A28), and so does the
+    answer's detail where the message is the marker's own, ``name:
+    problem`` (since 3.2). A built-in marker's message and problem are put
+    in the caller's language when they are shown.
     """
 
     code = "invalid_field"
