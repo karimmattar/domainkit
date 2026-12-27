@@ -87,6 +87,7 @@ ActKind = Literal[
     "password",
     "logout",
     "impersonate",
+    "lift_report",
     "groups",
     "permissions",
     "group_create",
@@ -103,6 +104,7 @@ TITLES: Final[dict[str, str]] = {
     "password": gettext_noop("Set a user's password"),
     "logout": gettext_noop("End a user's sessions"),
     "impersonate": gettext_noop("Act as a user"),
+    "lift_report": gettext_noop("Lift a report from a user's phone"),
     "groups": gettext_noop("Change a user's groups"),
     "permissions": gettext_noop("Change a user's permissions"),
     "group_create": gettext_noop("Create a group"),
@@ -351,7 +353,7 @@ async def show(act: AdminAct) -> Shown:  # noqa: C901
         if flag in values
     )
     details.extend(held)
-    if act.kind == "impersonate":
+    if act.kind in ("impersonate", "lift_report"):
         details.append((gettext(REASON), _typed(values.pop("reason", ""))))
     details.extend(_added(act))
     if act.removed:

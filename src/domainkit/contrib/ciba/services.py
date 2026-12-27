@@ -83,6 +83,7 @@ __all__ = [
     "claim",
     "deny",
     "lift_report",
+    "lift_reports_in",
     "phone_status",
     "poll",
     "start_push",
@@ -473,19 +474,29 @@ async def lift_report(user_id: UUID, *, reason: str) -> int:
     """
     if not reason.strip():
         raise ValueError("Say why the report is lifted.")
-    config = ciba_settings()
-    now = utc_now()
     async with CibaUnitOfWork() as uow:
         user = await uow.users.get(UserId(user_id))
-        cooldown = config.REPORT_COOLDOWN
-        lifted = (
-            await uow.requests.lift_reports(user_id, now - cooldown) if cooldown else 0
-        )
-        if lifted:
-            user.record(
-                ReportLifted(user_id=user_id, lifted=lifted, reason=reason.strip())
-            )
+        lifted = await lift_reports_in(uow, user, reason=reason)
         await uow.commit()
+    return lifted
+
+
+async def lift_reports_in(
+    uow: CibaUnitOfWork, user: AbstractBaseUser, *, reason: str
+) -> int:
+    """``lift_report``'s work in ``uow``, which the caller commits (since 3.2).
+
+    The admin API's lift (``domainkit.contrib.ciba.admin``) spends the
+    staff member's authorization in the same transaction, so the lift is
+    made if and only if its authorization is spent. Returns how many
+    reports were lifted: 0 records nothing.
+    """
+    cooldown = ciba_settings().REPORT_COOLDOWN
+    if not cooldown:
+        return 0
+    lifted = await uow.requests.lift_reports(user.id, utc_now() - cooldown)
+    if lifted:
+        user.record(ReportLifted(user_id=user.id, lifted=lifted, reason=reason.strip()))
     return lifted
 
 

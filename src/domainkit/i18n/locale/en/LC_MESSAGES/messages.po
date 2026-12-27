@@ -1475,6 +1475,9 @@ msgstr ""
 msgid "End a user's sessions"
 msgstr ""
 
+msgid "Lift a report from a user's phone"
+msgstr ""
+
 msgid "Act as a user"
 msgstr ""
 

@@ -10,6 +10,21 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
 
 ## [Unreleased]
 
+### Added
+
+- `domainkit.contrib.ciba.admin`: staff routes to see why a user's phone
+  cannot be asked (`GET /users/{id}/phone`, what `phone_status` gives)
+  and to lift a report made by mistake (`POST /users/{id}/phone/lift-report`
+  `{"reason"}`), where only an operator's command could. The lift is a
+  change of the admin API (`lift_report`): it passes the domains'
+  `on_admin_change` checks, and with `AUTH.ADMIN_ACTION` on it is an act,
+  confirmed, and spent with the lift in one transaction; it is audited
+  as `ciba.report_lifted`, with the reason (user report A29). Other apps'
+  admin routes change a user as the admin API does with
+  `domainkit.contrib.auth.admin`'s new `staff_on_users`, `changing_users`,
+  `admin_user`, `admin_user_change`, `ask_admin_user_change` and
+  `admin_twin`.
+
 ## [3.1.0] - 2026-12-26
 
 3.1.0 answers identityApp's notes on 3.0.1: links laid out by
