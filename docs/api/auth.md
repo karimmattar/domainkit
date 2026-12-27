@@ -120,10 +120,16 @@ Authorize one act, with its arguments, once (ADR 0144).
 
 The admin API: users, groups, and permissions over REST (Django's admin).
 
+- `admin_twin`: Mark another app's route as a twin, as this API marks its own (since 3.2).
+- `admin_user`: The user `user_id`, as this API reads one (since 3.2).
+- `admin_user_change`: Check and authorize another app's `change` to `user`, as this API's are.
+- `ask_admin_user_change`: The twin of `admin_user_change`: an authorization of `change` asked for.
+- `changing_users`: `staff_on_users`, and the request's authorization under `ADMIN_ACTION`.
 - `may_change`: Refuse to change a user who holds more than `actor`.
 - `may_grant`: Refuse to hand out (or take away) permissions `actor` does not have.
 - `may_hold`: Refuse to hand out (or touch) grants on objects `actor` does not hold.
 - `router`: The routes: the admin API: users, groups, and permissions over REST (Django's admin).
+- `staff_on_users`: The dependency of another app's admin route on users (since 3.2).
 
 ## `domainkit.contrib.auth.api`
 
@@ -793,6 +799,12 @@ Approve sign-ins from the user's mobile app: OIDC CIBA, push and QR.
 - `start_qr`: A request for whichever phone scans its QR code, within `QR_TTL`.
 - `wait`: Wait up to `seconds` for the phone to answer request `handle`; approved?
 
+## `domainkit.contrib.ciba.admin`
+
+Why a user's phone cannot be asked, and lifting a report, over REST, for staff.
+
+- `router`: The routes: why a user's phone is not asked, and lifting a report, for staff.
+
 ## `domainkit.contrib.ciba.api`
 
 The routes of sign-ins approved from the phone: the web's, and the phone's.
@@ -883,6 +895,7 @@ Start a sign-in request, let the phone answer it, and poll it (ADR 0128).
 - `claim`: Make the QR request whose code a phone of `user_id` scanned theirs.
 - `deny`: Deny the user's request; with `report`, every other one waiting too.
 - `lift_report`: Lift the user's reports within `REPORT_COOLDOWN`: pushes reach them again.
+- `lift_reports_in`: `lift_report`'s work in `uow`, which the caller commits (since 3.2).
 - `phone_status`: Why the user's phone can or cannot be asked now, and their last requests.
 - `poll`: The approved request `handle` polls for, redeemed now; it works once.
 - `start_push`: Ask `user`'s phone to approve a sign-in; queue the push to their apps.

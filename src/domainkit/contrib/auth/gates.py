@@ -187,6 +187,7 @@ type AdminKind = Literal[
     "password",
     "logout",
     "impersonate",
+    "lift_report",
     "groups",
     "permissions",
 ]
@@ -218,7 +219,8 @@ class AdminChange:
     """Those it takes away."""
     values: Mapping[str, object] = field(default_factory=dict, hash=False)
     """What it sets: each of ``fields`` with the value it stores (``is_staff``
-    true or false), and the ``reason`` of an ``impersonate`` (since 2.4).
+    true or false), and the ``reason`` of an ``impersonate`` (since 2.4)
+    or of a ``lift_report`` (since 3.2: ``domainkit.contrib.ciba.admin``).
     Never a password."""
     groups: tuple[AddedGroup, ...] = field(default=(), compare=False)
     """The groups it adds (``groups``), by id, with the permissions each

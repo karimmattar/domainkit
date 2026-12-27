@@ -131,10 +131,16 @@ if TYPE_CHECKING:
     from .admin_actions import ActKind, AdminAct
 
 __all__ = [
+    "admin_twin",
+    "admin_user",
+    "admin_user_change",
+    "ask_admin_user_change",
+    "changing_users",
     "may_change",
     "may_grant",
     "may_hold",
     "router",
+    "staff_on_users",
 ]
 
 PAGE_SIZE: Final = 50
@@ -2174,3 +2180,89 @@ def _checked(
 def _has_field(model: type, name: str) -> bool:
     """Whether the user model stores ``name``."""
     return any(each.name == name for each in dataclasses.fields(model))
+
+
+# What another app's admin routes use to change a user as this API does (3.2).
+
+
+def staff_on_users(action: str) -> Any:  # noqa: ANN401 - Depends.
+    """The dependency of another app's admin route on users (since 3.2).
+
+    Staff (or superusers) with ``action`` (``view``, ``change``, ...) on
+    the user model in use, as this API's routes ask: declare it among the
+    route's ``dependencies`` and take the staff member from it. A twin
+    (``ask_admin_user_change``) takes this one, as this API's twins do.
+    """
+    return _users(action)
+
+
+def changing_users(action: str) -> Any:  # noqa: ANN401 - Depends.
+    """``staff_on_users``, and the request's authorization under ``ADMIN_ACTION``.
+
+    For another app's route that changes a user (since 3.2): with
+    ``AUTH.ADMIN_ACTION`` on, the request holds an authorization of an
+    admin change, which ``admin_user_change`` spends.
+    """
+    return _user_change(action)
+
+
+async def admin_user(uow: AuthUnitOfWork, user_id: UUID) -> AbstractBaseUser:
+    """The user ``user_id``, as this API reads one (since 3.2).
+
+    Raises:
+        UserNotFound: There is none (404 ``user_not_found``).
+    """
+    return await _user(uow, user_id)
+
+
+async def admin_user_change(
+    actor: AnyUser, user: AbstractBaseUser, change: AdminChange, uow: AuthUnitOfWork
+) -> None:
+    """Check and authorize another app's ``change`` to ``user``, as this API's are.
+
+    For a change a route makes in ``uow`` (since 3.2): first, ``actor``
+    must be able to change ``user`` (``may_change``); then the domains'
+    ``on_admin_change`` checks run, and with ``AUTH.ADMIN_ACTION`` on the
+    request's authorization must bind the act of ``change``
+    (``change.kind``, ``user``, ``change.values``), which is spent in
+    ``uow``'s transaction: commit ``uow`` with the change, so it is spent
+    if and only if the change is made. ``change.kind`` names a kind the
+    act's screen has a title for.
+
+    Raises:
+        PermissionDenied: ``user`` holds more than ``actor``.
+        ActionNotAuthorized: With ``ADMIN_ACTION``, the authorization is of
+            another change (it is voided), or was spent meanwhile.
+    """
+    await may_change(actor, user)
+    await _admin_change(actor, user, change, uow, lambda: _user_act(user, change))
+
+
+async def ask_admin_user_change(
+    request: Request,
+    response: Response,
+    actor: AnyUser,
+    user: AbstractBaseUser,
+    change: AdminChange,
+) -> ActionAuthorizationOut:
+    """The twin of ``admin_user_change``: an authorization of ``change`` asked for.
+
+    For another app's twin route (since 3.2; mark it ``admin_twin``):
+    ``404 not_found`` while ``AUTH.ADMIN_ACTION`` is off, as this API's
+    twins answer; else ``actor`` must be able to change ``user``, the
+    ``on_admin_change`` checks run (``asking``: nothing is held), and an
+    authorization of the act is stored for ``actor`` to confirm.
+    """
+    _asking()
+    await may_change(actor, user)
+    await _asked_change(actor, user, change)
+    return await _ask(request, response, _user_act(user, change))
+
+
+def admin_twin[F: Callable[..., Any]](endpoint: F) -> F:
+    """Mark another app's route as a twin, as this API marks its own (since 3.2).
+
+    A twin only asks for an authorization: ``asking_authorization`` tells
+    its requests apart by this mark.
+    """
+    return _twin(endpoint)

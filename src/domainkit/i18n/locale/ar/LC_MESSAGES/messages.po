@@ -1526,6 +1526,9 @@ msgstr "تعطيل كلمة مرور مستخدم"
 msgid "End a user's sessions"
 msgstr "إنهاء جلسات مستخدم"
 
+msgid "Lift a report from a user's phone"
+msgstr "إزالة بلاغ من هاتف مستخدم"
+
 msgid "Act as a user"
 msgstr "التصرف بصفة مستخدم"
 

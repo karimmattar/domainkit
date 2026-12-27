@@ -458,8 +458,28 @@ USER_ID`), and lifts a report made by mistake ("Not me" on one's own
 request) with `lift_report(user_id, reason=...)` (or `manage.py ciba
 liftreport USER_ID --reason ... --operator ...`): the requests stay
 denied, and the lift is audited as `ciba.report_lifted`, with the reason.
-Mount them behind your own staff routes and permissions; the admin API
-does not serve them yet. Each request is counted
+Since 3.2 staff do both from a dashboard (user report A29): mount
+`domainkit.contrib.ciba.admin` next to the auth admin API.
+
+```python
+from domainkit.contrib.ciba.admin import router as ciba_admin_router
+
+router.include_router(ciba_admin_router, prefix="/admin/ciba")
+```
+
+`GET /admin/ciba/users/{id}/phone` answers what `phone_status` gives, for
+staff with `view` on the user model: the `hold` (its `reason` and
+`until`), the counts behind it, and the user's last requests (no
+address, agent, or code). `POST /admin/ciba/users/{id}/phone/lift-report`
+`{"reason"}` lifts the reports, for staff who may change the user, and
+answers `{"lifted": 1}` (0: none held the pushes back, and nothing is
+recorded). It is a change of the admin API, as ending a user's sessions
+is: the domains' `on_admin_change` checks see it as `lift_report`, with
+its `reason`, and with `AUTH.ADMIN_ACTION` on it is an act, asked for at
+`POST .../lift-report/authorization` with the same body, confirmed, and
+spent with the lift, in one transaction. A staff member whose own phone
+a report holds back cannot confirm it there: another staff member lifts
+it, or an operator runs the command. Each request is counted
 against `START_RATE` per user, from any address, so an office's staff
 behind one address each have the rate (since 2.5; per address before,
 with the page's sign-ins). A refusal says `Too many requests were sent

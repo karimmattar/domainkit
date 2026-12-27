@@ -556,7 +556,8 @@ what.
   `AdminChange`, once the admin API's own checks passed (the bounds below,
   the fields, a password's validators) and right before the change: its
   `kind` (`create`, `update`, `delete`, `password`, `logout`,
-  `impersonate`, `groups`, `permissions`), the `fields` and flags it
+  `impersonate`, `groups`, `permissions`; since 3.2 `lift_report`, from
+  [ciba's admin routes](ciba.md#the-mobile-app-as-identity)), the `fields` and flags it
   sets, the groups or permissions it `added` and `removed`, since
   2.4 the `values` it sets (`{"is_staff": True}`, the `reason` of an
   impersonation; never a password), and since 2.7 the `groups` it adds,
