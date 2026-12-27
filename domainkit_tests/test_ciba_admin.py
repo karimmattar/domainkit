@@ -154,8 +154,26 @@ def test_staff_lift_a_report_and_the_phone_is_asked_again(clients: Any) -> None:
     (record,) = audited("ciba.report_lifted")
     assert record["details"]["reason"] == "tapped by mistake"
     assert record["details"]["lifted"] == 1
+    seen = web.get(f"{ADMIN}/users/{phone.user_id}/phone", headers=support)
+    assert seen.json()["hold"] is None
     start_push(web)  # The phone is asked again.
     assert len(sign_in_pushes()) == 2
+
+
+def test_without_a_cooldown_there_is_nothing_to_lift(clients: Any) -> None:  # noqa: ANN401
+    """``REPORT_COOLDOWN`` 0: a report holds nothing back, and none is lifted."""
+    web, phone = reported(clients)
+    support = staff("support", "auth.change_user")
+
+    with override_settings(CIBA={"REPORT_COOLDOWN": timedelta(0)}):
+        lifted = web.post(
+            f"{ADMIN}/users/{phone.user_id}/phone/lift-report",
+            json={"reason": "tapped by mistake"},
+            headers=support,
+        )
+
+    assert lifted.json() == {"lifted": 0}
+    assert audited("ciba.report_lifted") == []
 
 
 def test_only_staff_who_may_change_the_user_lift_a_report(clients: Any) -> None:  # noqa: ANN401
