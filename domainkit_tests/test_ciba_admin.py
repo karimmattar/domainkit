@@ -202,7 +202,7 @@ def test_with_admin_action_the_lift_is_an_act(
     frozen: FrozenClock,
 ) -> None:
     """Asked, shown with its reason, confirmed, and spent with the lift, once."""
-    web, phone = reported(clients)
+    _, phone = reported(clients)
     acting = clients(ADMIN_ACTION=True)
     headers = staff("ann", "auth.change_user")
     secret = enrol(acting, headers, frozen)
