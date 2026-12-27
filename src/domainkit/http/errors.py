@@ -304,11 +304,11 @@ async def domain_error_handler(request: Request, exc: DomainError) -> JSONRespon
         errors = duplicate_errors(exc)
     elif isinstance(exc, InvalidField):
         problem = str(exc.problem)
+        named = message == f"{exc.field}: {problem}"
         if isinstance(exc.problem, Refusal):  # A built-in marker's (user report A28).
-            said = exc.problem.in_language(gettext)
-            if message == f"{exc.field}: {problem}":
-                message = f"{exc.field}: {said}"
-            problem = said
+            problem = exc.problem.in_language(gettext)
+        if named:  # The marker's own message: the detail says the problem alone.
+            message = problem
         errors = [FieldError(loc=["body", exc.field], msg=problem, type=exc.code)]
     return error_response(
         status_code_for(exc),

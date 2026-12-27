@@ -212,7 +212,7 @@ field is named in `errors`:
 
 ```json
 {
-  "detail": "stock: Use 0 or more.",
+  "detail": "Use 0 or more.",
   "code": "invalid_field",
   "errors": [
     {"loc": ["body", "stock"], "msg": "Use 0 or more.", "type": "invalid_field"}
@@ -222,12 +222,17 @@ field is named in `errors`:
 
 New in 3.1: a built-in marker's words are in the caller's language, as
 every other refusal is. With `Accept-Language: ar`, the same answer has
-the detail `stock: استخدم 0 أو أكثر.` and the message `استخدم 0 أو أكثر.`.
+the detail and the message `استخدم 0 أو أكثر.`.
 The message under the field says the problem alone, as pydantic's do:
 `loc` names the field, and an app shows the message beside it, with the
 field's own label. Before 3.1 both were English, and the message began
 with the field's name. `InvalidField.problem` holds the problem alone.
-The detail still begins with the field's name.
+Since 3.2 the detail says the problem alone too, as the message does
+(user report A28): an app that shows the detail shows the person a
+sentence, never the field's code (`stock: …`). The exception's own
+message, which logs and tracebacks show, still begins with the field's
+name, and an `InvalidField` raised with a message of its own keeps it
+as the detail.
 
 The domain itself still reads English, with no settings: a built-in
 marker's problem is a `Refusal`, a `str` such as `Use 0 or more.`, that

@@ -260,9 +260,11 @@ def test_a_refusal_reads_without_settings(tmp_path: Path) -> None:
 
 
 def test_a_field_s_refusal_answers_in_the_caller_s_language() -> None:
-    """The detail names the field; the error under the field says the problem alone.
+    """The detail and the error under the field say the problem alone.
 
-    Before 3.1 both were English, the field's name first (user report A28).
+    Before 3.1 both were English, the field's name first; in 3.1 the
+    detail still named the field by its code, which an app showed to the
+    person (user report A28): ``loc`` names it.
     """
     app = FastAPI()
     install_exception_handlers(app)
@@ -277,11 +279,11 @@ def test_a_field_s_refusal_answers_in_the_caller_s_language() -> None:
 
     assert (english["code"], english["detail"]) == (
         "invalid_field",
-        "nickname: Use at most 3 characters.",
+        "Use at most 3 characters.",
     )
     assert english["errors"][0]["loc"] == ["body", "nickname"]
     assert english["errors"][0]["msg"] == "Use at most 3 characters."
-    assert arabic["detail"] == "nickname: يجب ألا يزيد عدد الأحرف على 3."
+    assert arabic["detail"] == "يجب ألا يزيد عدد الأحرف على 3."
     assert arabic["errors"][0]["msg"] == "يجب ألا يزيد عدد الأحرف على 3."
 
 
@@ -510,6 +512,29 @@ def test_a_refusal_raised_with_a_message_of_its_own_keeps_it() -> None:
 
     assert arabic["detail"] == "The stock cannot go below one."
     assert arabic["errors"][0]["msg"] == "استخدم 1 أو أكثر."
+
+
+def test_a_projects_marker_answers_its_problem_alone() -> None:
+    """A project's marker's refusal, named by the field in logs, is the problem alone.
+
+    The exception's message keeps the field's name; the detail, which an
+    app shows to the person, does not (user report A28).
+    """
+    app = FastAPI()
+    install_exception_handlers(app)
+
+    @app.get("/badge")
+    async def badge() -> None:
+        Badge(id=uuid4(), code="long")
+
+    client = TestClient(LocaleMiddleware(app))
+    english = client.get("/badge").json()
+    arabic = client.get("/badge", headers={"Accept-Language": "ar"}).json()
+
+    assert english["detail"] == "Enter a value in the expected format."
+    assert english["errors"][0]["loc"] == ["body", "code"]
+    assert arabic["detail"] == "أدخل قيمة بالصيغة المطلوبة."
+    assert arabic["errors"][0]["msg"] == arabic["detail"]
 
 
 def test_a_date_is_judged_against_today_as_it_is_set() -> None:
