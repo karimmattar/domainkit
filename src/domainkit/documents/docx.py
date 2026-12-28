@@ -53,6 +53,7 @@ is written back unchanged, in its order.
 """
 
 import asyncio
+import copy
 import io
 import os
 import posixpath
@@ -79,6 +80,8 @@ W_T: Final = f"{{{W}}}t"
 W_FLD_CHAR: Final = f"{{{W}}}fldChar"
 W_FLD_CHAR_TYPE: Final = f"{{{W}}}fldCharType"
 W_FLD_SIMPLE: Final = f"{{{W}}}fldSimple"
+W_INSTR: Final = f"{{{W}}}instr"
+W_R: Final = f"{{{W}}}r"
 W_BR: Final = f"{{{W}}}br"
 W_TAB: Final = f"{{{W}}}tab"
 W_VAL: Final = f"{{{W}}}val"
@@ -162,6 +165,13 @@ NAME_SEGMENT: Final = re.compile(r"[^\x00-\x1f\x7f\\:]+")
 NOT_XML: Final = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
 """Characters XML 1.0 cannot hold."""
 BREAKS: Final = re.compile(r"([\n\t])")
+LINK_LENGTH: Final = 2048
+"""The longest URL ``fill_docx`` links a value to."""
+LINK: Final = re.compile(rf"[!#-\[\]-~]{{1,{LINK_LENGTH}}}")
+"""A URL a field's code holds as it is: printable ASCII but space, ``"``, ``\\``."""
+LINK_NODES: Final = 6
+"""What a linked value adds beyond its runs' properties: the field, its run
+and text, and the run and text after it, and a spare."""
 BREAK_NODES: Final = 3
 """What a line break or tab of a value adds once written: its element, the
 ``w:t`` of the text after it, and that text's ``xml:space``."""
@@ -260,6 +270,7 @@ def fill_docx(
     allow_malformed: bool = False,
     limits: ArchiveLimits | None = None,
     isolate: bool = False,
+    linked: Mapping[str, str] | None = None,
 ) -> bytes:
     """``document`` (a .docx) with each ``{{ name }}`` replaced by ``values[name]``.
 
@@ -279,19 +290,35 @@ def fill_docx(
     whole: a ``PDI`` it does not open is left out, and one it leaves open
     is closed at its end (user report U13).
 
+    ``linked`` (since 3.2) writes the values it names each as the shown
+    text of a link to its URL (a ``HYPERLINK`` field, ``w:fldSimple``), in
+    a run of its own with its placeholder's formatting: rendered to PDF,
+    a link becomes an annotation whose rectangle covers the value as laid
+    out, which ``link_rectangles`` reads back, so a signature's spot in
+    flowing text is found where it landed (user report U20). Give each a
+    URL no other link of the document holds, a nonce in it, and drop the
+    links once read (``join_pdfs(annotations="drop")``). A linked
+    placeholder in a link or a field (its code or its shown result), or
+    in a run outside a paragraph's own (a tracked change, a smart tag),
+    is refused: a link cannot be laid there.
+
     The work is CPU-bound: in async code, await ``afill_docx``, which
     holds the calls at once to ``DOCUMENTS["DOCX_AT_ONCE"]``.
 
     Raises:
         ImportError: ``domainkit[documents]`` is not installed.
         TypeError: A value is not text (format numbers and dates first).
+        ValueError: ``linked`` names a value not given, or a URL that is not
+            plain: printable ASCII, no space, quote, or backslash.
         DocumentError: The document is not a .docx, is past ``limits``,
-            or holds a DTD; a value holds a character XML cannot.
+            or holds a DTD; a value holds a character XML cannot; a linked
+            placeholder is where no link can be laid.
         PlaceholderError: Placeholders and values do not agree (every
             problem not allowed listed).
     """
     etree = _etree()
     given = _checked(values)
+    links = _links(linked or {}, given)
     if isolate:
         given = {name: _isolated(value) for name, value in given.items()}
     bounds = limits or ArchiveLimits()
@@ -300,7 +327,9 @@ def fill_docx(
         with _opened(document, bounds) as archive:
             found: dict[str, None] = {}  # Ordered, as written.
             malformed: list[str] = []
-            changed = _filled(etree, archive, _Budget(bounds), given, found, malformed)
+            changed = _filled(
+                etree, archive, _Budget(bounds), given, found, malformed, links=links
+            )
             valueless = set() if allow_missing else found.keys() - given.keys()
             unused = set() if allow_unused else given.keys() - found.keys()
             if allow_malformed:
@@ -359,6 +388,7 @@ async def afill_docx(
     allow_malformed: bool = False,
     limits: ArchiveLimits | None = None,
     isolate: bool = False,
+    linked: Mapping[str, str] | None = None,
 ) -> bytes:
     """``fill_docx``, once one of the process's places to read a document is free.
 
@@ -371,6 +401,7 @@ async def afill_docx(
     Raises:
         ImportError: ``domainkit[documents]`` is not installed.
         TypeError: A value is not text.
+        ValueError: As ``fill_docx`` raises it.
         DocumentError: As ``fill_docx`` raises it.
         PlaceholderError: As ``fill_docx`` raises it.
     """
@@ -384,6 +415,7 @@ async def afill_docx(
             allow_malformed=allow_malformed,
             limits=limits,
             isolate=isolate,
+            linked=linked,
         )
     )
 
@@ -467,12 +499,14 @@ def _filled(
     malformed: list[str],
     *,
     unseen: dict[str, None] | None = None,
+    links: Mapping[str, str] | None = None,
 ) -> dict[str, bytes]:
     """Each part filled with ``values``, written, by name: those that changed.
 
     Each part's tree is dropped before the next is parsed. Adds to
     ``found`` and ``malformed`` as ``_fill`` does, and, given ``unseen``,
-    the names of the placeholders a reader may never show to it.
+    the names of the placeholders a reader may never show to it. The
+    values ``links`` names are written as links (``_linking``).
 
     Raises:
         DocumentError: A part is past ``budget``, or not XML ``_parse``
@@ -497,7 +531,7 @@ def _filled(
             unseen.update(
                 dict.fromkeys(_unseen_in(etree, root, whole=not shown, styles=styles))
             )
-        if _fill(etree, root, values, found, malformed, budget, costs):
+        if _fill(etree, root, values, found, malformed, budget, costs, links or {}):
             changed[info.filename] = etree.tostring(
                 root.getroottree(),
                 xml_declaration=True,
@@ -1321,6 +1355,7 @@ def _fill(
     malformed: list[str],
     budget: _Budget,
     costs: Mapping[str, tuple[int, int]],
+    links: Mapping[str, str],
 ) -> bool:
     """Fill each paragraph under ``root``; whether any text changed.
 
@@ -1331,12 +1366,14 @@ def _fill(
     showed none. What each value written adds, its bytes and the nodes of
     its line breaks and tabs (``costs``, by name), is counted before a
     paragraph is written: the template says how many times a value is.
+    A value ``links`` names is written as a link (``_linking``).
 
     Raises:
         DocumentError: The placeholders, or what the values add, are past
-            ``budget``.
+            ``budget``; a linked placeholder is where no link can be laid.
     """
     changed = False
+    in_fields: set[Any] | None = None  # Read once, for a part with a link.
     for texts in _paragraphs(etree, root):
         joined = "".join(text.text or "" for text in texts)
         if "{{" not in joined and "}}" not in joined:
@@ -1350,7 +1387,12 @@ def _fill(
         if known:
             budget.take_bytes(sum(costs[match[1]][0] for match in known), written=True)
             budget.take_nodes(sum(costs[match[1]][1] for match in known))
-            _replace(texts, known, values)
+            if links and any(match[1] in links for match in known):
+                if in_fields is None:
+                    in_fields = _in_fields(etree, root)
+                _linking(texts, known, values, links, budget, in_fields)
+            else:
+                _replace(texts, known, values)
             changed = True
     return changed
 
@@ -1423,6 +1465,156 @@ def _replace(
         taken[last] = match.end() - starts[last]
     for index, made in sorted(pieces.items()):
         _write(texts[index], "".join(made) + contents[index][taken[index] :])
+
+
+def _links(linked: Mapping[str, str], values: Mapping[str, str]) -> dict[str, str]:
+    """``linked``, each a value given, each URL one a field's code holds as it is.
+
+    Raises:
+        ValueError: A name has no value, or a URL is not plain (``LINK``).
+    """
+    links = dict(linked)
+    if unknown := sorted(links.keys() - values.keys()):
+        raise ValueError(f"linked names values to link, not {', '.join(unknown)}.")
+    for name, url in links.items():
+        if not isinstance(url, str) or not LINK.fullmatch(url):
+            raise ValueError(
+                f"The link of {name!r} is printable ASCII, up to {LINK_LENGTH} "
+                "characters, without spaces, quotes, or backslashes."
+            )
+    return links
+
+
+def _in_fields(etree: Any, root: Any) -> set[Any]:  # noqa: ANN401 - lxml.
+    """The ``w:t`` under ``root`` in a field: its code, or its shown result.
+
+    A field may begin in one paragraph and end in another (a table of
+    contents), so the part is walked whole, in order.
+    """
+    held: set[Any] = set()
+    fields = 0
+    for event, element in etree.iterwalk(
+        root, events=("start", "end"), tag=(W_T, W_FLD_CHAR, W_FLD_SIMPLE)
+    ):
+        if element.tag == W_T:
+            if event == "start" and fields:
+                held.add(element)
+            continue
+        fields = _fields_open(event, element.tag, element, fields)
+    return held
+
+
+def _linking(
+    texts: list[Any],
+    matches: list[re.Match[str]],
+    values: Mapping[str, str],
+    links: Mapping[str, str],
+    budget: _Budget,
+    in_fields: set[Any],
+) -> None:
+    """``_replace``, each value ``links`` names written as a link of its own.
+
+    The text a linked value lands in is cut where the value starts and
+    ends: what comes before stays in its run, the value goes in a run of
+    its own within a ``HYPERLINK`` field, and what follows in a third, each
+    with the run's properties. The nodes they add are counted in
+    ``budget`` before any is written.
+
+    Raises:
+        DocumentError: A linked value lands in a field or a link, or in a
+            run outside a paragraph's own; or the nodes are past ``budget``.
+    """
+    contents = [text.text or "" for text in texts]
+    starts = list(accumulate((len(content) for content in contents), initial=0))
+    pieces: dict[int, list[tuple[str, str | None]]] = {}
+    named: dict[int, str] = {}  # The first linked placeholder of each text.
+    taken: dict[int, int] = {}
+    for match in matches:
+        first = bisect_right(starts, match.start()) - 1
+        last = bisect_right(starts, match.end() - 1) - 1
+        if match[1] in links:
+            named.setdefault(first, match[1])
+        made = pieces.setdefault(first, [])
+        before = contents[first][taken.get(first, 0) : match.start() - starts[first]]
+        made.append((before, None))
+        made.append((values[match[1]], links.get(match[1])))
+        for index in range(first + 1, last + 1):
+            pieces.setdefault(index, [])
+            taken[index - 1] = len(contents[index - 1])
+        taken[last] = match.end() - starts[last]
+    for index, name in named.items():
+        run = texts[index].getparent()
+        parent = None if run is None else run.getparent()
+        if (
+            texts[index] in in_fields
+            or run.tag != W_R
+            or parent is None
+            or parent.tag != W_P
+        ):
+            raise DocumentError(
+                f"{{{{ {name} }}}} is to be linked, and sits in a field, a link, "
+                "or a run outside its paragraph's own: no link can be laid there."
+            )
+        properties = run.find(W_RPR)
+        size = 0 if properties is None else sum(1 for _ in properties.iter())
+        linked = sum(1 for _, url in pieces[index] if url is not None)
+        budget.take_nodes(linked * (LINK_NODES + 2 * size))
+    for index, made in sorted(pieces.items()):
+        made.append((contents[index][taken[index] :], None))
+        if any(url is not None for _, url in made):
+            _write_linked(texts[index], made)
+        else:
+            _write(texts[index], "".join(piece for piece, _ in made))
+
+
+def _write_linked(text: Any, pieces: list[tuple[str, str | None]]) -> None:  # noqa: ANN401 - lxml.
+    """Write ``pieces`` from ``text`` on: plain ones as text, linked ones as links.
+
+    ``text`` keeps the plain text before the first link; each link is a
+    ``w:fldSimple`` holding a run of its own, and the plain text after it
+    goes in a new run, with what followed ``text`` in its run: each new
+    run takes a copy of the run's properties.
+    """
+    run = text.getparent()
+    properties = run.find(W_RPR)
+    following = list(text.itersiblings())
+    joined: list[tuple[str, str | None]] = []  # Plain pieces in a row, as one.
+    for piece, url in pieces:
+        if url is None and joined and joined[-1][1] is None:
+            joined[-1] = (joined[-1][0] + piece, None)
+        else:
+            joined.append((piece, url))
+    (before, _), *rest = joined  # A text a value starts in holds what precedes it.
+    _write(text, before)
+    anchor = run
+
+    def new_run(content: str) -> Any:  # noqa: ANN401 - lxml.
+        made = run.makeelement(W_R, {})
+        if properties is not None:
+            made.append(copy.deepcopy(properties))
+        written = run.makeelement(W_T, {})
+        made.append(written)
+        _write(written, content)
+        return made
+
+    for piece, url in rest:
+        if url is None:
+            if not piece:
+                continue
+            element = new_run(piece)
+        else:
+            element = run.makeelement(W_FLD_SIMPLE, {W_INSTR: f' HYPERLINK "{url}" '})
+            element.append(new_run(piece))
+        anchor.addnext(element)
+        anchor = element
+    if following:
+        if anchor.tag != W_R:  # After a link: a run of their own.
+            made = run.makeelement(W_R, {})
+            if properties is not None:
+                made.append(copy.deepcopy(properties))
+            anchor.addnext(made)
+            anchor = made
+        anchor.extend(following)
 
 
 def _write(text: Any, content: str) -> None:  # noqa: ANN401 - lxml has no types.

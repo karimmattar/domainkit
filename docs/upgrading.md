@@ -49,6 +49,15 @@ published), with each section below.
   client that read the field's name out of the detail reads
   `errors[].loc` instead ([What a refusal looks like](validation.md#what-a-refusal-looks-like)).
   The exception's message, in logs, still names the field.
+- **Lists open fewer sealed fields.** A resource's list and export leave
+  sealed the encrypted fields its schema never reads, where what it
+  reads is known
+  ([lists leave sealed what they never show](resources.md#schemas-from-the-domain)).
+  What a client reads is the same. Code of your own that reads a field
+  a list left sealed raises rather than reading it; a resource whose
+  schema reads it through code of its own (`from_domain`, a property, a
+  `mode="before"` validator) opens everything, as before.
+  `open_unshown_sealed=True` restores 3.1's lists.
 
 ## 3.0 to 3.1
 

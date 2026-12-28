@@ -1204,6 +1204,29 @@ holds a secret (`Sensitive`, a password hash) is refused even when named.
 type that has no schema (exclude it, or write the schema yourself), or a
 `Sensitive` field.
 
+**Lists leave sealed what they never show.** *New in 3.2.* A list, and
+an export, load each aggregate without the encrypted fields its schema
+never reads (`Selection.leave_sealed`,
+[encrypted fields](databases.md#fields-a-query-leaves-sealed)): a page of
+50 sessions does not open each one's national ID and card when the
+schema shows neither. Nothing is read or decrypted for them, and no
+person's key is fetched. The list does so where what the schema reads
+is known:
+
+- the schema is `schema_for`'s, or a schema read from the aggregate's
+  attributes, with no `from_domain` of its own and no code handed the
+  aggregate before its fields: a model validator of `mode="before"` or
+  `"wrap"`, a root validator of pydantic 1's style, or a
+  `model_validate` or `__get_pydantic_core_schema__` of its own;
+- each field it reads is a field of the aggregate, not a property (a
+  property may read a sealed field);
+- neither `present` nor `present_many` is given, and the repository's
+  `filter` and `paginate` are the framework's.
+
+Anywhere else every field is opened, as before 3.2.
+`open_unshown_sealed=True` opens them all regardless. A single read
+opens every field, as before.
+
 **From a request to the domain.** `to_domain(field, value)` turns a
 request's value into what the field holds: value objects built, enums
 found. The routes call it with the field's description, which domainkit
@@ -1770,6 +1793,7 @@ clients read it:
 | `crud`, `writable`, `create`, `update`, `new_id` | `False`, `None`, `None`, `None`, `uuid4` | Generic writes ([generic writes](#generic-writes-for-reference-data)). |
 | `not_found` | the repository's `not_found` | The error for an id that names nothing. |
 | `list_fields` | `None` | Keep only these fields in lists and exports. |
+| `open_unshown_sealed` | `False` | `True` opens every encrypted field in lists and exports, where they leave sealed those the schema never reads ([lists leave sealed what they never show](#schemas-from-the-domain)). *New in 3.2.* |
 | `name_prefix` | `""` | Starts every route's name, so two resources of one model can live in one application. |
 | `exports`, `max_export` | `()`, 10,000 | Export formats, and the most rows an export holds. |
 | `body_limits` | `None` | Body limits per kind of route. |

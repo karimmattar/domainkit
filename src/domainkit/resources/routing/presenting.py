@@ -27,7 +27,9 @@ from starlette.convertors import PathConvertor
 from starlette.requests import HTTPConnection
 from starlette.routing import compile_path
 
+from domainkit.ddd.fields import fields_of
 from domainkit.ddd.model import AggregateRoot
+from domainkit.ddd.repository import Repository
 from domainkit.http.responses import BuiltJSONResponse
 from domainkit.utils.headers import none_match
 
@@ -391,6 +393,94 @@ def presenter(schema: type[BaseModel]) -> Callable[[Any], BaseModel]:
         return schema.model_validate(value, from_attributes=True)
 
     return show
+
+
+def left_sealed(router: "ResourceRouter", repository: object) -> frozenset[str]:
+    """The encrypted fields a list of ``router`` leaves sealed (user report U21).
+
+    Those of the aggregate itself its schema never reads, while it shows
+    the aggregate field by field (``router.shown_by_fields``, still its
+    ``present``) and ``repository`` filters and pages as the framework does:
+    a repository that overrides either may read the aggregates it loads.
+    Empty anywhere else, so every field is opened, as before.
+    """
+    shown = router.shown_by_fields
+    if (
+        shown is None
+        or router.present is not shown
+        or router.present_many is not None
+        or getattr(type(repository), "filter", None) is not Repository.filter
+        or getattr(type(repository), "paginate", None) is not Repository.paginate
+    ):
+        return frozenset()
+    model = router.model
+    found = router.unshown_sealed.get(model)
+    if found is None:
+        found = router.unshown_sealed[model] = _unread_sealed(
+            model, router.source_schema
+        )
+    return found
+
+
+def _unread_sealed(model: type, schema: type[BaseModel]) -> frozenset[str]:
+    """``model``'s encrypted fields that showing it as ``schema`` never reads.
+
+    Empty unless every attribute ``schema`` reads is known, and a field of
+    ``model``: a property may read a sealed field.
+    """
+    fields = fields_of(model)
+    sealed = {name for name, info in fields.items() if info.encrypted}
+    read = read_attributes(schema) if sealed else None
+    if read is None or not read <= fields.keys():
+        return frozenset()
+    return frozenset(sealed - read)
+
+
+def read_attributes(schema: type[BaseModel]) -> set[str] | None:
+    """The attributes of an aggregate ``presenter(schema)`` reads, if known.
+
+    A ``DomainSchema`` reads its ``domain_fields``; a schema read from the
+    aggregate's attributes, each field's ``sources``. None where code of the
+    schema's own may read others: a ``from_domain`` of its own, or code
+    that is handed the aggregate before its fields are read
+    (``_validated_as_declared``).
+    """
+    if issubclass(schema, DomainSchema):
+        own = getattr(schema.from_domain, "__func__", None)
+        if own is not DomainSchema.from_domain.__func__:  # type: ignore[attr-defined]
+            return None
+        return {name for name, _ in schema.domain_fields}
+    if callable(getattr(schema, "from_domain", None)) or not _validated_as_declared(
+        schema
+    ):
+        return None
+    read: set[str] = set()
+    for name, field in schema.model_fields.items():
+        read |= sources(name, field)
+    return read
+
+
+def _validated_as_declared(schema: type[BaseModel]) -> bool:
+    """Whether validating ``schema`` from an object reads its fields alone.
+
+    Not where code of the schema's own is handed the object first: a model
+    validator that runs before its fields (``before`` or ``wrap``), a
+    root validator of pydantic 1's style (one ``pre=True`` is handed the
+    object; any is treated alike), or a ``model_validate`` or
+    ``__get_pydantic_core_schema__`` of its own.
+    """
+    decorators = schema.__pydantic_decorators__
+    model_validate = getattr(schema.model_validate, "__func__", None)
+    core_schema = getattr(schema.__get_pydantic_core_schema__, "__func__", None)
+    return not (
+        decorators.root_validators
+        or any(
+            each.info.mode in {"before", "wrap"}
+            for each in decorators.model_validators.values()
+        )
+        or model_validate is not BaseModel.model_validate.__func__  # type: ignore[attr-defined]
+        or core_schema is not BaseModel.__get_pydantic_core_schema__.__func__  # type: ignore[attr-defined]
+    )
 
 
 def documented(router: "ResourceRouter", schema: type[BaseModel]) -> type[BaseModel]:

@@ -20,13 +20,13 @@ from sqlalchemy.engine import CursorResult, Result, Row
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.ext.compiler import compiles
-from sqlalchemy.orm import Mapper
+from sqlalchemy.orm import Mapper, defer
 from sqlalchemy.orm.attributes import instance_state
 from sqlalchemy.sql.compiler import SQLCompiler
 from sqlalchemy.sql.elements import ClauseElement, ColumnElement
 from sqlalchemy.sql.expression import Executable
 
-from domainkit.db.encrypted import guarded_attributes
+from domainkit.db.encrypted import encrypted_attributes, guarded_attributes
 from domainkit.db.errors import duplicate_value
 from domainkit.db.money import money_columns
 from domainkit.db.orm import metadata, unversioned_names
@@ -181,8 +181,21 @@ class SqlAlchemyRepository[AggregateT: AggregateRoot[Any], IdT: Hashable](
             raise duplicate from exc
 
     async def _get(self, id_: IdT) -> AggregateT | None:
-        """Load by primary key."""
-        return await self.session.get(self.aggregate_type, id_)
+        """Load by primary key, whole.
+
+        An aggregate a query of this session loaded leaving fields sealed
+        (``Selection.leave_sealed``) is the one the session holds: they are
+        read and opened now.
+        """
+        found = await self.session.get(self.aggregate_type, id_)
+        if found is None:
+            return None
+        state = instance_state(found)
+        if (sealed := encrypted_attributes(state.mapper)) and (
+            left := state.unloaded & sealed
+        ):
+            await self.session.refresh(found, attribute_names=sorted(left))
+        return found
 
     async def _remove(self, aggregate: AggregateT) -> None:
         """Mark ``aggregate`` for deletion."""
@@ -221,7 +234,7 @@ class SqlAlchemyRepository[AggregateT: AggregateRoot[Any], IdT: Hashable](
         if (query.criteria is None or shaped is not None) and not query.offset:
             criteria, values = (None, []) if shaped is None else shaped
             key: tuple[object, ...] = (dialect, criteria, query.ordering)
-            key += (query.limit, query.lock, model, mapper)
+            key += (query.limit, query.lock, model, mapper, query.leave_sealed)
             statement = _SHAPES.get(key)
             if statement is None:
                 statement = _shaped_select(model, mapper, dialect, criteria, values)
@@ -230,6 +243,7 @@ class SqlAlchemyRepository[AggregateT: AggregateRoot[Any], IdT: Hashable](
                 ).limit(query.limit)
                 if query.lock is not None:
                     statement = _locked(statement, query.lock, model)
+                statement = _leaving_sealed(statement, model, query.leave_sealed)
                 if len(_SHAPES) >= MAX_SHAPES:
                     _SHAPES.clear()
                 _SHAPES[key] = statement
@@ -237,7 +251,7 @@ class SqlAlchemyRepository[AggregateT: AggregateRoot[Any], IdT: Hashable](
         statement = self._select(query)
         if query.lock is not None:
             statement = _locked(statement, query.lock, model)
-        return statement, {}
+        return _leaving_sealed(statement, model, query.leave_sealed), {}
 
     def _select(self, query: Selection) -> Select[Any]:
         """The ``SELECT`` of the bound ``query``: where, order, offset, limit."""
@@ -473,6 +487,23 @@ def _shaped_select(
         return statement
     condition = with_parameters(criteria, mapper, values)
     return statement.where(compile_criteria(condition, model, dialect))
+
+
+def _leaving_sealed(
+    statement: Select[Any], model: type, names: frozenset[str]
+) -> Select[Any]:
+    """``statement``, not reading the encrypted columns ``names``.
+
+    Each is deferred to raise once read (``raiseload``): an aggregate so
+    loaded never gives None for a value it holds, nor reads it behind the
+    caller's back. ``_seal`` reads what the row holds for one a change
+    seals again.
+    """
+    if not names:
+        return statement
+    return statement.options(
+        *(defer(getattr(model, name), raiseload=True) for name in sorted(names))
+    )
 
 
 def _locked(statement: Select[Any], lock: RowLock, model: type) -> Select[Any]:

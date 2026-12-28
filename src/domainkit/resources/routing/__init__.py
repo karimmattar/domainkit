@@ -182,6 +182,7 @@ class ResourceRouter(APIRouter):
         tenant: PathTenant | None = None,
         after_rules: Sequence[params.Depends] = (),
         keep_responses: bool = True,
+        open_unshown_sealed: bool = False,
         **options: Any,  # noqa: ANN401 - APIRouter's options (tags, dependencies).
     ) -> None:
         """Declare the resource and add its list and read routes.
@@ -242,6 +243,19 @@ class ResourceRouter(APIRouter):
         ``response_unkept``: ``IdempotencyMiddleware`` keeps a keyed write's
         key without its answer, for a resource whose answers show a sealed
         value opened.
+
+        A list, and an export, leave the ``Encrypted`` fields of the
+        aggregate its schema never reads sealed (since 3.2,
+        ``Selection.leave_sealed``): a page of 50 sessions does not open
+        each one's national ID when the schema shows neither (user report
+        U21). It does so where what is read is known: the schema shows the
+        aggregate field by field (``schema_for``'s, or a schema read from
+        its attributes, without a ``from_domain`` or code handed the
+        aggregate before its fields), each field one of the aggregate's own, and
+        neither ``present`` nor ``present_many`` is given; the repository's
+        ``filter`` and ``paginate`` are the framework's. Anywhere else, every
+        field is opened, as before. ``open_unshown_sealed=True`` opens them
+        all regardless.
 
         Raises:
             TypeError: A declaration does not fit the model.
@@ -350,6 +364,15 @@ class ResourceRouter(APIRouter):
         self.present = present or presenting.presenter(given)
         self.present_many = present_many
         """Shows the aggregates of one answer at once, in ``present``'s place."""
+        self.shown_by_fields = (
+            None
+            if open_unshown_sealed or present is not None or present_many is not None
+            else self.present
+        )
+        """``present`` while it is the schema's own, read field by field
+        (``presenting.left_sealed``); None where every field is opened."""
+        self.unshown_sealed: dict[type, frozenset[str]] = {}
+        """The encrypted fields lists leave sealed, by model, once known."""
         self.list_fields = presenting.listed(self.schema, list_fields)
         """The fields lists show; None: all of them."""
         if unknown := sorted(set(exports) - set(FORMATS)):

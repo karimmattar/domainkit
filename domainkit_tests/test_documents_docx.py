@@ -1959,3 +1959,174 @@ def test_documents_at_once_is_bounded(at_once: int) -> None:
         override_settings(DOCUMENTS={"DOCX_AT_ONCE": at_once}),
     ):
         pass  # pragma: no cover - refused as it is entered.
+
+
+# Values written as links (user report U20) ------------------------------------------
+
+SPOT: Final = "https://spot.invalid/n1/"
+
+
+def linked_runs(document: bytes) -> list[tuple[str | None, str]]:
+    """Each run of the first paragraph: its link's field code, if any, and its text."""
+    root = etree.fromstring(read(document))
+    found = []
+    for run in next(root.iter(f"{{{W}}}p")).iter(f"{{{W}}}r"):
+        field = run.getparent()
+        instruction = (
+            field.get(f"{{{W}}}instr") if field.tag == f"{{{W}}}fldSimple" else None
+        )
+        text = "".join(
+            {"t": node.text or "", "br": "\n", "tab": "\t"}[etree.QName(node).localname]
+            for node in run
+            if etree.QName(node).localname in {"t", "br", "tab"}
+        )
+        found.append((instruction, text))
+    return found
+
+
+def test_a_linked_value_is_the_shown_text_of_a_link_of_its_own() -> None:
+    """The done-when test: the value alone, in a HYPERLINK field, between its text."""
+    template = docx(runs("Signed: {{ first }} on the day."))
+    filled = fill_docx(template, {"first": "Salma"}, linked={"first": f"{SPOT}a"})
+    assert linked_runs(filled) == [
+        (None, "Signed: "),
+        (f' HYPERLINK "{SPOT}a" ', "Salma"),
+        (None, " on the day."),
+    ]
+    assert paragraphs(filled) == ["Signed: Salma on the day."]
+
+
+def test_each_run_of_a_link_keeps_its_placeholder_s_formatting() -> None:
+    """The bold, right-to-left run is cut in three, each a copy of its properties."""
+    template = docx(
+        '<w:p><w:r><w:rPr><w:b/><w:rtl/></w:rPr><w:t xml:space="preserve">'
+        "التوقيع: {{ second }} انتهى</w:t><w:tab/><w:t>بعد</w:t></w:r></w:p>"
+    )
+    filled = fill_docx(template, {"second": "سلمى"}, linked={"second": f"{SPOT}b"})
+    root = etree.fromstring(read(filled))
+    made = list(root.iter(f"{{{W}}}r"))
+    assert len(made) == 3
+    assert all(
+        [etree.QName(each).localname for each in run.find(f"{{{W}}}rPr")]
+        == ["b", "rtl"]
+        for run in made
+    )
+    assert linked_runs(filled) == [
+        (None, "التوقيع: "),
+        (f' HYPERLINK "{SPOT}b" ', "سلمى"),
+        (None, " انتهى\tبعد"),  # What followed in its run follows it still.
+    ]
+
+
+def test_what_follows_a_link_at_its_run_s_end_gets_a_run_of_its_own() -> None:
+    """A tab after the value, in its run, follows the link in a new run."""
+    template = docx(
+        "<w:p><w:r><w:rPr><w:i/></w:rPr><w:t>{{ a }}</w:t><w:tab/><w:t>x</w:t>"
+        "</w:r></w:p><w:p><w:r><w:t>and {{ a }}</w:t></w:r></w:p>"
+        "<w:p><w:r><w:t>{{ a }}</w:t><w:br/></w:r></w:p>"
+    )
+    filled = fill_docx(template, {"a": "A"}, linked={"a": f"{SPOT}a"})
+    assert linked_runs(filled) == [
+        (None, ""),
+        (f' HYPERLINK "{SPOT}a" ', "A"),
+        (None, "\tx"),
+    ]
+    root = etree.fromstring(read(filled))
+    italic = [run.find(f"{{{W}}}rPr") is not None for run in root.iter(f"{{{W}}}r")]
+    assert italic == [True, True, True] + [False] * 5
+    assert paragraphs(filled) == ["A\tx", "and A", "A\n"]  # Each one linked.
+
+
+def test_links_and_plain_values_share_a_paragraph() -> None:
+    """Two linked values, one plain, a split placeholder: each where it was."""
+    template = docx(
+        runs("{{ a }} and {{ plain }}, then {{ b", " }} end", bold_first=False)
+    )
+    filled = fill_docx(
+        template,
+        {"a": "A", "plain": "P", "b": "B\nB2"},
+        linked={"a": f"{SPOT}a", "b": f"{SPOT}b"},
+    )
+    assert linked_runs(filled) == [
+        (None, ""),
+        (f' HYPERLINK "{SPOT}a" ', "A"),
+        (None, " and P, then "),
+        (f' HYPERLINK "{SPOT}b" ', "B\nB2"),
+        (None, " end"),
+    ]
+    assert paragraphs(filled) == ["A and P, then B\nB2 end"]
+
+
+def test_a_linked_value_is_isolated_inside_its_link() -> None:
+    """``isolate`` holds the value's direction within the link's text."""
+    template = docx(runs("x {{ a }} y"))
+    filled = fill_docx(template, {"a": "سلمى"}, linked={"a": f"{SPOT}a"}, isolate=True)
+    assert linked_runs(filled)[1] == (f' HYPERLINK "{SPOT}a" ', "\u2068سلمى\u2069")
+
+
+@pytest.mark.anyio
+async def test_afill_docx_links_too() -> None:
+    """The async form passes ``linked`` on."""
+    filled = await afill_docx(
+        docx(runs("{{ a }}")), {"a": "A"}, linked={"a": f"{SPOT}a"}
+    )
+    assert linked_runs(filled)[1] == (f' HYPERLINK "{SPOT}a" ', "A")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        (
+            '<w:p><w:hyperlink w:anchor="x"><w:r><w:t>{{ a }}</w:t></w:r>'
+            "</w:hyperlink></w:p>"
+        ),
+        (
+            '<w:p><w:fldSimple w:instr=" REF x "><w:r><w:t>{{ a }}</w:t></w:r>'
+            "</w:fldSimple></w:p>"
+        ),
+        (
+            '<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r>'
+            '<w:r><w:instrText xml:space="preserve"> REF x </w:instrText></w:r>'
+            '<w:r><w:fldChar w:fldCharType="separate"/></w:r>'
+            "<w:r><w:t>{{ a }}</w:t></w:r></w:p>"
+            '<w:p><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>'
+        ),
+        '<w:p><w:ins w:id="1" w:author="x"><w:r><w:t>{{ a }}</w:t></w:r></w:ins></w:p>',
+    ],
+    ids=["hyperlink", "simple-field", "field-over-paragraphs", "tracked-insert"],
+)
+def test_a_linked_placeholder_where_no_link_can_be_laid_is_refused(body: str) -> None:
+    """In a link, a field's result (spanning paragraphs too), or a tracked change."""
+    template = docx(body)
+    with pytest.raises(DocumentError, match=r"\{\{ a \}\} is to be linked"):
+        fill_docx(template, {"a": "A"}, linked={"a": f"{SPOT}a"})
+    assert "A" in paragraphs(fill_docx(template, {"a": "A"}))[0]  # Plain: as before.
+
+
+@pytest.mark.parametrize(
+    ("linked", "message"),
+    [
+        ({"b": f"{SPOT}b"}, "not b"),
+        ({"a": 'https://x.invalid/"'}, "without spaces, quotes"),
+        ({"a": "https://x.invalid/ a"}, "without spaces, quotes"),
+        ({"a": "https://x.invalid/\\"}, "without spaces, quotes"),
+        ({"a": ""}, "without spaces, quotes"),
+        ({"a": "x" * 2049}, "up to 2048"),
+        ({"a": "https://x.invalid/\u00e9"}, "printable ASCII"),
+    ],
+)
+def test_a_link_that_is_not_plain_is_refused(
+    linked: dict[str, str], message: str
+) -> None:
+    """A link names a value given, and a URL a field's code holds as it is."""
+    with pytest.raises(ValueError, match=message):
+        fill_docx(docx(runs("{{ a }}")), {"a": "A"}, linked=linked)
+
+
+def test_the_nodes_a_link_adds_are_bounded() -> None:
+    """A template that repeats a linked placeholder is counted before it is written."""
+    template = docx(runs("{{ a }}" * 200))
+    limits = ArchiveLimits(max_nodes=1000)
+    assert fill_docx(template, {"a": "A"}, limits=limits)
+    with pytest.raises(DocumentError, match="more than 1,000"):
+        fill_docx(template, {"a": "A"}, linked={"a": f"{SPOT}a"}, limits=limits)

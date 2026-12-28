@@ -24,6 +24,23 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   `domainkit.contrib.auth.admin`'s new `staff_on_users`, `changing_users`,
   `admin_user`, `admin_user_change`, `ask_admin_user_change` and
   `admin_twin`.
+- `Selection(leave_sealed=...)` loads aggregates without the `Encrypted`
+  fields it names: not selected, not opened, no person's key read for
+  them. Reading one raises, never gives None; `get` in the same unit of
+  work gives the aggregate whole, and a change keeps what the row holds.
+  A resource's list and export use it for the encrypted fields their
+  schema never reads, where what it reads is known (`schema_for`'s, or
+  a schema read field by field from the aggregate's attributes, and no
+  `present` or `present_many`); `open_unshown_sealed=True` opens them
+  all. A page of 50 sessions no longer opens each one's national ID and
+  card that it never shows (user report U21).
+- `fill_docx(..., linked={name: url})` (and `afill_docx`) writes each
+  value it names as the shown text of a link, a `HYPERLINK` field in a
+  run of its own, and `link_rectangles(pdf, prefix)` reads back where
+  each link to a URL under `prefix` landed (`LinkArea`: its page, and
+  fractions of the page as shown), so a signature's spot in flowing
+  text is found once rendered. A linked placeholder in a link, a field
+  or a tracked change is refused (user report U20).
 
 ### Changed
 

@@ -282,16 +282,28 @@ class Repository[AggregateT: AggregateRoot[Any], IdT: Hashable](ABC):
         ``query`` may also be bare criteria or a specification (everything
         matching, by id), or None (every aggregate).
 
+        A query that names fields to ``leave_sealed`` (since 3.2) loads
+        aggregates without them, from a database: a list that never shows a
+        person's sealed fields does not open them (user report U21). Read
+        one, and the aggregate raises; ``get`` in the same unit of work
+        loads them. A store that holds its aggregates in memory has nothing
+        to leave, and gives them whole.
+
         Raises:
             InvalidQuery: The query names an unknown field, or a value that
-                does not fit its field.
+                does not fit its field; or it leaves sealed a field that is
+                not an ``Encrypted`` field of the aggregate itself, or locks
+                what it leaves sealed (a lock is taken to change it).
             LockNotAvailable: The query locks rows with ``nowait`` and one
                 is locked.
             PreconditionFailed: The use case expects another version of an
                 aggregate found.
         """
+        selection = as_query(query)
+        if selection.leave_sealed:
+            self._check_leave_sealed(selection)
         found = await self._read(
-            self._ordered(as_query(query)), self._filter, lambda each: each.id
+            self._ordered(selection), self._filter, lambda each: each.id
         )
         for aggregate in found:
             check_expected(aggregate, self._expected)
@@ -655,6 +667,26 @@ class Repository[AggregateT: AggregateRoot[Any], IdT: Hashable](ABC):
         scoped = read_scope(model, criteria, include_deleted=include_deleted)
         return None if scoped is None else scoped.bind(model)
 
+    def _check_leave_sealed(self, query: Selection) -> None:
+        """Refuse fields to leave sealed but the aggregate's own encrypted ones.
+
+        Raises:
+            InvalidQuery: One is not, or the query locks rows.
+        """
+        model = self.aggregate_type
+        if query.lock is not None:
+            raise InvalidQuery(
+                "A query that locks rows loads them whole, to change them: it "
+                "leaves no field sealed."
+            )
+        for name in sorted(query.leave_sealed):
+            path = resolve(model, name)
+            if len(path) > 1 or not path[0].encrypted:
+                raise InvalidQuery(
+                    f"leave_sealed names Encrypted fields of {model.__name__} "
+                    f"itself, not {name!r}."
+                )
+
     def _ordered(self, query: Selection) -> Selection:
         """``query``, in the aggregate's ``Meta.ordering`` if it names none."""
         if query.ordering:
@@ -729,6 +761,7 @@ class Repository[AggregateT: AggregateRoot[Any], IdT: Hashable](ABC):
             offset=query.offset,
             lock=query.lock,
             include_deleted=query.include_deleted,
+            leave_sealed=query.leave_sealed,
         )
 
     def _mark(self) -> Mark:
