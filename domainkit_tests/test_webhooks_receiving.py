@@ -184,6 +184,8 @@ def test_a_partners_own_scheme_is_checked_by_its_scheme() -> None:
     # Its secret is text: in Standard Webhooks' reading it is not base64 at all.
     with pytest.raises(ValueError, match="'whsec_' and base64"):
         sign(PARTNER_SECRET, "x", 1, body)
+    with pytest.raises(ValueError, match="is not empty"):
+        sign("", "", 1, body, scheme=PARTNER)
     # Standard Webhooks' headers mean nothing to it, and its to them.
     with pytest.raises(InvalidSignature, match="missing or malformed"):
         verify(PARTNER_SECRET, headers, body, now=1766930000)
@@ -476,3 +478,4 @@ async def test_old_receipts_are_purged_hourly(
         left = (await connection.execute(select(receipts.c.delivery_id))).scalars()
         assert list(left) == ["new"]
     assert await receiving_module.purge_receipts(timedelta(days=1)) == 1
+    assert await receiving_module.purge_receipts(timedelta(days=1)) == 0
