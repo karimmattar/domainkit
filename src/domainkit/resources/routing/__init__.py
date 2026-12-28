@@ -250,8 +250,8 @@ class ResourceRouter(APIRouter):
         each one's national ID when the schema shows neither (user report
         U21). It does so where what is read is known: the schema shows the
         aggregate field by field (``schema_for``'s, or a schema read from
-        its attributes, without a ``from_domain`` or a model validator that
-        runs before its fields), each field one of the aggregate's own, and
+        its attributes, without a ``from_domain`` or code handed the
+        aggregate before its fields), each field one of the aggregate's own, and
         neither ``present`` nor ``present_many`` is given; the repository's
         ``filter`` and ``paginate`` are the framework's. Anywhere else, every
         field is opened, as before. ``open_unshown_sealed=True`` opens them

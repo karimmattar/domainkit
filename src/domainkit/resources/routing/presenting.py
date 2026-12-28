@@ -441,24 +441,46 @@ def read_attributes(schema: type[BaseModel]) -> set[str] | None:
 
     A ``DomainSchema`` reads its ``domain_fields``; a schema read from the
     aggregate's attributes, each field's ``sources``. None where code of the
-    schema's own may read others: a ``from_domain`` of its own, or a model
-    validator that runs before its fields (``before`` or ``wrap``), which
-    is handed the aggregate.
+    schema's own may read others: a ``from_domain`` of its own, or code
+    that is handed the aggregate before its fields are read
+    (``_validated_as_declared``).
     """
     if issubclass(schema, DomainSchema):
         own = getattr(schema.from_domain, "__func__", None)
         if own is not DomainSchema.from_domain.__func__:  # type: ignore[attr-defined]
             return None
         return {name for name, _ in schema.domain_fields}
-    if callable(getattr(schema, "from_domain", None)):
-        return None
-    validators = schema.__pydantic_decorators__.model_validators.values()
-    if any(each.info.mode in {"before", "wrap"} for each in validators):
+    if callable(getattr(schema, "from_domain", None)) or not _validated_as_declared(
+        schema
+    ):
         return None
     read: set[str] = set()
     for name, field in schema.model_fields.items():
         read |= sources(name, field)
     return read
+
+
+def _validated_as_declared(schema: type[BaseModel]) -> bool:
+    """Whether validating ``schema`` from an object reads its fields alone.
+
+    Not where code of the schema's own is handed the object first: a model
+    validator that runs before its fields (``before`` or ``wrap``), a
+    root validator of pydantic 1's style (one ``pre=True`` is handed the
+    object; any is treated alike), or a ``model_validate`` or
+    ``__get_pydantic_core_schema__`` of its own.
+    """
+    decorators = schema.__pydantic_decorators__
+    model_validate = getattr(schema.model_validate, "__func__", None)
+    core_schema = getattr(schema.__get_pydantic_core_schema__, "__func__", None)
+    return not (
+        decorators.root_validators
+        or any(
+            each.info.mode in {"before", "wrap"}
+            for each in decorators.model_validators.values()
+        )
+        or model_validate is not BaseModel.model_validate.__func__  # type: ignore[attr-defined]
+        or core_schema is not BaseModel.__get_pydantic_core_schema__.__func__  # type: ignore[attr-defined]
+    )
 
 
 def documented(router: "ResourceRouter", schema: type[BaseModel]) -> type[BaseModel]:

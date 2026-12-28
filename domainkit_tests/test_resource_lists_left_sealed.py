@@ -7,6 +7,7 @@ before 3.2, and the list answers as it did.
 """
 
 import uuid
+import warnings
 from collections.abc import AsyncIterator, Iterator, Sequence
 from contextlib import contextmanager
 from typing import Any, Final, Self
@@ -14,7 +15,7 @@ from uuid import UUID
 
 import pytest
 from fastapi import FastAPI
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, model_validator, root_validator
 from starlette.requests import HTTPConnection
 
 from domainkit.db import connections
@@ -274,3 +275,57 @@ def test_read_attributes_knows_the_schemas_it_can() -> None:
             return cls(id=obj.id)  # type: ignore[attr-defined]
 
     assert presenting.read_attributes(WithDomain) is None
+
+
+def test_code_handed_the_aggregate_before_the_fields_makes_it_unknown() -> None:
+    """A v1 root validator, a model_validate or a core schema of its own."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # root_validator is deprecated, and runs.
+
+        class Rooted(BaseModel):
+            id: UUID
+
+            @root_validator(pre=True)
+            @classmethod
+            def read(cls, value: Any) -> Any:  # noqa: ANN401 - pydantic's input.
+                return value
+
+    class Validating(BaseModel):
+        id: UUID
+
+        @classmethod
+        def model_validate(cls, obj: Any, **options: Any) -> Self:  # noqa: ANN401
+            return super().model_validate(obj, **options)
+
+    class Cored(BaseModel):
+        id: UUID
+
+        @classmethod
+        def __get_pydantic_core_schema__(cls, source: Any, handler: Any) -> Any:  # noqa: ANN401
+            return handler(source)
+
+    for schema in (Rooted, Validating, Cored):
+        assert presenting.read_attributes(schema) is None, schema
+
+
+async def test_a_v1_root_validator_reading_a_sealed_field_still_lists(
+    holders: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The review's case: ``pre=True`` is handed the aggregate, so all is opened."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+
+        class Rooted(BaseModel):
+            id: UUID
+            name: str
+
+            @root_validator(pre=True)
+            @classmethod
+            def read(cls, value: Any) -> Any:  # noqa: ANN401 - pydantic's input.
+                assert getattr(value, "passport", None)
+                return value
+
+    with opened(monkeypatch) as texts:
+        items = await listed(served(schema=Rooted))
+    assert len(items) == PEOPLE
+    assert len(texts) == PEOPLE * SEALED

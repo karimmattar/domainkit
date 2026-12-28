@@ -1214,9 +1214,10 @@ person's key is fetched. The list does so where what the schema reads
 is known:
 
 - the schema is `schema_for`'s, or a schema read from the aggregate's
-  attributes, with no `from_domain` of its own and no model validator
-  that runs before its fields (`mode="before"` or `"wrap"`, which is
-  handed the aggregate);
+  attributes, with no `from_domain` of its own and no code handed the
+  aggregate before its fields: a model validator of `mode="before"` or
+  `"wrap"`, a root validator of pydantic 1's style, or a
+  `model_validate` or `__get_pydantic_core_schema__` of its own;
 - each field it reads is a field of the aggregate, not a property (a
   property may read a sealed field);
 - neither `present` nor `present_many` is given, and the repository's
