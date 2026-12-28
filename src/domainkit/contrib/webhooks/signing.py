@@ -289,11 +289,12 @@ def verify(
     """
     lowered = {name.lower(): value for name, value in headers.items()}
     message_id = lowered.get(scheme.id_header, "") if scheme.id_header else ""
-    items = [
-        item.strip()
-        for item in lowered.get(scheme.signature_header, "").split(scheme.separator)
-        if item.strip()
-    ]
+    header = lowered.get(scheme.signature_header, "")
+    # A space stands for any whitespace, as the Standard Webhooks libraries read it.
+    parts = (
+        header.split() if scheme.separator == " " else header.split(scheme.separator)
+    )
+    items = [item.strip() for item in parts if item.strip()]
     stamp: str | None = None
     if scheme.timestamp_header:
         stamp = lowered.get(scheme.timestamp_header, "")

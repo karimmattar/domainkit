@@ -336,7 +336,8 @@ database (`DATABASE_ROUTING['webhooks']`); another is refused with
 `ImproperlyConfigured`. Pass only an id `verify` returned: an id from a
 delivery nobody checked lets anyone use up the ids to come. Receipts are
 deleted after `RECEIPT_RETENTION_SECONDS` (30 days) by an hourly task:
-keep it longer than a sender retries and replays.
+keep it longer than a sender retries and replays. A delivery with no
+timestamp to check (GitHub's) sent again after that is taken again.
 
 ## What may be called
 

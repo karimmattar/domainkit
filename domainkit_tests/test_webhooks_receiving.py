@@ -239,6 +239,15 @@ def test_ten_signatures_at_most_are_looked_at_in_any_scheme() -> None:
                 verify(PARTNER_SECRET, headers, body, scheme=PARTNER, now=1766930000)
 
 
+@pytest.mark.parametrize("between", [" ", "  ", "\t", "\n", " \t "])
+def test_standard_signatures_are_apart_by_any_whitespace(between: str) -> None:
+    """As before schemes: a tab or a line break between two signatures, too."""
+    good = STANDARD_HEADERS["webhook-signature"]
+    headers = {**STANDARD_HEADERS, "webhook-signature": f"v1,bogus{between}{good}"}
+
+    assert verify(STANDARD_SECRET, headers, b'{"a":1}', now=1766930000) == "msg_x"
+
+
 def test_an_id_that_reads_like_a_place_is_signed_as_it_is() -> None:
     """``{timestamp}`` inside an id is the id's text, not the time."""
     secret = STANDARD_SECRET
