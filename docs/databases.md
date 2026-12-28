@@ -976,6 +976,41 @@ A derived schema leaves an encrypted field out unless `include` names it
 explains the keys, queries on encrypted fields, rotation, and
 crypto-shredding.
 
+### Fields a query leaves sealed
+
+*New in 3.2.* Loading an aggregate opens each of its encrypted fields:
+a value sealed for a person costs their key (read once per page, for
+every row together) and a decryption. A page that never shows them can
+leave them where they are:
+
+```python
+from domainkit.ddd import F, Selection
+
+page = await uow.sessions.paginate(
+    Selection(F("status") == "open", leave_sealed=("national_id", "card")),
+    limit=50,
+)
+```
+
+- The columns are not selected, and nothing is opened for them.
+- Reading one on an aggregate so loaded raises (SQLAlchemy's
+  `InvalidRequestError`, or `DetachedInstanceError` once the unit of
+  work is closed): it never reads as None.
+- `get` in the same unit of work gives the aggregate whole: the session
+  holds the one the page loaded, and `get` reads and opens what it
+  left. A later query that leaves nothing fills them in too.
+- A change of the aggregate keeps what the row holds: a field left
+  sealed is read from the row and sealed again where its subject or the
+  row's key changed, never lost.
+- Each name is an `Encrypted` field of the aggregate itself, or the
+  query is refused (`InvalidQuery`), as is a query that locks rows: a
+  lock is taken to change the aggregate, which needs it whole.
+- A repository in memory checks the names and gives its aggregates
+  whole: it holds them.
+
+A resource's list does this by itself for the fields its schema never
+reads ([resources](resources.md#schemas-from-the-domain)).
+
 ## Transactions
 
 A SQL unit of work is one transaction. By default it runs at the

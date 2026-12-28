@@ -55,6 +55,7 @@ which ``PdfCheck`` reads uploads with too (ADR 0175, ADR 0176).
 import io
 import secrets
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any, Final, Literal
 
 from domainkit.documents.base import DocumentError, missing
@@ -67,6 +68,8 @@ MiB: Final = 1024 * 1024
 MISFIT: Final = 2.0
 """Points an overlay may differ from its page's shown size, either way (0.7 mm):
 a browser rounds a page's size."""
+MAX_LINKS: Final = 10_000
+"""The most annotations ``link_rectangles`` reads in a document."""
 MAX_DECODED: Final = 32 * MiB
 """The bytes a call decodes by default: object streams and the pages' content."""
 type Matrix = tuple[float, float, float, float, float, float]
@@ -99,6 +102,139 @@ def page_sizes(
     with budget.limited():
         reader = _reader(pypdf, pdf, "The document", budget)
         return [_shown(page)[1:] for page in reader.pages]
+
+
+@dataclass(frozen=True, slots=True)
+class LinkArea:
+    """Where a link's area lies on a page as it is shown (``link_rectangles``).
+
+    ``page`` counts from 0; ``left``, ``top``, ``right``, and ``bottom`` are
+    fractions of the shown page's width and height, from its top-left
+    corner, as an overlay rendered at its size (``page_sizes``) places a box.
+    """
+
+    uri: str
+    page: int
+    left: float
+    top: float
+    right: float
+    bottom: float
+
+
+def link_rectangles(
+    pdf: bytes, prefix: str, *, max_decoded: int = MAX_DECODED
+) -> list[LinkArea]:
+    """Where the links of ``pdf`` to URIs under ``prefix`` lie (since 3.2).
+
+    Rendered from a Word document filled with ``fill_docx(linked=...)``, or
+    HTML with ``<a href>``, each link becomes an annotation whose rectangle
+    covers its text as laid out: where a value landed, a signature's spot
+    in flowing text, which reading the text back cannot tell (user report
+    U20). A link laid over several lines gives an area for each, from its
+    ``QuadPoints``; else its ``Rect``. In page order, then each page's
+    order. Drop the links once read: ``join_pdfs(annotations="drop")``.
+    Its object streams decode to ``max_decoded`` bytes at most, in all;
+    ``MAX_LINKS`` annotations are read at most.
+
+    Raises:
+        ImportError: ``domainkit[documents]`` is not installed.
+        ValueError: ``prefix`` is empty, or ``max_decoded`` is not more than 0.
+        DocumentError: It is not a PDF pypdf reads, it is encrypted, it
+            decodes past ``max_decoded``, or it holds more than ``MAX_LINKS``
+            annotations.
+    """
+    if not prefix:
+        raise ValueError("link_rectangles takes the start of the URIs to find.")
+    pypdf = _pypdf()
+    budget = DecodeBudget(
+        pypdf,
+        max_decoded,
+        "The document decodes",
+        refuse=DocumentError,
+        xref_entries=XREF_ENTRIES,
+    )
+    found: list[LinkArea] = []
+    read = 0
+    with budget.limited():
+        reader = _reader(pypdf, pdf, "The document", budget)
+        try:
+            for index, page in enumerate(reader.pages):
+                to_shown, width, height = _shown(page)
+                for annotation in _object(page.get("/Annots")) or ():
+                    read += 1
+                    if read > MAX_LINKS:
+                        raise DocumentError(
+                            f"The document holds more than {MAX_LINKS} annotations."
+                        )
+                    uri = _link_uri(_object(annotation))
+                    if uri is None or not uri.startswith(prefix):
+                        continue
+                    found.extend(
+                        _area(uri, index, box, to_shown, width, height)
+                        for box in _boxes(_object(annotation))
+                    )
+        except DocumentError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - pypdf raises many kinds on a bad page.
+            budget.refuse_tallied()
+            raise DocumentError(
+                f"The document's links could not be read ({type(exc).__name__})."
+            ) from None
+        budget.refuse_tallied()
+    return found
+
+
+def _link_uri(annotation: Any) -> str | None:  # noqa: ANN401 - pypdf's types.
+    """The URI a link annotation opens, if it is one."""
+    if not hasattr(annotation, "get") or annotation.get("/Subtype") != "/Link":
+        return None
+    action = _object(annotation.get("/A"))
+    if not hasattr(action, "get") or action.get("/S") != "/URI":
+        return None
+    uri = _object(action.get("/URI"))
+    if isinstance(uri, bytes):
+        return uri.decode("latin-1")
+    return uri if isinstance(uri, str) else None
+
+
+def _boxes(annotation: Any) -> list[tuple[float, float, float, float]]:  # noqa: ANN401
+    """An annotation's areas: each quadrilateral's bounds, else its rectangle's."""
+    quads = _object(annotation.get("/QuadPoints"))
+    numbers = [float(_object(each)) for each in quads] if quads else []
+    if numbers and len(numbers) % 8 == 0:
+        boxes = []
+        for start in range(0, len(numbers), 8):
+            xs = numbers[start : start + 8 : 2]
+            ys = numbers[start + 1 : start + 8 : 2]
+            boxes.append((min(xs), min(ys), max(xs), max(ys)))
+        return boxes
+    return [_corners([_object(each) for each in _object(annotation["/Rect"])])]
+
+
+def _area(
+    uri: str,
+    page: int,
+    box: tuple[float, float, float, float],
+    to_shown: Matrix,
+    width: float,
+    height: float,
+) -> LinkArea:
+    """``box``, in the page's own coordinates, as fractions of the shown page."""
+    a, b, c, d, e, f = to_shown
+    x0, y0, x1, y1 = box
+    points = [
+        (a * x + c * y + e, b * x + d * y + f) for x in (x0, x1) for y in (y0, y1)
+    ]
+    xs = [x for x, _ in points]
+    ys = [y for _, y in points]
+    return LinkArea(
+        uri=uri,
+        page=page,
+        left=min(xs) / width,
+        top=1 - max(ys) / height,
+        right=max(xs) / width,
+        bottom=1 - min(ys) / height,
+    )
 
 
 def overlay_pdf(

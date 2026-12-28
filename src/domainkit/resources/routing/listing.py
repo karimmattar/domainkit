@@ -71,7 +71,8 @@ class ListRoute:
         if media != JSON:
             return await self.export(context, query, media)
         async with context.uow as uow:
-            found = await page.fetch(router.repository(uow), query)
+            repository = router.repository(uow)
+            found = await page.fetch(repository, _leaving(router, repository, query))
         hidden = await presenting.hidden_fields(router, request)
         items = await presenting.documents(
             router, context, found.items, hidden, router.list_fields
@@ -127,8 +128,9 @@ class ListRoute:
             sent = 0
             while sent < router.max_export:
                 async with context.uow as uow:
-                    page = await router.repository(uow).paginate(
-                        query,
+                    repository = router.repository(uow)
+                    page = await repository.paginate(
+                        _leaving(router, repository, query),
                         limit=min(EXPORT_CHUNK, router.max_export - sent),
                         after=after,
                     )
@@ -153,6 +155,14 @@ class ListRoute:
                 f'attachment; filename="{router.plural}.csv"'
             )
         return StreamingResponse(body(), media_type=media, headers=headers)
+
+
+def _leaving(
+    router: "ResourceRouter", repository: object, query: Selection
+) -> Selection:
+    """``query``, leaving sealed what the list never shows (user report U21)."""
+    left = presenting.left_sealed(router, repository)
+    return query.replace(leave_sealed=query.leave_sealed | left) if left else query
 
 
 def _stops(count: Callable[..., object]) -> bool:

@@ -535,6 +535,70 @@ annotations of the pages laid over, links and comments too, and the
 document's form, so what the overlay wrote is what is shown. The
 default, `"keep"`, keeps them.
 
+### Where a value landed
+
+*New in 3.2.* A document to sign made from a Word template or from HTML
+has its signature spots in flowing text: where each lands is known only
+once the renderer lays it out, and a visible signature needs its
+rectangle. Reading the text back does not tell it (LibreOffice's Arabic
+comes back without its spaces and colons, runs merged). A link does: a
+renderer turns each into an annotation whose rectangle covers its text
+as laid out.
+
+`fill_docx(..., linked={name: url})` writes each value it names as the
+shown text of a link (a `HYPERLINK` field, `w:fldSimple`), in a run of
+its own with its placeholder's formatting. `link_rectangles(pdf, prefix)`
+reads back the links to URLs under `prefix`, as `LinkArea`s:
+
+```python
+import asyncio
+import secrets
+
+from domainkit.documents import afill_docx, join_pdfs, link_rectangles, renderer
+
+nonce = secrets.token_hex(8)
+spots = f"https://spot.invalid/{nonce}/"
+filled = await afill_docx(
+    template,
+    {"tenant": "سلمى حسن", "landlord": "Karim"},
+    linked={"tenant": f"{spots}tenant", "landlord": f"{spots}landlord"},
+)
+pdf = await renderer().office_to_pdf(filled)
+areas = await asyncio.to_thread(link_rectangles, pdf, spots)
+clean = await asyncio.to_thread(join_pdfs, pdf, annotations="drop")
+```
+
+| `LinkArea` field | What it is |
+| --- | --- |
+| `uri` | The link's URL. |
+| `page` | The page's index, from 0. |
+| `left`, `top`, `right`, `bottom` | Fractions of the page as shown (its crop box, turned by its rotation), from its top-left corner, as an overlay at its size (`page_sizes`) places a box. |
+
+- A value laid over two lines gives an area for each, from the
+  annotation's `QuadPoints`; else its `Rect`. Areas come in page order.
+- HTML needs nothing new: `<a href="https://spot.invalid/.../tenant">`
+  around the spot, a labelled box with a size of its own if the
+  signature needs room, comes back as its area.
+- Give each link a URL no other link of the document holds, with a
+  nonce, and drop the links once read (`join_pdfs(annotations="drop")`):
+  a reader shows them as links.
+- A URL is printable ASCII, up to 2,048 characters, without spaces,
+  quotes, or backslashes, so a field's code holds it as it is; a name
+  `linked` gives must have a value (`ValueError`).
+- A linked placeholder inside a link or a field (its code or its shown
+  result, one spanning paragraphs too), or in a run outside its
+  paragraph's own (a tracked change, a smart tag), is refused
+  (`DocumentError`): no link can be laid there. Plain values are filled
+  there as before.
+- What the links add is counted in `ArchiveLimits.max_nodes` before it
+  is written. `link_rectangles` decodes within `max_decoded` as the
+  other PDF functions do, and reads `MAX_LINKS` (10,000) annotations at
+  most.
+
+Measured on LibreOffice 24.2 and Chromium, the engines Gotenberg runs: each
+area covers its value, an Arabic one in a right-to-left paragraph and a
+value wrapped over two lines included.
+
 ### Joining PDFs
 
 *New in 2.11.* `join_pdfs(first, second, ...)` makes one PDF of the

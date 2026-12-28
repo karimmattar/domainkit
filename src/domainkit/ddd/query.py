@@ -911,6 +911,12 @@ class Selection:
     ``after`` continues past a position: the values of the ordering's fields,
     and the id last, of the last aggregate of the previous page. ``offset``
     skips aggregates instead; a query takes one or the other.
+
+    ``leave_sealed`` (since 3.2) names ``Encrypted`` fields of the aggregate
+    that a database leaves where they are: not read, not opened, so a page
+    that never shows them costs no key and no decryption for them (user
+    report U21). Reading one on an aggregate so loaded raises, never gives
+    None; a change of the aggregate keeps what the row holds.
     """
 
     criteria: Criteria | None
@@ -921,6 +927,8 @@ class Selection:
     lock: RowLock | None
     include_deleted: bool
     """Include soft-deleted aggregates (see ``SoftDeletable``)."""
+    leave_sealed: frozenset[str]
+    """Encrypted fields not read nor opened (since 3.2; ``Repository.filter``)."""
 
     def __init__(
         self,
@@ -932,6 +940,7 @@ class Selection:
         after: Sequence[object] | None = None,
         lock: RowLock | None = None,
         include_deleted: bool = False,
+        leave_sealed: Iterable[str] = (),
     ) -> None:
         """Describe the query; the ordering is normalized, the bounds checked."""
         if limit is not None and limit < 0:
@@ -948,6 +957,11 @@ class Selection:
         assign(self, "after", None if after is None else tuple(after))
         assign(self, "lock", lock)
         assign(self, "include_deleted", include_deleted)
+        if isinstance(leave_sealed, str):
+            raise TypeError(
+                f"leave_sealed takes field names, as ({leave_sealed!r},), not a string."
+            )
+        assign(self, "leave_sealed", frozenset(leave_sealed))
 
     def where(self, *criteria: CriteriaLike) -> "Selection":
         """This query, with ``criteria`` also required."""
@@ -966,6 +980,7 @@ class Selection:
             "after": self.after,
             "lock": self.lock,
             "include_deleted": self.include_deleted,
+            "leave_sealed": self.leave_sealed,
         }
         return Selection(**{**fields, **changes})
 

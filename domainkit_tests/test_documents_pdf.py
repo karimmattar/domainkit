@@ -13,6 +13,7 @@ import io
 import struct
 import tracemalloc
 import zlib
+from collections.abc import Sequence
 from typing import Any, Final, TypedDict, cast
 
 import pypdf
@@ -32,7 +33,14 @@ from pypdf.generic import (
     TextStringObject,
 )
 
-from domainkit.documents import DocumentError, join_pdfs, overlay_pdf, page_sizes
+from domainkit.documents import (
+    DocumentError,
+    LinkArea,
+    join_pdfs,
+    link_rectangles,
+    overlay_pdf,
+    page_sizes,
+)
 from domainkit.documents import pdf as pdf_module
 from domainkit.documents.pdf import Tally, bounded_reader
 
@@ -1266,3 +1274,185 @@ def test_searches_for_objects_the_table_lacks_are_bounded() -> None:
     )
     assert tally.searched == 33
     assert len(overlay_pdf(referring(30), overlay)) > 0
+
+
+# Where links landed (user report U20) -----------------------------------------------
+
+SPOT: Final = "https://spot.invalid/n1/"
+
+
+def link(
+    uri: str | bytes | None,
+    rect: tuple[float, float, float, float] = (100, 600, 200, 620),
+    *,
+    quads: Sequence[float] | None = None,
+    subtype: str = "/Link",
+    action: str = "/URI",
+) -> DictionaryObject:
+    """A link annotation over ``rect`` (the page's own coordinates) to ``uri``."""
+    annotation = DictionaryObject(
+        {
+            NameObject("/Type"): NameObject("/Annot"),
+            NameObject("/Subtype"): NameObject(subtype),
+            NameObject("/Rect"): RectangleObject(rect),
+        }
+    )
+    if uri is not None:
+        target = (
+            pypdf.generic.ByteStringObject(uri)
+            if isinstance(uri, bytes)
+            else TextStringObject(uri)
+        )
+        annotation[NameObject("/A")] = DictionaryObject(
+            {NameObject("/S"): NameObject(action), NameObject("/URI"): target}
+        )
+    if quads is not None:
+        annotation[NameObject("/QuadPoints")] = ArrayObject(
+            pypdf.generic.FloatObject(each) for each in quads
+        )
+    return annotation
+
+
+def linked(document: bytes, *pages: list[DictionaryObject]) -> bytes:
+    """``document`` with each page's annotations given, as objects of their own."""
+    writer = PdfWriter(clone_from=PdfReader(io.BytesIO(document)))
+    for page, annotations in zip(writer.pages, pages, strict=True):
+        page[NameObject("/Annots")] = ArrayObject(
+            writer._add_object(each) for each in annotations
+        )
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+def test_a_link_s_rectangle_is_read_as_fractions_of_the_shown_page() -> None:
+    """The done-when test: a value's link, from the page's top-left corner."""
+    document = linked(pdf(Page(width=600, height=800)), [link(f"{SPOT}a")])
+    [area] = link_rectangles(document, SPOT)
+    assert (area.uri, area.page) == (f"{SPOT}a", 0)
+    assert (area.left, area.top, area.right, area.bottom) == pytest.approx(
+        (100 / 600, 180 / 800, 200 / 600, 200 / 800)
+    )
+    assert isinstance(area, LinkArea)
+
+
+def test_only_links_under_the_prefix_are_read_in_page_order() -> None:
+    """Other links, other annotations, and links without a URI are passed over."""
+    document = linked(
+        pdf(Page(), Page()),
+        [
+            link("https://example.com/"),
+            link(f"{SPOT}a", subtype="/Square"),
+            link(None),
+            link(f"{SPOT}a", action="/GoTo"),
+            link(f"{SPOT}b\x7f".encode()),  # Bytes no text encoding reads.
+        ],
+        [link(f"{SPOT}c")],
+    )
+    found = link_rectangles(document, SPOT)
+    assert [(each.uri, each.page) for each in found] == [
+        (f"{SPOT}b\x7f", 0),
+        (f"{SPOT}c", 1),
+    ]
+    numbered = link(f"{SPOT}d")
+    cast("DictionaryObject", numbered["/A"])[NameObject("/URI")] = NumberObject(7)
+    writer = PdfWriter(
+        clone_from=PdfReader(io.BytesIO(linked(pdf(Page()), [numbered])))
+    )
+    annotations = cast("ArrayObject", writer.pages[0]["/Annots"])
+    annotations.append(NullObject())  # Nothing an annotation is; no URI above.
+    out = io.BytesIO()
+    writer.write(out)
+    assert link_rectangles(out.getvalue(), SPOT) == []
+    assert link_rectangles(pdf(Page()), SPOT) == []
+
+
+def test_a_link_over_two_lines_gives_an_area_for_each() -> None:
+    """``QuadPoints`` name each line's quadrilateral; ``Rect`` holds both."""
+    quads = [100, 620, 300, 620, 100, 600, 300, 600]  # The first line.
+    quads += [50, 590, 120, 590, 50, 570, 120, 570]  # The second.
+    document = linked(
+        pdf(Page(width=600, height=800)),
+        [link(f"{SPOT}a", (50, 570, 300, 620), quads=quads)],
+    )
+    first, second = link_rectangles(document, SPOT)
+    assert (first.left, first.top, first.right, first.bottom) == pytest.approx(
+        (100 / 600, 180 / 800, 300 / 600, 200 / 800)
+    )
+    assert (second.left, second.top, second.right, second.bottom) == pytest.approx(
+        (50 / 600, 210 / 800, 120 / 600, 230 / 800)
+    )
+    broken = linked(pdf(Page()), [link(f"{SPOT}a", quads=[1, 2, 3])])
+    [whole] = link_rectangles(broken, SPOT)  # Not a quadrilateral: its Rect.
+    assert whole.left == 100 / 612
+
+
+@pytest.mark.parametrize("rotation", ROTATIONS)
+def test_a_rotated_cropped_page_s_link_is_read_as_shown(rotation: int) -> None:
+    """The fractions are of the page as shown, whatever its rotation and crop.
+
+    The crop box is 530 by 740 points from (30, 50); the link spans x 100
+    to 200 and y 600 to 620 of the page's own space. Turned clockwise, the
+    page's top edge is shown at the right (90), the bottom (180), the left
+    (270): each expected area is worked out here by hand.
+    """
+    page = Page(
+        width=600,
+        height=800,
+        media=(10, 20, 610, 820),
+        crop=(30, 50, 560, 790),
+        rotate=rotation,
+    )
+    document = linked(pdf(page), [link(f"{SPOT}a", (100, 600, 200, 620))])
+    [area] = link_rectangles(document, SPOT)
+    left, bottom, right, top, x0, y0, x1, y1 = 30, 50, 560, 790, 100, 600, 200, 620
+    width, height = right - left, top - bottom
+    expected = {
+        0: (
+            (x0 - left) / width,
+            (top - y1) / height,
+            (x1 - left) / width,
+            (top - y0) / height,
+        ),
+        90: (
+            (y0 - bottom) / height,
+            (x0 - left) / width,
+            (y1 - bottom) / height,
+            (x1 - left) / width,
+        ),
+        180: (
+            (right - x1) / width,
+            (y0 - bottom) / height,
+            (right - x0) / width,
+            (y1 - bottom) / height,
+        ),
+        270: (
+            (top - y1) / height,
+            (right - x1) / width,
+            (top - y0) / height,
+            (right - x0) / width,
+        ),
+    }[rotation % 360]
+    assert (area.left, area.top, area.right, area.bottom) == pytest.approx(expected)
+
+
+def test_the_links_read_are_bounded() -> None:
+    """More than ``MAX_LINKS`` annotations are refused, not read on."""
+    document = linked(pdf(Page()), [link(f"{SPOT}{n}") for n in range(4)])
+    assert len(link_rectangles(document, SPOT)) == 4
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(pdf_module, "MAX_LINKS", 3)
+        with pytest.raises(DocumentError, match="more than 3 annotations"):
+            link_rectangles(document, SPOT)
+
+
+def test_what_link_rectangles_cannot_read_is_refused() -> None:
+    """An empty prefix, a file that is no PDF, a link without its rectangle."""
+    with pytest.raises(ValueError, match="start of the URIs"):
+        link_rectangles(pdf(Page()), "")
+    with pytest.raises(DocumentError, match="not a PDF"):
+        link_rectangles(b"%PDF-1.7 nothing", SPOT)
+    annotation = link(f"{SPOT}a")
+    del annotation["/Rect"]
+    with pytest.raises(DocumentError, match=r"links could not be read \(KeyError\)"):
+        link_rectangles(linked(pdf(Page()), [annotation]), SPOT)

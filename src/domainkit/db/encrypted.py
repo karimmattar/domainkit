@@ -86,6 +86,8 @@ _PENDING: Final = "domainkit.encrypted.pending"
 """The ``Session.info`` key of the values sealed in a flush, until written."""
 _FIELDS: WeakKeyDictionary[Mapper[Any], tuple["_Field", ...]] = WeakKeyDictionary()
 """Each mapper's encrypted attributes, read once."""
+_KEYS: Final = "domainkit.encrypted.attributes"
+"""Where a mapped class's manager keeps its encrypted attributes (its ``info``)."""
 _OPENING: Final = "domainkit.encrypted.opening"
 """The ``Session.info`` key of the queries running whose rows wait to be opened:
 for each, the values sealed for subjects its rows loaded (PERF-22)."""
@@ -631,6 +633,20 @@ def _stored_value(
         return None
     opened = keyring().open(text, context(field.column, stored), connection=connection)
     return None if opened is None else field.type.from_bytes(opened)
+
+
+def encrypted_attributes(mapper: Mapper[Any]) -> frozenset[str]:
+    """The attributes of ``mapper`` stored encrypted; empty for one without.
+
+    Kept in its class manager's ``info``, with the mapper they were read
+    from (a class mapped again reads them again): ``get`` asks it of each
+    aggregate it loads.
+    """
+    kept = mapper.class_manager.info
+    entry: tuple[Mapper[Any], frozenset[str]] | None = kept.get(_KEYS)
+    if entry is None or entry[0] is not mapper:
+        entry = kept[_KEYS] = (mapper, frozenset(f.key for f in _fields(mapper)))
+    return entry[1]
 
 
 def guarded_attributes(mapper: Mapper[Any]) -> frozenset[str]:
