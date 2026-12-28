@@ -506,6 +506,21 @@ the two ways, `DEVICE_CONFIRMATION` and `PASSKEY_CONFIRMATION`.
 `device_proof(request, user)`, in `domainkit.contrib.devices.binding`,
 returns what the user's device signed for the request (`DeviceProof`:
 `device`, `signed`, `signature`, `signed_at`), or `None`.
+`proof.as_evidence()` gives it as JSON to keep, the way
+`auth.action_authorized` keeps the device that confirmed an act:
+`device_id`, `algorithm` (COSE: `-7` ES256, `-8` EdDSA, `-257` RS256),
+`public_key` (SPKI DER), `signed`, `signature`, and `signed_at` (UTC,
+ISO 8601, to the microsecond); bytes in base64url, padded.
+`evidence_holds(evidence)` checks the kept signature again with the kept
+key, once the device is unbound too, and is `False` for evidence changed
+or malformed. It says nothing of whose key it is: compare `device_id` and
+`public_key` with what you trust.
+
+A step of your own that must prove the phone in hand, as a step-up does,
+checks the authenticator's code with
+`mfa.second_factor_holds(request, user, code, recovery=False)`: a
+recovery code is then wrong, and left unspent. Each try still counts
+against `AUTH.MFA.RATE`, and a code that works is spent.
 
 ## Push tokens
 

@@ -58,6 +58,14 @@ published), with each section below.
   schema reads it through code of its own (`from_domain`, a property, a
   `mode="before"` validator) opens everything, as before.
   `open_unshown_sealed=True` restores 3.1's lists.
+- **The webhooks app has a new table.** Where
+  `domainkit.contrib.webhooks` is installed, make and run a migration
+  for `domainkit_webhook_receipts`, the deliveries a receiver took
+  ([doing a delivery's work once](contrib/webhooks.md#doing-a-deliverys-work-once)):
+  `python manage.py makemigrations -m "webhook receipts"`, then
+  `python manage.py migrate`. Until then the new hourly task
+  `domainkit.contrib.webhooks.purge_receipts` fails each hour, and
+  `received` fails; the purge of deliveries runs as before.
 
 ## 3.0 to 3.1
 

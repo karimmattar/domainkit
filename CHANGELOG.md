@@ -41,6 +41,30 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   fractions of the page as shown), so a signature's spot in flowing
   text is found once rendered. A linked placeholder in a link, a field
   or a tracked change is refused (user report U20).
+- `domainkit.contrib.webhooks.verify(..., scheme=...)` checks a delivery
+  received in another sender's scheme: a `Scheme` names its headers,
+  what it signs (`"{timestamp}.{body}"`), hex or base64, and whether the
+  secret's text or its `whsec_` base64 is the key. `GITHUB` and `STRIPE`
+  are ready, checked against GitHub's published test values and Stripe's
+  own library; Standard Webhooks' (`STANDARD_WEBHOOKS`) stays the default,
+  unchanged. `sign` takes `scheme=` too. For a scheme that signs no id,
+  `verify` returns `sha256:` and the body's digest: an id header no
+  signature covers (GitHub's `X-GitHub-Delivery`) is not trusted (user
+  report U22).
+- `received(uow, delivery_id, sender=...)` takes a delivery a receiver
+  checked in the unit of work of its work: `False` when one committed
+  before took it, so its work is done once however often it comes. The
+  receipt commits or rolls back with the work. One new table,
+  `domainkit_webhook_receipts`: make and run the migration where the
+  webhooks app is installed. Receipts go after
+  `WEBHOOKS.RECEIPT_RETENTION_SECONDS` (30 days), by an hourly task of
+  their own (user report U22).
+- `mfa.second_factor_holds(..., recovery=False)` takes the
+  authenticator's codes alone, for a step that proves the phone in hand,
+  as a step-up does; a recovery code is wrong there and left unspent.
+  `DeviceProof.as_evidence()` gives what a device signed for a request as
+  the JSON `auth.action_authorized` keeps, and `evidence_holds` checks it
+  again (user report U23).
 
 ### Changed
 

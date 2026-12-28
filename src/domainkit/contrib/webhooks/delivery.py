@@ -108,6 +108,7 @@ logger = logging.getLogger(__name__)
 DELIVER: Final = "domainkit.contrib.webhooks.deliver"
 """The task key of one delivery's attempts."""
 PURGE: Final = "domainkit.contrib.webhooks.purge"
+PURGE_RECEIPTS: Final = "domainkit.contrib.webhooks.purge_receipts"
 """The hourly task that deletes old finished deliveries."""
 FAIL_ABANDONED: Final = "domainkit.contrib.webhooks.fail_abandoned"
 """The hourly task that fails pending deliveries whose task ended."""
@@ -821,13 +822,23 @@ async def purge_deliveries() -> None:
     await purge(timedelta(seconds=config.RETENTION_SECONDS))
 
 
+async def purge_old_receipts() -> None:
+    """Delete the receipts older than ``RECEIPT_RETENTION_SECONDS`` (hourly)."""
+    from .receiving import purge_receipts
+
+    config = registry.settings(WebhooksSettings)
+    await purge_receipts(timedelta(seconds=config.RECEIPT_RETENTION_SECONDS))
+
+
 def register(config: WebhooksSettings) -> None:
     """Register ``deliver`` with the queue, attempts, and backoff of ``config``.
 
-    And two hourly tasks, each on its own: the purge of old deliveries, and
-    the failing of those whose task ended (``fail_abandoned``).
+    And three hourly tasks, each on its own: the purge of old deliveries,
+    the failing of those whose task ended (``fail_abandoned``), and the purge
+    of the ids of deliveries a receiver took (``receiving.received``).
     """
     periodic(timedelta(hours=1), name=PURGE)(purge_deliveries)
+    periodic(timedelta(hours=1), name=PURGE_RECEIPTS)(purge_old_receipts)
     periodic(timedelta(hours=1), name=FAIL_ABANDONED)(fail_abandoned_deliveries)
     task(
         name=DELIVER,

@@ -37,6 +37,7 @@ checked before the body is read, and the body against it after.
 import base64
 import hashlib
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, ClassVar, Final
@@ -65,6 +66,7 @@ __all__ = [
     "bind_key",
     "device_key",
     "device_proof",
+    "evidence_holds",
     "mark_signed_by",
     "proves_key",
     "signed_message",
@@ -146,6 +148,67 @@ class DeviceProof:
     def __repr__(self) -> str:
         """The device and the time: what it signed may name personal data."""
         return f"DeviceProof(device={self.device.id!r}, signed_at={self.signed_at!r})"
+
+    def as_evidence(self) -> dict[str, str | int]:
+        """The proof as JSON to keep, as ``auth.action_authorized`` keeps it.
+
+        ``device_id``, ``algorithm`` (COSE: -7 ES256, -8 EdDSA, -257
+        RS256), ``public_key`` (SPKI DER), ``signed``, ``signature``, and
+        ``signed_at`` (UTC, ISO 8601, to the microsecond); bytes in
+        base64url, padded. ``evidence_holds`` checks it again.
+        """
+        return {
+            "device_id": str(self.device.id),
+            "algorithm": self.device.algorithm,
+            "public_key": _encoded(self.device.public_key),
+            "signed": _encoded(self.signed),
+            "signature": _encoded(self.signature),
+            "signed_at": self.signed_at.astimezone(UTC).isoformat(
+                timespec="microseconds"
+            ),
+        }
+
+
+def _encoded(value: bytes) -> str:
+    """``value`` in base64url, padded."""
+    return base64.urlsafe_b64encode(value).decode()
+
+
+def evidence_holds(evidence: Mapping[str, object]) -> bool:
+    """Whether the signature of a kept proof (``DeviceProof.as_evidence``) holds.
+
+    Checked with the key it names, once the device is unbound too. False
+    for evidence that is malformed, as for a signature that does not hold.
+    It says nothing of whose key it is: compare ``device_id`` and
+    ``public_key`` with what you trust.
+    """
+    algorithm = evidence.get("algorithm")
+    try:
+        if not isinstance(algorithm, int) or isinstance(algorithm, bool):
+            return False
+        key, signed, signature = (
+            base64.b64decode(_ascii(evidence.get(name)), altchars=b"-_", validate=True)
+            for name in ("public_key", "signed", "signature")
+        )
+    except (ValueError, TypeError):
+        return False
+    return verify_signature(algorithm, key, signature, signed)
+
+
+def _ascii(value: object) -> str:
+    """``value``, a text of base64url.
+
+    Raises:
+        ValueError: It is not.
+    """
+    if (
+        not isinstance(value, str)
+        or not value.isascii()
+        or "+" in value
+        or "/" in value
+    ):
+        raise ValueError("not base64url")
+    return value
 
 
 class DeviceSigned(BasePermission):
