@@ -40,6 +40,11 @@ class WebhooksSettings(BaseModel):
     """After a rotation, deliveries are also signed with the old secret this long."""
     RETENTION_SECONDS: float = Field(default=30 * 24 * 3600.0, gt=0)
     """How long finished deliveries and their attempts are kept."""
+    RECEIPT_RETENTION_SECONDS: float = Field(
+        default=30 * 24 * 3600.0, ge=3600, le=MAX_DELAY
+    )
+    """How long the ids of deliveries taken (``receiving.received``) are kept:
+    longer than a sender retries and replays."""
     USER_AGENT: str = Field(default="domainkit-webhooks", min_length=1, max_length=200)
     MAX_SUBSCRIPTIONS_PER_OWNER: int = Field(default=10, ge=1, le=1000)
     """Subscriptions one owner may make through the self-service API (``owned``)."""

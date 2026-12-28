@@ -10,7 +10,8 @@ commits, and a failed delivery is tried again.
 On this page you learn how to:
 
 - expose an event as a webhook, and choose what its body holds;
-- verify a delivery's signature on the receiving side;
+- verify a delivery's signature on the receiving side, in Standard
+  Webhooks' scheme or another sender's, and do each delivery's work once;
 - manage subscriptions through the staff API, or let users manage
   their own;
 - know which URLs may be called, and how retries and replays work;
@@ -52,8 +53,10 @@ python manage.py migrate
 
 You must also set `SECRET_KEY`. The app encrypts subscription secrets
 under a key derived from it, and refuses to start without it. The app
-brings three tables: `domainkit_webhook_subscriptions`,
-`domainkit_webhook_deliveries`, and `domainkit_webhook_attempts`.
+brings four tables: `domainkit_webhook_subscriptions`,
+`domainkit_webhook_deliveries`, `domainkit_webhook_attempts`, and
+`domainkit_webhook_receipts`, the deliveries a receiver took
+([doing a delivery's work once](#doing-a-deliverys-work-once)).
 
 ## A first example
 
@@ -233,6 +236,107 @@ signature, with the old secret, for `SECRET_OVERLAP_SECONDS` (one day by
 default). Receivers can then change the secret at their own pace. The
 `webhook-signature` header holds both signatures, separated by a space;
 `verify` accepts a match with either.
+
+### Receiving from other senders
+
+`verify` checks Standard Webhooks' scheme unless you pass another. Many
+senders sign in a scheme of their own: GitHub's `X-Hub-Signature-256`,
+Stripe's `Stripe-Signature`, a partner's `sha256=<hex>`. A `Scheme` says
+where a sender's signature is, what it signs, and how. Each is HMAC-SHA256.
+`GITHUB` and `STRIPE` are ready, checked against GitHub's published test
+values and the signatures of Stripe's own library:
+
+```python
+from domainkit.contrib.webhooks import GITHUB, Scheme, sign, verify
+
+headers = {
+    "X-GitHub-Delivery": "72d3162e-cc78-11e3-81ab-4c9367dc0958",
+    "X-Hub-Signature-256": "sha256=757107ea0eb2509fc211221cce984b8a37570b6d7586c22c46f4379c8b043e17",
+}
+print(verify("It's a Secret to Everybody", headers, b"Hello, World!", scheme=GITHUB))
+
+PARTNER = Scheme(
+    signature_header="X-Partner-Signature",  # sha256=<hex>
+    signed="{timestamp}.{body}",
+    timestamp_header="X-Partner-Timestamp",
+    prefix="sha256=",
+    encoding="hex",
+)
+print(sign("whsec_partner-secret", "", 1760875200, b"{}", scheme=PARTNER))
+```
+
+```text
+sha256:dffd6021bb2bd5b0af676290809ec3a53191dd81c7f70a4b28688a362182986f
+sha256=f8519890c58b7c54348f01fe46eecf9b5c3b8e813736b2fb98adfc582360de8b
+```
+
+| `Scheme` field | What it says | Standard Webhooks' |
+| --- | --- | --- |
+| `signature_header` | The header of the signatures. | `webhook-signature` |
+| `signed` | What is signed: `{body}` once, and `{id}` and `{timestamp}` where the sender signs them. | `{id}.{timestamp}.{body}` |
+| `id_header` | The header of the delivery's id, where `signed` has `{id}`: an id no signature covers can be changed by anyone. | `webhook-id` |
+| `timestamp_header` | The header of the timestamp, if any. | `webhook-timestamp` |
+| `timestamp_prefix` | Instead, the item of the signature header that holds it, such as Stripe's `t=`. | none |
+| `prefix` | Before each signature: `v1,`, `sha256=`. Other items are passed over. | `v1,` |
+| `separator` | Between the signatures. | a space |
+| `encoding` | `base64` or `hex`. | `base64` |
+| `key` | `text`: the secret's text is the key, as most senders do. `whsec`: the bytes of the base64 after `whsec_`. | `whsec` |
+
+A scheme that cannot work is refused where it is written, with
+`ValueError`. `verify` returns the id header's value. A scheme that signs
+no id (Stripe's and GitHub's: the event's id is in the body, and
+`X-GitHub-Delivery` is in no signature) gets `sha256:` and the body's
+SHA-256 in hex, the same on every retry and on a replay. A scheme with no
+timestamp (GitHub's) has no time to check, so a delivery can be sent
+again later: [take it once](#doing-a-deliverys-work-once).
+
+### Doing a delivery's work once
+
+A sender delivers at least once, so the same delivery may come twice.
+`received(uow, delivery_id, sender=...)` takes a delivery in the unit of
+work that does its work. It is `False` when the delivery was taken
+before. The receipt commits with the work or rolls back with it, so a
+delivery whose work failed is taken again on its retry. Two deliveries of
+one id at once: the second waits for the first's transaction and finds it
+taken.
+
+Read the body under a limit, check it before you parse it, then take it.
+Answer `2xx` for a delivery taken before, or the sender keeps trying:
+
+```python
+from fastapi import APIRouter, Request, Response
+
+from domainkit.contrib.webhooks import GITHUB, InvalidSignature, received, verify
+from domainkit.db import SqlAlchemyUnitOfWork
+from domainkit.http.access import Public
+from domainkit.http.middleware import body_limit
+
+router = APIRouter()
+SECRET = "It's a Secret to Everybody"  # from settings
+
+
+@router.post("/hooks/github", dependencies=[Public])
+@body_limit(65_536)
+async def github_hook(request: Request) -> Response:
+    body = await request.body()
+    try:
+        delivery_id = verify(SECRET, request.headers, body, scheme=GITHUB)
+    except InvalidSignature:
+        return Response(status_code=400)
+    async with SqlAlchemyUnitOfWork() as uow:  # your domain's, on that database
+        if await received(uow, delivery_id, sender="github"):
+            ...  # parse the body and do its work in uow
+            await uow.commit()
+    return Response(status_code=204)
+```
+
+`sender` keeps the ids of two senders apart; ids are at most 255
+characters, senders 64. The unit of work must write, on the webhooks'
+database (`DATABASE_ROUTING['webhooks']`); another is refused with
+`ImproperlyConfigured`. Pass only an id `verify` returned: an id from a
+delivery nobody checked lets anyone use up the ids to come. Receipts are
+deleted after `RECEIPT_RETENTION_SECONDS` (30 days) by an hourly task:
+keep it longer than a sender retries and replays.
 
 ## What may be called
 
@@ -508,6 +612,7 @@ other settings.
 | `CA_BUNDLE` | `None` | Certificates to trust instead of the system's (a private CA). |
 | `SECRET_OVERLAP_SECONDS` | `86400.0` | How long the old secret still signs after a rotation (at most 365 days). |
 | `RETENTION_SECONDS` | `2592000.0` | How long finished deliveries are kept (30 days). |
+| `RECEIPT_RETENTION_SECONDS` | `2592000.0` | How long the ids of deliveries taken are kept (30 days; 1 hour to 365 days). |
 | `MAX_SUBSCRIPTIONS_PER_OWNER` | `10` | Subscriptions one owner may make through the self-service API (1 to 1000). |
 | `USER_AGENT` | `"domainkit-webhooks"` | The `User-Agent` of deliveries: not empty, and at most 200 characters. |
 
@@ -543,13 +648,15 @@ NOTHING`).
 | `DeliveryNotFound` | No delivery has that id. | 404, `webhook_delivery_not_found` |
 | `PayloadTooLarge` | A body larger than `MAX_PAYLOAD_BYTES`. The fan-out reports it once and sends nothing. | none |
 | `InvalidSignature` | On the receiving side: `verify` refused the delivery. | your choice; 400 is usual |
+| `ImproperlyConfigured` | `received` in a unit of work on another database, or without the app installed. | none |
 
 ## Common mistakes
 
 - **Exposing an event without `payload`.** Every field is sent, personal
   data too. Pick the fields.
 - **Not dropping duplicates on the receiving side.** Delivery is at least
-  once. Keep the `webhook-id`s you have seen.
+  once. Take each delivery with `received`, in the unit of work of its
+  work.
 - **Changing `SECRET_KEY` without `SECRET_KEY_FALLBACKS`.** Every
   delivery then fails. Keep the old key there until each subscription has
   had a delivery.

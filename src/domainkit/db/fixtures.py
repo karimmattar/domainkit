@@ -107,6 +107,7 @@ STATE_TABLES: Final = frozenset(
         "domainkit_webhook_subscriptions",
         "domainkit_webhook_deliveries",
         "domainkit_webhook_attempts",
+        "domainkit_webhook_receipts",
     }
 )
 """Framework tables of state or secrets, never dumped or loaded (flushed, though).

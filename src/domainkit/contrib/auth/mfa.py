@@ -317,13 +317,16 @@ async def needs_second_factor(user: AbstractBaseUser) -> bool:
 
 
 async def second_factor_holds(
-    request: Request, user: AbstractBaseUser, code: str
+    request: Request, user: AbstractBaseUser, code: str, *, recovery: bool = True
 ) -> bool:
     """Whether ``code`` proves ``user``'s second factor; a code that does is spent.
 
     For a login made with no challenge, as a device's enrollment is. A
     TOTP code or a recovery code; each try counts against
     ``AUTH.MFA.RATE`` for the user, and one that works is given back.
+    Without ``recovery``, the authenticator's codes alone: a step that
+    proves the phone in hand, as a step-up does. A recovery code is then
+    wrong, and not spent.
 
     Raises:
         SecondFactorUnreadable: No key held opens the user's secret.
@@ -332,7 +335,7 @@ async def second_factor_holds(
     counted = await limit_user(request, user)
     async with audited_unreadable("auth.mfa"), AuthUnitOfWork() as uow:
         stored = await uow.users.get(UserId(user.id))
-        method = await spend_code(uow, stored, code)
+        method = await spend_code(uow, stored, code, recovery=recovery)
         if method is None:
             return False
         await uow.commit()

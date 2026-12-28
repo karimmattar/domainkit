@@ -508,6 +508,7 @@ Requests signed by a bound device's key.
 - `bind_key`: Bind `key` to the user in `uow`, which its caller commits.
 - `device_key`: A device key's algorithm, and the key as SubjectPublicKeyInfo.
 - `device_proof`: What the device of `user` that signed the request signed, and its key.
+- `evidence_holds`: Whether the signature of a kept proof (`DeviceProof.as_evidence`) holds.
 - `mark_signed_by`: Count `request` as signed by `device`, which it just bound.
 - `proves_key`: Whether `request` is signed by `key`, now (`DEVICES.SIGNATURE_WINDOW`).
 - `signed_message`: What a device signs for a request.

@@ -647,13 +647,18 @@ Privacy requests and retention across installed domains (GDPR's rights).
 
 Outgoing webhooks: committed events, signed and delivered to subscribed URLs.
 
+- `GITHUB`: GitHub's: `sha256=<hex>` over the body, no timestamp, the delivery's id in `X-GitHub-Delivery`.
+- `STANDARD_WEBHOOKS`: Standard Webhooks' scheme: the one this app signs its deliveries in.
+- `STRIPE`: Stripe's: `t=<timestamp>,v1=<hex>` over `<timestamp>.<body>`, keyed with the secret's text.
 - `InvalidSignature`: A delivery that is not signed with the secret, or is stale.
+- `Scheme`: How a sender signs its deliveries: HMAC-SHA256, always.
 - `UnsafeTarget`: A webhook URL that may not be called; the message never quotes it.
 - `WebhooksSettings`: Where deliveries run, how often they are tried, and what they may reach.
 - `expose`: Send committed `event_type` events to the subscribers of `name`.
 - `new_secret`: Return a new random secret, `whsec_` and 32 bytes in base64.
 - `queue_deliveries`: Queue a delivery of one event to each subscriber; return how many.
-- `sign`: Return `v1,<signature>` of `body` sent as `message_id` at `timestamp`.
+- `received`: Take the delivery `delivery_id` of `sender` in `uow`; whether it is new.
+- `sign`: Return the signature of `body` sent as `message_id` at `timestamp`.
 - `verify`: Check a delivery as a receiver would; return its id.
 
 ## `domainkit.contrib.webhooks.admin`
@@ -671,12 +676,22 @@ The self-service webhooks API: a subject manages its own subscriptions only.
 - `router`: The self-service routes, for subscriptions owned by the user's id.
 - `user_owner`: The owner of a user's subscriptions: the user's id, as text.
 
+## `domainkit.contrib.webhooks.receiving`
+
+Deliveries a receiver took: each one's work done once, however often it comes.
+
+- `received`: Take the delivery `delivery_id` of `sender` in `uow`; whether it is new.
+
 ## `domainkit.contrib.webhooks.signing`
 
-Signatures in the Standard Webhooks scheme (https://www.standardwebhooks.com).
+Webhook signatures: Standard Webhooks' scheme, and the schemes of other senders.
 
+- `GITHUB`: GitHub's: `sha256=<hex>` over the body, no timestamp, the delivery's id in `X-GitHub-Delivery`.
+- `STANDARD_WEBHOOKS`: Standard Webhooks' scheme: the one this app signs its deliveries in.
+- `STRIPE`: Stripe's: `t=<timestamp>,v1=<hex>` over `<timestamp>.<body>`, keyed with the secret's text.
 - `InvalidSignature`: A delivery that is not signed with the secret, or is stale.
-- `sign`: Return `v1,<signature>` of `body` sent as `message_id` at `timestamp`.
+- `Scheme`: How a sender signs its deliveries: HMAC-SHA256, always.
+- `sign`: Return the signature of `body` sent as `message_id` at `timestamp`.
 - `verify`: Check a delivery as a receiver would; return its id.
 
 ## `domainkit.contrib.notifications.events`

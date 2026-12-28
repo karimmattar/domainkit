@@ -1,5 +1,10 @@
 """A bound device or a passkey confirms one act (ADR 0144, user report A6).
 
+And an app's own steps (user report U23): ``second_factor_holds(...,
+recovery=False)`` proves the phone in hand with the authenticator's codes
+alone; ``DeviceProof.as_evidence()`` keeps what a device signed as
+``auth.action_authorized`` keeps it, and ``evidence_holds`` checks it again.
+
 The mobile app asks for an authorization of an act it makes itself,
 shows it, and confirms it with its digest, signed by its bound device
 (``POST /devices/authorizations/{id}``): ``hwk`` and ``phone``. A page
@@ -12,6 +17,7 @@ import base64
 import hashlib
 import json
 from collections.abc import Callable, Iterator
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
@@ -21,6 +27,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from domainkit.conf import override_settings
+from domainkit.contrib.auth import mfa
 from domainkit.contrib.auth.actions import (
     Action,
     on_action_confirmation,
@@ -29,6 +36,7 @@ from domainkit.contrib.auth.actions import (
 from domainkit.contrib.auth.apps import action_problems
 from domainkit.contrib.auth.tables import authorizations
 from domainkit.contrib.devices.authorizations import PASSKEY_CONFIRMATION
+from domainkit.contrib.devices.binding import evidence_holds
 from domainkit.contrib.devices.webauthn import b64decode, verify_signature
 from domainkit.db import connections
 from domainkit.ddd import fingerprint
@@ -36,6 +44,7 @@ from domainkit.management.base import run_async
 from domainkit_tests import sample_action_routes as acts
 from domainkit_tests.conftest import ExitStackClients, Migrated
 from domainkit_tests.support.auth import audited, bearer, create_user, login
+from domainkit_tests.test_auth_mfa import NOW, code_at, enrol
 from domainkit_tests.test_devices import (
     DEVICES,
     SETTINGS,
@@ -473,3 +482,138 @@ def test_devices_registers_both_ways_and_proves_the_phone_for_check(
         "passkey": frozenset({"hwk", "mfa"}),
     }
     assert [problem.id for problem in problems] == []
+
+
+# The phone in hand, and a proof kept as evidence (user report U23) ---------------
+
+ACTION_DEVICE_FACTS = {
+    "device_id",
+    "algorithm",
+    "public_key",
+    "signed",
+    "signature",
+    "signed_at",
+}
+"""What ``auth.action_authorized`` keeps of the device that confirmed an act."""
+
+
+@pytest.fixture
+def mfa_clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """The time codes are checked at: set ``mfa_clock[0]``."""
+    now = [NOW]
+    monkeypatch.setattr(mfa, "_now", lambda: now[0])
+    return now
+
+
+def holds(session: Session, path: str, code: str) -> bool:
+    """Whether ``path`` took ``code``."""
+    answer = session.client.post(path, json={"code": code}, headers=session.headers)
+    assert answer.status_code == 200, answer.json()
+    held: bool = answer.json()["holds"]
+    return held
+
+
+def test_the_phone_in_hand_is_proven_by_the_authenticators_code_alone(
+    app: App, mfa_clock: list[float]
+) -> None:
+    """A recovery code is wrong there, and left unspent; a TOTP code is spent."""
+    ann = Session.of_new_user(app())
+    secret, codes = enrol(ann.client, ann.headers, mfa_clock)
+
+    assert holds(ann, "/me/phone-in-hand", codes[0]) is False
+    assert audited("auth.recovery_code_used") == []
+    assert holds(ann, "/me/second-factor", codes[0]) is True
+    assert holds(ann, "/me/second-factor", codes[0]) is False
+
+    mfa_clock[0] += 30
+    code = code_at(secret, mfa_clock[0])
+    assert holds(ann, "/me/phone-in-hand", code) is True
+    assert holds(ann, "/me/phone-in-hand", code) is False  # Spent.
+    wrong = "123456" if code != "123456" else "654321"
+    assert holds(ann, "/me/phone-in-hand", wrong) is False
+
+
+def signed_evidence(session: Session, device: object) -> dict[str, object]:
+    """What ``device`` signed for ``POST /me/signed``, as the route keeps it."""
+    body = b"{}"
+    signing = device.headers("POST", "/me/signed", body)  # type: ignore[attr-defined]
+    answer = session.client.post(
+        "/me/signed",
+        content=body,
+        headers={**session.headers, "Content-Type": "application/json", **signing},
+    )
+    assert answer.status_code == 200, answer.json()
+    evidence: dict[str, object] = answer.json()
+    return evidence
+
+
+def test_a_devices_proof_is_kept_as_auths_evidence_and_checks_again(app: App) -> None:
+    """The keys and encoding of ``auth.action_authorized``; the signature holds."""
+    client = app()
+    ann, device = with_device(client)
+    unsigned = client.post("/me/signed", content=b"{}", headers=ann.headers)
+
+    evidence = signed_evidence(ann, device)
+
+    assert unsigned.status_code == 401
+    assert set(evidence) == ACTION_DEVICE_FACTS
+    assert evidence["device_id"] == str(device.id)
+    assert evidence["algorithm"] == -7
+    assert (
+        evidence["public_key"]
+        == base64.urlsafe_b64encode(b64decode(device.public())).decode()
+    )
+    signed_at = datetime.fromisoformat(str(evidence["signed_at"]))
+    assert signed_at.tzinfo == UTC
+    assert str(evidence["signed_at"]).endswith("+00:00")
+    assert len(str(evidence["signed_at"]).split(".")[1]) == len("000000+00:00")
+    decoded = {
+        name: base64.urlsafe_b64decode(str(evidence[name]))
+        for name in ("public_key", "signed", "signature")
+    }
+    assert verify_signature(
+        -7, decoded["public_key"], decoded["signature"], decoded["signed"]
+    )
+    assert decoded["signed"].split(b"\n")[:3] == [
+        b"domainkit-device-v1",
+        b"POST",
+        b"/me/signed",
+    ]
+    assert json.loads(json.dumps(evidence)) == evidence
+    assert evidence_holds(evidence) is True
+
+
+def test_kept_evidence_that_was_changed_or_is_malformed_does_not_hold(
+    app: App,
+) -> None:
+    """Another message, key, or algorithm; text that is not base64url: False."""
+    client = app()
+    ann, device = with_device(client)
+    evidence = signed_evidence(ann, device)
+    _, other = with_device(client, "bob")
+    others = signed_evidence(Session(client, ann.user_id, ann.username), device)
+
+    changed = [
+        {**evidence, "signed": others["signed"]},
+        {**evidence, "signature": others["signature"]},
+        {
+            **evidence,
+            "public_key": base64.urlsafe_b64encode(b64decode(other.public())).decode(),
+        },
+        {**evidence, "algorithm": -8},
+        {**evidence, "algorithm": True},
+        {**evidence, "algorithm": "-7"},
+        {
+            **evidence,
+            "signed": str(evidence["signed"]).replace("-", "+").replace("_", "/")
+            + "+/",
+        },
+        {**evidence, "signature": "not base64!"},
+        {**evidence, "public_key": None},
+        {key: value for key, value in evidence.items() if key != "signature"},
+        {},
+    ]
+
+    assert evidence_holds(others) is True
+    for kept in changed:
+        assert evidence_holds(kept) is False, kept

@@ -94,6 +94,19 @@ attempts = Table(
 )
 """The delivery log: one row per attempt, with its status code and latency."""
 
+receipts = Table(
+    "domainkit_webhook_receipts",
+    metadata,
+    Column("sender", String(64), primary_key=True),
+    Column("delivery_id", String(255), primary_key=True),
+    Column("received_at", UTCDateTime, nullable=False, index=True),
+    info=INFO,
+)
+"""Deliveries a receiver took (``receiving.received``): one row per sender and
+delivery id, written in the transaction of the delivery's work. ``sender`` is
+the receiver's name for who sent it (``""`` by default). Kept
+``RECEIPT_RETENTION_SECONDS``."""
+
 
 def start_mappers() -> None:
     """Map subscriptions (idempotent)."""
