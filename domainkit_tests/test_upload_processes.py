@@ -599,6 +599,7 @@ def test_a_refusal_in_the_files_own_words_is_utf_8_on_one_line(
     ]
 
 
+@pytest.mark.reads_own_source
 async def test_a_check_that_reads_the_settings_is_told_as_its_process(
     caplog: pytest.LogCaptureFixture,
 ) -> None:

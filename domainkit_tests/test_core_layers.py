@@ -241,6 +241,7 @@ def test_every_core_package_has_one_layer() -> None:
     assert len(named) == len(set(named))
 
 
+@pytest.mark.reads_own_source
 def test_the_core_imports_no_layer_above_its_own() -> None:
     """However the import is made; the list of edges left only shrinks."""
     found = Core(SRC, "domainkit", LAYERS).upward()

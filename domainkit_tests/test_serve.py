@@ -957,7 +957,11 @@ class ServerLines:
         return [group, *found]
 
 
-@pytest.fixture(params=["granian", "uvicorn"])
+# uvicorn tells a factory from an application by calling it with no
+# arguments, which mutmut's trampoline of Application.__call__ takes.
+@pytest.fixture(
+    params=["granian", pytest.param("uvicorn", marks=pytest.mark.reads_own_source)]
+)
 def served(request: pytest.FixtureRequest) -> Iterator[tuple[str, Path, list[str]]]:
     """``python -m domainkit serve --uds``: the server, its socket, and its lines.
 

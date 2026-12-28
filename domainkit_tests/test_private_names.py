@@ -18,6 +18,8 @@ import ast
 from pathlib import Path
 from typing import Final
 
+import pytest
+
 SOURCE: Final = Path(__file__).parents[1] / "src"
 
 ALLOWED: Final[frozenset[tuple[str, str]]] = frozenset()
@@ -87,6 +89,7 @@ def private_imports(source: Path = SOURCE) -> set[tuple[str, str]]:
     return found
 
 
+@pytest.mark.reads_own_source
 def test_no_module_imports_anothers_private_name() -> None:
     """Every such import is listed in ``ALLOWED``, and nothing else is."""
     found = private_imports()

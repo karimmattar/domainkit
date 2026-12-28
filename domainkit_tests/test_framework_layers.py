@@ -128,6 +128,7 @@ def _absolute(module: str, is_package: bool, level: int, target: str | None) -> 
     return ".".join([*base, target] if target else base)
 
 
+@pytest.mark.reads_own_source
 def test_the_core_imports_no_contrib_app() -> None:
     """Not at import, not in a function, not by name; ``ALLOWED`` only shrinks."""
     found = set(edges(SRC, "domainkit"))

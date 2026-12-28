@@ -253,6 +253,7 @@ def mutated_modules() -> list[str]:
     return modules
 
 
+@pytest.mark.reads_own_source
 def test_every_mutated_module_is_in_exactly_one_shard() -> None:
     """No module is left out of the weekly run, or mutated twice."""
     patterns = [
@@ -267,6 +268,7 @@ def test_every_mutated_module_is_in_exactly_one_shard() -> None:
         assert len(matching) == 1, (module, matching)
 
 
+@pytest.mark.reads_own_source
 def test_every_pattern_names_a_module() -> None:
     """A pattern that matches nothing is a typo, or a module that moved."""
     modules = mutated_modules()

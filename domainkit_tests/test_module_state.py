@@ -35,6 +35,8 @@ from importlib import import_module
 from pathlib import Path
 from typing import Final
 
+import pytest
+
 from domainkit_tests.conftest import MakePackage
 
 SRC: Final = Path(__file__).parents[1] / "src"
@@ -375,6 +377,7 @@ def _public(path: str) -> object:
     return getattr(imported, name)
 
 
+@pytest.mark.reads_own_source
 def test_every_piece_of_module_state_is_reset_or_listed() -> None:
     """New state comes with its public reset; the list without one only shrinks."""
     found = set(module_state(SRC, "domainkit"))
@@ -384,6 +387,7 @@ def test_every_piece_of_module_state_is_reset_or_listed() -> None:
     assert sorted(set(RESETS) & UNRESET) == []
 
 
+@pytest.mark.reads_own_source
 def test_every_module_level_cache_is_listed() -> None:
     """A new cache of a module's is a reviewer's to accept; the list only shrinks."""
     found = set(cached_functions(SRC, "domainkit"))

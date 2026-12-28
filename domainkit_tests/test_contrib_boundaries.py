@@ -25,6 +25,8 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Final
 
+import pytest
+
 from domainkit_tests.conftest import MakePackage
 
 SRC: Final = Path(__file__).parents[1] / "src"
@@ -368,6 +370,7 @@ def _resolve(importer: str, path: Path, level: int, target: str | None) -> str:
     return ".".join([*base, target] if target else base)
 
 
+@pytest.mark.reads_own_source
 def test_no_new_imports_of_another_apps_internals() -> None:
     """Apps, and the core, use each other's public names; the old list only shrinks."""
     found = set(Layout(SRC, "domainkit").crossings())
@@ -376,6 +379,7 @@ def test_no_new_imports_of_another_apps_internals() -> None:
     assert sorted(ALLOWED - found) == [], "No longer imported: remove from ALLOWED."
 
 
+@pytest.mark.reads_own_source
 def test_apps_import_only_the_names_the_core_publishes() -> None:
     """An app uses the core as a project's app would; the old list only shrinks."""
     found = {target for _, target in Layout(SRC, "domainkit").core_crossings()}
@@ -384,6 +388,7 @@ def test_apps_import_only_the_names_the_core_publishes() -> None:
     assert sorted(ALLOWED_CORE - found) == [], "No longer imported: remove it."
 
 
+@pytest.mark.reads_own_source
 def test_no_apps_import_one_another_in_a_ring() -> None:
     """An app asks the apps built on it through hooks, not imports (ADR 0140).
 

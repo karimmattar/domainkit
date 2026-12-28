@@ -326,7 +326,7 @@ filterwarnings = [
     "ignore:typeMap is deprecated:DeprecationWarning",
 ]
 markers = [
-    "reads_own_source: reads domainkit's source text, the frames of its calls, or the modules importing it loads, which mutmut rewrites; mutation runs leave it out",
+    "reads_own_source: reads domainkit's source text, the frames of its calls, the arguments its functions take, or the modules importing it loads, which mutmut rewrites; mutation runs leave it out",
     "engines_on_threads: makes and closes SQLAlchemy engines on several threads at once, which crashes 3.14t inside SQLAlchemy's compiled extensions now and then; the required test (3.14t) job leaves it to stress (3.14t)",
 ]
 # The slowest test takes seconds; one that runs two minutes hangs. The thread
