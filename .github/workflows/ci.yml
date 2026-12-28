@@ -332,7 +332,7 @@ jobs:
           openssl ec -in signing.key -pubout -out signing.pub 2>/dev/null
           chmod 644 server.key signing.key
           docker run -d --name immudb -p 3322:3322 -v "$PWD:/certs:ro" \
-            codenotary/immudb:1.12.1@sha256:fadc7ceaf65bbc2eb9455a369f33ae371192bf1a4c84304ccfdbada97c5c1a80 \
+            codenotary/immudb:1.12.3@sha256:4d48387a02c8e192cf0ce4f99ed4aa135daee83b254b29e28d00004ccbfff7c9 \
             --certificate /certs/server.crt --pkey /certs/server.key \
             --signingKey /certs/signing.key --pgsql-server=false --web-server=false
           for _ in $(seq 1 60); do
