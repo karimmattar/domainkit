@@ -535,3 +535,48 @@ def test_the_pool_asked_for_is_the_servers(
         assert loading.main([*arguments, *handed]) == 0
         assert "POOL_SIZE" not in seen
         assert "MAX_OVERFLOW" not in seen
+
+
+def test_an_application_taking_any_arguments_is_served_as_itself(
+    monkeypatch: pytest.MonkeyPatch, application_log: logging.Logger
+) -> None:
+    """The rung goes to uvicorn as itself, not left to its guess.
+
+    In mutmut's copy, domainkit's ``__call__`` is a trampoline that takes
+    any arguments. uvicorn's guess called it with none, took the coroutine
+    it returned for a factory's application, and the ``bare`` rung answered
+    500 to every request, which stopped mutmut before its first mutant.
+    """
+    import uvicorn
+
+    from benchmarks import rung as rungs
+
+    class Trampolined:
+        def __call__(self, *args: object, **kwargs: object) -> Awaitable[None]:
+            async def answer() -> None:
+                return None
+
+            return answer()
+
+    application = Trampolined()
+    served: list[object] = []
+
+    def app(rung: object, database: object, keep: object) -> Trampolined:
+        return application
+
+    def run(server: uvicorn.Server, sockets: list[socket.socket]) -> None:
+        sockets[0].close()
+        server.config.load()
+        served.append(server.config.loaded_app)
+
+    monkeypatch.setattr(rungs, "domainkit_app", app)
+    monkeypatch.setattr(uvicorn.Server, "run", run)
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        handed = ["--fd", str(os.dup(listener.fileno()))]
+        assert loading.main(["--serve", "bare", *handed]) == 0
+
+    (loaded,) = served
+    while hasattr(loaded, "app"):  # uvicorn's own middleware around it.
+        loaded = loaded.app
+    assert loaded is application

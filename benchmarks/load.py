@@ -371,7 +371,19 @@ def serve(
             app = fastapi_app()
         else:
             app = domainkit_app(rung, database, keep)
-        config = uvicorn.Config(app, log_level="error", access_log=False)
+        # Handed over as a factory, and as ASGI 3, both said rather than
+        # guessed, as live_server does. uvicorn calls the application with no
+        # arguments to see whether it is a factory, and reads its __call__ to
+        # tell ASGI 3 from 2. In mutmut's copy domainkit's __call__ is a
+        # trampoline taking any arguments: the call returned a coroutine,
+        # which uvicorn served as the application, a 500 for every request.
+        config = uvicorn.Config(
+            lambda: app,
+            factory=True,
+            interface="asgi3",
+            log_level="error",
+            access_log=False,
+        )
         uvicorn.Server(config).run(sockets=[socket.socket(fileno=listener)])
 
 
