@@ -315,7 +315,7 @@ def _tally(movements: Sequence[Movement]) -> dict[SubjectKey, list[Decimal]]:
     return dict(sorted(amounts.items()))
 
 
-def _session(uow: SqlAlchemyUnitOfWork, *, writes: bool) -> AsyncSession:
+def counting_session(uow: SqlAlchemyUnitOfWork, *, writes: bool) -> AsyncSession:
     """The open session of ``uow``, if it is on the limits' database.
 
     Raises:
@@ -594,7 +594,7 @@ async def consume(
         ImproperlyConfigured, ReadOnlyError, RuntimeError: ``uow`` is on
             another database, read-only, or not open.
     """
-    session = _session(uow, writes=True)
+    session = counting_session(uow, writes=True)
     tallies = _tally(movements)
     if session.get_bind().dialect.name != "postgresql":
         await uow.lock(LOCK)
@@ -624,7 +624,7 @@ async def check_movements(uow: SqlAlchemyUnitOfWork, *movements: Movement) -> No
         ImproperlyConfigured, RuntimeError: As ``consume``; a read-only
             unit of work may check.
     """
-    session = _session(uow, writes=False)
+    session = counting_session(uow, writes=False)
     tallies = _tally(movements)
     rules = await rules_of(session, tallies)
     _unnamed(tallies, rules)
@@ -677,7 +677,7 @@ async def release(uow: SqlAlchemyUnitOfWork, key: str) -> int:
     Raises:
         ImproperlyConfigured, ReadOnlyError, RuntimeError: As ``consume``.
     """
-    session = _session(uow, writes=True)
+    session = counting_session(uow, writes=True)
     now = dbclock.now(session.get_bind().dialect.name)
     done = await session.execute(
         update(usage)

@@ -66,6 +66,17 @@ published), with each section below.
   `python manage.py migrate`. Until then the new hourly task
   `domainkit.contrib.webhooks.purge_receipts` fails each hour, and
   `received` fails; the purge of deliveries runs as before.
+- **The limits app has a new table.** Where `domainkit.contrib.limits`
+  is installed, make and run a migration for `domainkit_limits_acts`,
+  the acts counted against budgets
+  ([budgets of acts that are not money](contrib/limits.md#budgets-of-acts-that-are-not-money)):
+  `python manage.py makemigrations -m "limits acts"`, then
+  `python manage.py migrate`. Until then the hourly purge
+  (`domainkit.limits.purge_usage`) deletes old usage, then fails on the
+  acts each hour, and `limits purge` fails the same way. `privacy export`
+  and `privacy erase` fail too wherever limits is installed, since they
+  read and delete a subject's acts: migrate before you erase anyone.
+  Counting money runs as before.
 
 ## 3.0 to 3.1
 

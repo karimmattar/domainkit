@@ -1,4 +1,4 @@
-"""The limits' tables: the limits, the subjects that moved money, and their usage.
+"""The limits' tables: the limits, the subjects that moved money, their usage, acts.
 
 A movement counted against a subject's limits is a row of ``usage``, with
 its amount, its time on the database's clock, and the key it was counted
@@ -30,6 +30,10 @@ from .models import MAX_NOTE, MAX_ZONE, PRECISION, SCALE, Direction, Limit, Wind
 
 MAX_KEY: Final = 200
 """The longest key a movement is counted under."""
+MAX_BUDGET_CODE: Final = 64
+"""The longest code a budget of acts has (``acts.Budget``)."""
+MAX_SUBJECT: Final = 255
+"""The longest subject a budget's acts are counted for."""
 USAGE: Final = {"domain": "limits", "fixtures": False, "flush": False}
 """Usage is counted, not loaded: fixtures and flush leave it alone."""
 
@@ -119,6 +123,26 @@ A reversal booked while an approved request runs is counted, and the
 entry it reverses stays counted (FIN-88): its id is kept here, at the
 time it was counted, so ``postings.count_earlier`` counts both for a
 limit set later. Purged with the usage.
+"""
+
+
+acts = Table(
+    "domainkit_limits_acts",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column("budget", String(MAX_BUDGET_CODE), nullable=False),
+    Column("subject", String(MAX_SUBJECT), nullable=False),
+    Column("cost", Integer, nullable=False),
+    Column("at", UTCDateTime, nullable=False),
+    Column("keep_until", UTCDateTime, nullable=False),
+    Index("ix_domainkit_limits_acts_subject", "budget", "subject", "at"),
+    Index("ix_domainkit_limits_acts_keep_until", "keep_until"),
+    info=USAGE,
+)
+"""Each act counted against a budget that is not money (``acts.spend``).
+
+Counted at ``at``, on the database's clock, and kept until ``keep_until``:
+its budget's longest window later, when the purge deletes it.
 """
 
 

@@ -20,7 +20,7 @@ a need takes, where two look alike, and when to use none.
 | `domainkit.contrib.flags` | Feature flags and settings you change at run time, without a deployment. | [Flags](contrib/flags.md) |
 | `domainkit.contrib.accounting` | Double-entry books: accounts, entries, holds, periods, and reconciliation. | [Accounting](contrib/accounting.md) |
 | `domainkit.contrib.approvals` | Maker-checker: a sensitive command runs only after other people approve it. | [Approvals](contrib/approvals.md) |
-| `domainkit.contrib.limits` | Limits on how much money may move, at once and in a time window. | [Limits](contrib/limits.md) |
+| `domainkit.contrib.limits` | Limits on how much money may move, at once and in a time window, and budgets of other acts (codes sent) over rolling windows. | [Limits](contrib/limits.md) |
 | `domainkit.contrib.auth` | Users, groups, permissions, tokens, logins, second factors, and the admin API. | [Users and permissions](auth.md) |
 | `domainkit.contrib.contenttypes` | The kinds of stored data, which permissions are attached to. | [Installing auth](auth/install.md) |
 | `domainkit.contrib.objectpermissions` | Permissions granted on one object only. | [Grants on single objects](auth/users.md#grants-on-single-objects) |
@@ -74,7 +74,7 @@ Each guide has the table of keys, and
 | `flags` | `FLAGS` | `domainkit_flags`, `domainkit_dynamic_settings` |
 | `accounting` | `ACCOUNTING` | `domainkit_accounting_accounts`, `_periods`, `_entries`, `_postings`, `_holds`, `_statement_lines`, `_matches`, `_breaks` |
 | `approvals` | `APPROVALS` | `domainkit_approval_requests`, `domainkit_approval_decisions` |
-| `limits` | `LIMITS` | `domainkit_limits_limits`, `_subjects`, `_usage`, `_kept` |
+| `limits` | `LIMITS` | `domainkit_limits_limits`, `_subjects`, `_usage`, `_kept`, `_acts` |
 | `auth` | `AUTH` | `domainkit_users`, `_groups`, `_permissions`, `_users_groups`, `_users_permissions`, `_group_permissions`, `_tokens`, `_mfa_devices`, `_recovery_codes`, `_pending_signups`, `_pending_identifiers`, `_step_ups`, `_authorizations`, `_password_history` |
 | `contenttypes` | None | `domainkit_content_types` |
 | `objectpermissions` | None | `domainkit_object_permissions` |

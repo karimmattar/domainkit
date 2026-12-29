@@ -5,6 +5,8 @@ breach names the limit it broke on the error (``limit``, ``window``), for
 the code that caught it; the answer to a client carries the code alone.
 """
 
+from datetime import datetime, timedelta
+
 from domainkit.ddd import BusinessRuleViolation, DuplicateValue, NotFound
 from domainkit.money import AmountOutOfRange
 
@@ -70,3 +72,32 @@ class TransactionLimitExceeded(LimitExceeded):
     """
 
     code = "transaction_limit_exceeded"
+
+
+class BudgetExceeded(BusinessRuleViolation):
+    """An act a budget has no room for in one of its windows (``acts.spend``).
+
+    ``budget`` and ``window`` name the window that refused it; ``retry_at``
+    is when it will have room, and ``retry_after`` the whole seconds until
+    then, for a ``Retry-After``. The answer to a client carries the code
+    alone, as the other breaches do: a route that answers 429 says so
+    itself.
+    """
+
+    code = "budget_exceeded"
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        budget: str,
+        window: timedelta,
+        retry_at: datetime,
+        retry_after: int,
+    ) -> None:
+        """Store the message, the window that refused, and when it has room."""
+        super().__init__(message)
+        self.budget = budget
+        self.window = window
+        self.retry_at = retry_at
+        self.retry_after = retry_after

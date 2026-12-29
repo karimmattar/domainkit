@@ -15,6 +15,7 @@ On this page you learn how to:
 - count a movement in your use case, and see what is left;
 - give a movement back after a refund;
 - give default limits in the settings;
+- bound acts that are not money (codes sent) over rolling windows;
 - let the ledger count every entry it books;
 - manage limits over HTTP and from the command line.
 
@@ -27,6 +28,9 @@ Amounts are `domainkit.money.Money` ([money.md](../money.md)).
 - **Use it when** you bound money that moves: per payment, or the sum
   and the number of movements in a window, per account, customer, or
   actor. The count commits with the movement, or rolls back with it.
+- **Use a budget** to bound acts that are not money, per subject, over
+  rolling windows: codes texted, links mailed
+  ([budgets](#budgets-of-acts-that-are-not-money)).
 - **Do not use it** to limit how many requests a caller sends: that is a
   [rate limit](../cache.md#rate-limits-for-every-request) (`RATE_LIMIT`),
   or a [throttle](../cache.md#throttles-for-one-route) on one route.
@@ -49,9 +53,9 @@ python manage.py makemigrations -m "limits"
 python manage.py migrate
 ```
 
-The app brings four tables: `domainkit_limits_limits`, `_subjects`,
-`_usage`, and `_kept` (the ledger's reversals that are counted as
-movements). They live in the database that `DATABASE_ROUTING['limits']`
+The app brings five tables: `domainkit_limits_limits`, `_subjects`,
+`_usage`, `_kept` (the ledger's reversals that are counted as
+movements), and `_acts` (acts counted against [budgets](#budgets-of-acts-that-are-not-money)). They live in the database that `DATABASE_ROUTING['limits']`
 names, or `default`. With the ledger installed, that must be the
 ledger's database, because a posting is counted in its own transaction.
 `setup()` refuses any other (`limits.E001`).
@@ -389,6 +393,88 @@ and `count` are what moved in it, and `remaining` is what `max_amount`
 still allows. `stored` is false for a default of the settings. A limit
 with no window has `since` `None`, and `used` and `count` zero.
 
+## Budgets of acts that are not money
+
+Some acts cost something without moving money: a code texted to a phone,
+a link mailed to an address. A `Budget` bounds how many of them one
+subject may do in a few rolling windows, and `spend` counts them in the
+use case's own unit of work, as `consume` counts money:
+
+```python
+from datetime import timedelta
+
+from domainkit.contrib.limits import Budget, BudgetExceeded, spend
+
+CODES_SENT = Budget("codes.sent", {timedelta(days=1): 30, timedelta(days=30): 300})
+
+
+async def send_code(uow: LinksUnitOfWork, user_id: str) -> None:
+    async with uow:
+        await spend(uow, CODES_SENT, user_id)  # 30 in any 24 hours, 300 in 30 days
+        ...  # make the code, queue the text
+        await uow.commit()
+```
+
+- **Rolling windows.** Each window reaches back from now, on the
+  database's clock: an act counted exactly a day ago has left the last
+  day. A window is 1 second to 366 days, and allows 1 to a million acts.
+- **In the caller's transaction.** The act commits with the use case's
+  changes, or rolls back with them: a text that was never queued is
+  never counted. The unit of work must be on the limits' database
+  (`DATABASE_ROUTING['limits']`), and read committed or be serializable:
+  one snapshot (`REPEATABLE READ`) is refused on PostgreSQL, because it
+  would not see what another transaction counted meanwhile. A
+  serializable one may fail with a serialization failure when two
+  spend at once (never counting too many): run it through `uow.run`,
+  which retries it.
+- **One at a time per subject.** `spend` holds a lock named after the
+  budget and the subject until the transaction ends (`uow.lock`), then
+  sums the subject's acts in each window. Two acts at once never both
+  pass a window only one fits; acts of other subjects or budgets do not
+  wait. Take it after the locks of your own rows, and spend several
+  budgets in one order everywhere.
+- **Refused with when to come back.** An act a window has no room for
+  raises `BudgetExceeded` (422, `budget_exceeded`). It names the
+  `budget` and the `window` that refused it (of several full ones, the
+  one whose room comes last), `retry_at` when every window will have
+  room again, and `retry_after` the whole seconds until then.
+  The answer carries the code alone; a route that would rather answer
+  429 catches it:
+
+```python
+from fastapi import status
+
+from domainkit.http import APIError
+
+try:
+    await send_code(LinksUnitOfWork(), user_id)
+except BudgetExceeded as exc:
+    raise APIError(
+        status.HTTP_429_TOO_MANY_REQUESTS,
+        "Too many codes; try again later.",
+        code="rate_limited",
+        headers={"Retry-After": str(exc.retry_after)},
+    ) from exc
+```
+
+- **A cost.** `spend(uow, budget, subject, cost=3)` counts three acts at
+  once; a cost more than the tightest window allows is a `ValueError`.
+- **Defined in code.** A budget is not stored: its numbers may come from
+  your settings. A change judges the next act against the acts already
+  counted.
+
+`budget_use(budget, subject)` says what the subject used of each window,
+counting nothing and taking no lock: a `BudgetUse` per window, shortest
+first, with its `window`, `most`, `used`, `left`, and `since`. `spend`
+returns the same, with its acts counted.
+
+Each act is a row of `domainkit_limits_acts`, kept as long as its
+budget's longest window, then deleted by the hourly purge (with
+messaging) or `limits purge`; `purge_acts()` deletes them and returns how
+many. A subject's acts are exported and erased with it ([Privacy](#privacy)).
+`Budget` is not a rate limit: it counts acts that happened, in the
+database, and refuses rather than lets through when the database fails.
+
 ## On the ledger
 
 With `domainkit.contrib.accounting` installed, limits registers on its
@@ -467,7 +553,7 @@ your own.
 | `limits list [--kind K]` | The stored limits, then the defaults they leave. |
 | `limits usage KIND SUBJECT [--currency C]` | A subject's use of each window. |
 | `limits set CODE --kind K --currency C` | Make a limit, or change only the bounds you give: `--subject`, `--direction in\|out`, `--per-transaction`, `--window`, `--max-amount`, `--max-count` (each takes `none` to clear it), `--time-zone`, `--note`, `--enable`, `--disable`. |
-| `limits purge` | Delete usage older than `KEEP_USAGE`. |
+| `limits purge` | Delete usage older than `KEEP_USAGE`, and acts past their budget's longest window. |
 
 `set` and `purge` run as the operator and are audited; `purge` is
 recorded as `operator.limits.purge`
@@ -533,13 +619,16 @@ usage key's index is a hash, a third of the size of a B-tree (PERF-30).
 A holder's or an actor's id is a subject. `privacy export` lists the
 limits set for a subject and its counted movements by kind. `privacy
 erase` removes both (each limit's removal is audited), and the subject's
-movements then count against no window.
+movements then count against no window. Acts counted against budgets
+for the subject are exported by budget (`acts`: how many, the first and
+the last) and erased with it.
 
 ## Errors and refusals
 
 | Error | When | HTTP |
 | --- | --- | --- |
 | `LimitExceeded` | A window's amount or count cannot take the movement. | 422, `limit_exceeded` |
+| `BudgetExceeded` | A budget's window has no room for the act (`spend`). | 422, `budget_exceeded` |
 | `TransactionLimitExceeded` | One movement is over `per_transaction`. | 422, `transaction_limit_exceeded` |
 | `CurrencyNotLimited` | No limit names the movement's currency for a bounded subject. | 422, `currency_not_limited` |
 | `MovementOutOfRange` | A movement larger than `NUMERIC(18, 4)`. | 422, `amount_out_of_range` |
@@ -558,6 +647,9 @@ movements then count against no window.
   by a deploy starts with an empty window. Add it as a stored limit
   first.
 - **Putting a name or an email address in a subject.** Use the id.
+- **Spending a budget outside the act's unit of work.** A code counted
+  in a transaction of its own stays counted when the text is never
+  queued. Spend in the unit of work that queues it.
 
 ## See also
 

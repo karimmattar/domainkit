@@ -6,6 +6,7 @@ from typing import Any, Final
 
 from sqlalchemy import select
 
+from domainkit.contrib.limits.acts import purge_acts
 from domainkit.contrib.limits.models import Direction, Window
 from domainkit.contrib.limits.services import SetLimit, set_limit
 from domainkit.contrib.limits.tables import limits
@@ -92,12 +93,18 @@ class Command(ActionCommand):
         with _refusals():
             await self._set(**options)
 
-    @action(help="delete usage older than LIMITS.KEEP_USAGE", operator=True)
+    @action(
+        help="delete usage older than LIMITS.KEEP_USAGE, and acts past their budget",
+        operator=True,
+    )
     async def purge(self) -> None:
-        """Delete old usage, and say how much."""
+        """Delete old usage and acts, and say how much."""
         async with self.recorded("limits.purge") as recorded:
             recorded["usage"] = deleted = await purge_usage()
+            recorded["acts"] = acts = await purge_acts()
         self.write(f"Deleted the usage of {deleted} movement(s).")
+        if acts:
+            self.write(f"Deleted {acts} act(s) counted against budgets.")
 
     async def _list(self, kind: str | None) -> None:
         """One line per limit: the stored ones, then the defaults they leave."""

@@ -66,6 +66,20 @@ listed on [docs/audit/2.8.0.md](docs/audit/2.8.0.md).
   the JSON `auth.action_authorized` keeps, and `evidence_holds` checks it
   again (user report U23).
 
+- `domainkit.contrib.limits` counts acts that are not money: a `Budget`
+  bounds how many one subject may do in a few rolling windows (codes
+  texted to a user: 30 in any 24 hours, 300 in any 30 days), and
+  `spend(uow, budget, subject, cost=1)` counts them in the use case's
+  own transaction, under a lock of the budget's subject, so two at once
+  never both pass a window only one fits, and an act rolled back is not
+  counted. One a window has no room for raises `BudgetExceeded` (422,
+  `budget_exceeded`), with the window and when it will have room
+  (`retry_at`, `retry_after` for a `Retry-After`). `budget_use` reads
+  what is left. Acts are kept as long as their budget's longest window,
+  purged with the usage, and exported and erased with their subject. One
+  new table, `domainkit_limits_acts`: make and run the migration where
+  the limits app is installed (user report U16).
+
 ### Changed
 
 - The `detail` of a 422 `invalid_field` answer for a marker's refusal
