@@ -231,7 +231,7 @@ def test_the_command_refuses_options_it_does_not_take() -> None:
         " list every limit, stored or default (the default) usage what a subject "
         "used of its "
         "limits set make a limit or change its bounds purge delete usage older "
-        "than LIMITS.KEEP_USAGE options:"
+        "than LIMITS.KEEP_USAGE, and acts past their budget options:"
     ) in " ".join(shown.split())
     (actions,) = [
         each
@@ -406,7 +406,7 @@ def test_purge_is_recorded_as_the_operators(actions: list[Action]) -> None:
     spend("1")
     with freeze_time(NOON + timedelta(days=40)):
         assert run("purge") == "Deleted the usage of 1 movement(s).\n"
-    assert actions == [("limits.purge", "success", {"usage": 1})]
+    assert actions == [("limits.purge", "success", {"usage": 1, "acts": 0})]
 
 
 @pytest.mark.usefixtures("project")

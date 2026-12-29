@@ -4,6 +4,7 @@ from typing import Final
 
 from domainkit.contrib.messaging import periodic
 
+from .acts import purge_acts
 from .settings import LimitsSettings
 from .usage import purge_usage
 
@@ -12,8 +13,9 @@ PURGE_USAGE: Final = "domainkit.limits.purge_usage"
 
 
 async def purge_old_usage() -> None:
-    """Delete usage no window reaches any more (the periodic task ``PURGE_USAGE``)."""
+    """Delete usage and acts no window reaches any more (``PURGE_USAGE``)."""
     await purge_usage()
+    await purge_acts()
 
 
 def register(config: LimitsSettings) -> None:

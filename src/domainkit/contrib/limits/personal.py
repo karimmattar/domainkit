@@ -4,7 +4,8 @@ A subject of kind ``holder`` or ``actor`` is a person's id. ``privacy
 export`` lists the limits set for them and their counted movements;
 ``privacy erase`` removes both: the limits through the unit of work, so the
 audit trail records each removal, and the usage as rows. The person's
-movements stop counting against any window.
+movements stop counting against any window. Acts counted against budgets
+for them as a subject (``acts.spend``) are listed and removed the same way.
 """
 
 from collections.abc import Mapping
@@ -15,7 +16,7 @@ from sqlalchemy import delete, func, select
 from domainkit.db import connections
 from domainkit.ddd import F
 
-from .tables import limits, subjects, usage
+from .tables import acts, limits, subjects, usage
 from .uow import LimitsUnitOfWork, limits_alias
 
 
@@ -45,7 +46,20 @@ async def export_subject(subject: str) -> Mapping[str, object]:
                 .order_by(subjects.c.kind, subjects.c.direction, subjects.c.currency)
             )
         ).all()
-    if not set_for and not counted:
+        spent = (
+            await connection.execute(
+                select(
+                    acts.c.budget,
+                    func.sum(acts.c.cost),
+                    func.min(acts.c.at),
+                    func.max(acts.c.at),
+                )
+                .where(acts.c.subject == subject)
+                .group_by(acts.c.budget)
+                .order_by(acts.c.budget)
+            )
+        ).all()
+    if not set_for and not counted and not spent:
         return {}
     found: dict[str, Any] = {
         "limits": [
@@ -70,6 +84,16 @@ async def export_subject(subject: str) -> Mapping[str, object]:
             for kind, direction, currency, count, first, last in counted
         ],
     }
+    if spent:
+        found["acts"] = [
+            {
+                "budget": budget,
+                "acts": total,
+                "first": first.isoformat(),
+                "last": last.isoformat(),
+            }
+            for budget, total, first, last in spent
+        ]
     return found
 
 
@@ -87,4 +111,8 @@ async def erase_subject(subject: str) -> Mapping[str, int]:
             delete(usage).where(usage.c.subject_id.in_(owned.scalar_subquery()))
         )
         await connection.execute(delete(subjects).where(subjects.c.subject == subject))
-    return {"limits": len(removed), "usage": erased.rowcount}
+        spent = await connection.execute(delete(acts).where(acts.c.subject == subject))
+    found = {"limits": len(removed), "usage": erased.rowcount}
+    if spent.rowcount:
+        found["acts"] = spent.rowcount
+    return found

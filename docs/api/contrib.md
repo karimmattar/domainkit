@@ -427,6 +427,9 @@ Limits on money movements: per transaction, per window, per subject, per currenc
 - `ACCOUNT`: The kind of subject that is a ledger's account, by its id.
 - `ACTOR`: The kind of subject that is who acts: the request's actor.
 - `HOLDER`: The kind of subject that is the holder an account is kept for.
+- `Budget`: How many acts one subject may do in each of a few rolling windows.
+- `BudgetExceeded`: An act a budget has no room for in one of its windows (`acts.spend`).
+- `BudgetUse`: What one subject used of one window of a budget, now.
 - `ChangeLimit`: Set a limit's bounds, all of them: one left out is None (no bound).
 - `CurrencyNotLimited`: A movement in a currency none of its subject's limits names (FIN-89).
 - `Direction`: Which movements of a subject a limit counts.
@@ -448,14 +451,17 @@ Limits on money movements: per transaction, per window, per subject, per currenc
 - `TransactionLimitExceeded`: A movement over the most one movement may be (`per_transaction`).
 - `Usage`: What one subject used of one limit in its current window.
 - `Window`: The time a limit's sum and count are taken over.
+- `budget_use`: What `subject` used of each window of `budget`, now; counting nothing.
 - `change_limit`: Set a limit's bounds.
 - `check_movements`: Refuse `movements` as `consume` would now, counting nothing.
 - `consume`: Count `movements` against their subjects' limits, or refuse them.
 - `define_limit`: Make a limit; another of its key is `limit_taken` (409).
+- `purge_acts`: Delete the acts no window of their budget reaches any more; how many.
 - `purge_usage`: Delete usage older than `LIMITS.KEEP_USAGE`, and subjects idle as long.
 - `release`: Give back what was counted under `key`; how many movements it gave back.
 - `remove_limit`: Remove a limit.
 - `set_limit`: Make the limit of the command's key, or set the bounds of the one there is.
+- `spend`: Count `cost` acts of `subject` against `budget`, or refuse them.
 - `usage_of`: What `subject` of `kind` used of each limit that bounds it, now.
 
 ## `domainkit.contrib.limits.api`

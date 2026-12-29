@@ -21,9 +21,15 @@ once never both pass a limit only one fits. With the ledger installed,
 every entry it books is counted the same way, and a reversal gives back
 what its entry counted. ``api.router`` serves the limits and their usage
 over HTTP, by model permission. See ``docs/contrib/limits.md`` and ADR 0123.
+
+Acts that are not money (codes texted, links mailed) are counted against a
+``Budget`` of rolling windows the same way, in the caller's unit of work
+(``spend``, ``BudgetExceeded``).
 """
 
+from .acts import Budget, BudgetUse, budget_use, purge_acts, spend
 from .exceptions import (
+    BudgetExceeded,
     CurrencyNotLimited,
     InvalidLimit,
     LimitExceeded,
@@ -61,6 +67,9 @@ __all__ = [
     "ACCOUNT",
     "ACTOR",
     "HOLDER",
+    "Budget",
+    "BudgetExceeded",
+    "BudgetUse",
     "ChangeLimit",
     "CurrencyNotLimited",
     "Direction",
@@ -82,13 +91,16 @@ __all__ = [
     "TransactionLimitExceeded",
     "Usage",
     "Window",
+    "budget_use",
     "change_limit",
     "check_movements",
     "consume",
     "define_limit",
+    "purge_acts",
     "purge_usage",
     "release",
     "remove_limit",
     "set_limit",
+    "spend",
     "usage_of",
 ]
