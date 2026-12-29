@@ -73,8 +73,10 @@ published), with each section below.
   `python manage.py makemigrations -m "limits acts"`, then
   `python manage.py migrate`. Until then the hourly purge
   (`domainkit.limits.purge_usage`) deletes old usage, then fails on the
-  acts each hour, and `limits purge` fails the same way; counting money
-  runs as before.
+  acts each hour, and `limits purge` fails the same way. `privacy export`
+  and `privacy erase` fail too wherever limits is installed, since they
+  read and delete a subject's acts: migrate before you erase anyone.
+  Counting money runs as before.
 
 ## 3.0 to 3.1
 

@@ -135,7 +135,8 @@ async def spend(
 
     Raises:
         BudgetExceeded: A window has no room for ``cost`` more acts; it
-            names the window, and when there will be room.
+            names the window whose room comes last, and when every window
+            will have room.
         ValueError: ``subject`` is empty or longer than 255 characters, or
             ``cost`` is under 1 or more than a window allows.
         ImproperlyConfigured: ``uow`` is on another database, or reads one
@@ -155,18 +156,27 @@ async def spend(
     await uow.lock(f"{LOCK_PREFIX}:{budget.code}:{subject}")
     now = await _now(session)
     used = await _used(session, budget, subject, now)
-    for (window, most), counted in zip(budget.windows, used, strict=True):
-        if counted + cost > most:
-            retry_at = await _room_at(
+    refusals = [
+        (
+            await _room_at(
                 session, budget, subject, now, window, counted + cost - most
-            )
-            raise BudgetExceeded(
-                "There have been as many of these as allowed for now.",
-                budget=budget.code,
-                window=window,
-                retry_at=retry_at,
-                retry_after=max(1, math.ceil((retry_at - now).total_seconds())),
-            )
+            ),
+            window,
+        )
+        for (window, most), counted in zip(budget.windows, used, strict=True)
+        if counted + cost > most
+    ]
+    if refusals:
+        # Room in every window comes when the last of them has room: acts only
+        # leave a window until then, so the others still have theirs.
+        retry_at, window = max(refusals, key=lambda each: (each[0], each[1]))
+        raise BudgetExceeded(
+            "There have been as many of these as allowed for now.",
+            budget=budget.code,
+            window=window,
+            retry_at=retry_at,
+            retry_after=max(1, math.ceil((retry_at - now).total_seconds())),
+        )
     await session.execute(
         insert(acts).values(
             id=uuid4(),

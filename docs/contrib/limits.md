@@ -423,7 +423,10 @@ async def send_code(uow: LinksUnitOfWork, user_id: str) -> None:
   never counted. The unit of work must be on the limits' database
   (`DATABASE_ROUTING['limits']`), and read committed or be serializable:
   one snapshot (`REPEATABLE READ`) is refused on PostgreSQL, because it
-  would not see what another transaction counted meanwhile.
+  would not see what another transaction counted meanwhile. A
+  serializable one may fail with a serialization failure when two
+  spend at once (never counting too many): run it through `uow.run`,
+  which retries it.
 - **One at a time per subject.** `spend` holds a lock named after the
   budget and the subject until the transaction ends (`uow.lock`), then
   sums the subject's acts in each window. Two acts at once never both
@@ -432,8 +435,9 @@ async def send_code(uow: LinksUnitOfWork, user_id: str) -> None:
   budgets in one order everywhere.
 - **Refused with when to come back.** An act a window has no room for
   raises `BudgetExceeded` (422, `budget_exceeded`). It names the
-  `budget` and the `window` that refused it, `retry_at` when that window
-  will have room again, and `retry_after` the whole seconds until then.
+  `budget` and the `window` that refused it (of several full ones, the
+  one whose room comes last), `retry_at` when every window will have
+  room again, and `retry_after` the whole seconds until then.
   The answer carries the code alone; a route that would rather answer
   429 catches it:
 

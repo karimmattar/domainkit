@@ -143,6 +143,25 @@ async def test_room_is_when_enough_acts_have_left_for_the_cost(books: str) -> No
         await take(budget, cost=1)  # The fifth fits.
 
 
+async def test_room_is_when_every_full_window_has_room(books: str) -> None:
+    """Two windows full: the one whose room comes last says when to come back."""
+    budget = Budget("two", {timedelta(minutes=1): 2, timedelta(hours=1): 3})
+    with freeze_time(NOON - timedelta(minutes=50)) as frozen:
+        await take(budget)
+        frozen.move_to(NOON - timedelta(seconds=30))
+        await take(budget)
+        frozen.move_to(NOON - timedelta(seconds=20))
+        await take(budget)
+        frozen.move_to(NOON)
+        error = await refused(budget)
+        assert error.window == timedelta(hours=1)
+        assert error.retry_at == NOON + timedelta(minutes=10)
+        frozen.move_to(NOON + timedelta(seconds=30))
+        assert (await refused(budget)).retry_at == NOON + timedelta(minutes=10)
+        frozen.move_to(error.retry_at)
+        assert [each.used for each in await take(budget)] == [1, 3]
+
+
 async def test_an_act_rolled_back_counts_nothing(books: str) -> None:
     """The count is in the caller's transaction: no commit, no act."""
     with freeze_time(NOON):
